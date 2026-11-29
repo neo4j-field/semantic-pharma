@@ -1,0 +1,3375 @@
+{
+ "run_id": "PILOT_N_Q2_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q2",
+ "question": "Which company product had the highest claim rejection rate in the last 13 weeks, and what is driving the rejections?",
+ "role": "MARKET_ACCESS",
+ "principal": "pharma-sp-market-access",
+ "principal_id": "06440024-acf1-44a1-ab76-fd2bef42d27b",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "market_access_analysis"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "Lacrivia had the highest claim rejection rate of any company product in the last 13 weeks, at **18.8%**: 2,901 rejected out of 15,455 paid plus rejected claims. Most of that comes from **prior authorization** rejections, and one commercial plan, **Northstar Health Commercial (Clarus Rx)**, accounts for a large share of them.\n\n**Company products, last 13 weeks (week ending 27 Jun to week ending 25 Sep 2026)**\n\n| Product | Paid | Rejected | Rejection rate |\n|---|---|---|---|\n| **Lacrivia** | 12,554 | 2,901 | **18.8%** |\n| Oculon | 4,857 | 697 | 12.6% |\n| Cyclosporine OS | 4,119 | 226 | 5.2% |\n\nLacrivia's rate is also higher than every competitor's. The next highest is Hydrova at 15.3%, then Tearsol at 14.3%.\n\n**What is driving the rejections**\n\n1. **Prior authorization: 1,826 rejections, 63% of the total.** That works out to an 11.8% rejection rate from this group alone. The three prior-authorization codes are split almost evenly: PA denied (3N) 624, PA exhausted or not renewable (PA) 603, PA required (75) 599. The rest of the 2,901 rejections:\n   - Not covered: 534 (18%), split between not on formulary (MR) and not covered (70).\n   - Step therapy: 211 (7%).\n   - Plan limits: 153 (5%).\n   - Refill or drug-use review rejects, distribution limits and other codes: 177 combined (6%).\n2. **Northstar Health Commercial (plan PL1031, Clarus Rx) is the hot spot.** Its rejection rate is 33.0%: 685 rejections on 2,074 claims, 24% of all Lacrivia rejections. 588 of those 685 are prior-authorization rejections, which is 32% of Lacrivia's prior-authorization rejections nationally. Without this plan, Lacrivia's rate would be about 16.6%, still the highest of any product. Its rate was 33.2% in the 13 weeks before as well, so this is a lasting restriction rather than a new spike.\n3. **The commercial channel is the most restrictive.** Its rejection rate is 21.7%, against 15.2% in Medicare Part D and 16\u201317% in Medicaid and the exchanges. Other commercial plans above 24% are Granite Plains (CoreRx PBM), Harborview and Silverline (both OptiScript).\n4. **Neither pack size nor a recent change explains it.** The 5 mL pack (18.9%) and the 10 mL pack (18.6%) reject at the same rate. The overall rate edged up from 18.2% in the prior 13 weeks to 18.8%. Weekly rates moved between 17% and 21%, peaking in the weeks ending 31 Jul and 7 Aug at about 20\u201321%.\n\n**What happens after a rejection**\n- **Abandonment:** 24.2% of rejected Lacrivia claims (about 700) were abandoned by the patient.\n- **Switching:** 48.5% recorded a substitute drug. All of those substitutes were competitor products: Tearsol 729, generic cyclosporine 348, Cyclomist 196, Hydrova 134. None went to Cyclosporine OS, the company's own 0.05% product.\n\n**Suggested focus:** Work with Clarus Rx and Northstar on prior-authorization criteria and renewals. The \"PA exhausted or not renewable\" rejections suggest a renewal or reauthorization process could help. Then look at formulary coverage and step-therapy edits in the other high-rejection commercial plans.\n\n**Sources and definitions**\n- **Knowledge layer:** the Market Access data product. I used the ratified metrics `rejection_rate`, `rejection_rate_by_group` and `abandonment_after_rejection`, all ratified by Market Access, and the governance policy POL-GOV-04. The deprecated `clmlns_adj_bkp_2025` table was not used. The policy check allowed aggregated analysis for the Market Access role, and only aggregates are reported.\n- **Tables:**\n  - `pharma_demo.raw_3p.clmlns_adj`: claims, reject codes, substitutes, abandonment flag.\n  - `pharma_demo.ref.rej_code`: rolls reject codes up into their groups.\n  - `pharma_demo.core.product`: brand names and the company-product flag.\n  - `pharma_demo.core.payer_spine`: plan, payer, PBM and channel.\n- **Rejection rate:** rejected \u00f7 (paid + rejected). Reversals are excluded.\n\n**Assumptions**\n- **13-week window:** I used the 13 most recent complete weeks, Saturday to Friday, ending 25 Sep 2026, to match the weeks in the prescription data. The partial week of 26\u201330 Sep is left out; including it doesn't change the ranking.\n- **\"Company product\":** products flagged as company products in the product master (Lacrivia, Oculon, Cyclosporine OS).\n- **\"Substitute recorded\":** I counted a substitute whenever a rejected claim had a substitute drug code filled in.",
+ "stop_reason": "end_turn",
+ "model_turns": 9,
+ "usage": {
+  "input": 20,
+  "output": 8064,
+  "cache_read": 112230,
+  "cache_write": 30118
+ },
+ "cost_usd": 0.3344,
+ "latency_s": 86.1,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01XSMEZiGFsfK1bVxgWdRf6P",
+   "name": "get_context",
+   "input": {
+    "question": "Which company product had the highest claim rejection rate in the last 13 weeks, and what is driving the rejections?",
+    "role": "MARKET_ACCESS"
+   },
+   "started_at": "2026-11-26T20:50:40.787+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "claim-rejection",
+       "name": "ClaimRejection",
+       "area": "Market access",
+       "definition": "Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).",
+       "synonyms": [
+        "reject",
+        "reject code",
+        "reject group",
+        "denial"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "abandonment_after_rejection",
+         "description": "Rejected claims the patient abandoned / rejected claims.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate",
+         "description": "Rejected / (paid + rejected); reversals excluded.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate_by_group",
+         "description": "Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "subst_ndc11",
+          "abndn_flg"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        },
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "rej_grp"
+         ],
+         "table": "pharma_demo.ref.rej_code"
+        }
+       ]
+      },
+      {
+       "id": "claim",
+       "name": "Claim",
+       "area": "Market access",
+       "definition": "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.",
+       "synonyms": [
+        "paid rate",
+        "adjudication"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "paid_rate",
+         "description": "Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)",
+         "variant_of": [
+          "paid_rate"
+         ],
+         "name": "paid_rate_rep_v1",
+         "description": "Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "unratified",
+         "guidance": "Refuse to report it. Use paid_rate instead."
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "clm_id",
+          "clm_dt",
+          "adj_stat"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        }
+       ]
+      },
+      {
+       "id": "medicinal-product",
+       "name": "MedicinalProduct",
+       "area": "Product",
+       "definition": "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).",
+       "synonyms": [
+        "brand",
+        "drug",
+        "medicine",
+        "molecule",
+        "Lacrivia",
+        "Oculon",
+        "Cyclosporine OS",
+        "cyclosporine",
+        "Cyclomist",
+        "Glaucex",
+        "Hydrova",
+        "Pressura",
+        "Tearsol",
+        "latanoprost"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "brand_nm",
+          "molecule",
+          "co_flg"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      },
+      {
+       "id": "packaged-product",
+       "name": "PackagedProduct",
+       "area": "Product",
+       "definition": "A specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.",
+       "synonyms": [
+        "pack",
+        "NDC",
+        "NDC11",
+        "SKU"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "NDC"
+         ],
+         "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+        },
+        {
+         "columns": [
+          "prod_ndc11",
+          "pack_desc"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "market-access",
+       "name": "Market Access",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.",
+       "realizes": [
+        "Claim",
+        "ClaimRejection",
+        "Formulary",
+        "Payer",
+        "Plan"
+       ],
+       "tables": [
+        "pharma_demo.core.payer_spine",
+        "pharma_demo.core.product",
+        "pharma_demo.raw_3p.clmlns_adj",
+        "pharma_demo.raw_3p.fmly_map"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.payer_spine",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "adj_stat",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection",
+          "paid_rate",
+          "rejection_rate",
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "rej_rsn_cd",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "abndn_flg",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.raw_3p.clmlns_adj",
+       "reason": "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.fmly_map",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "pharma_demo.mart.pyr_shr_wk_old",
+        "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      }
+     ],
+     "prior_decisions": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.8114,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01H6DRPjSnMA7pPCqVUz3HEa",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.raw_3p.clmlns_adj"
+   },
+   "started_at": "2026-11-26T20:50:47.118+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "raw_3p.clmlns_adj",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "clm_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "clm_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "adj_stat",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "rej_rsn_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "subst_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "oop_amt",
+       "data_type": "DOUBLE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "buydn_amt",
+       "data_type": "DOUBLE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "sec_pyr_flg",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "pat_typ",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "abndn_flg",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "clm_id": "C00000001",
+       "clm_dt": "2025-09-27",
+       "prod_ndc11": "99101010105",
+       "plan_id": "PL1008",
+       "adj_stat": "P",
+       "rej_rsn_cd": null,
+       "subst_ndc11": null,
+       "oop_amt": 10.69,
+       "buydn_amt": 6.6,
+       "sec_pyr_flg": "N",
+       "pat_typ": "C",
+       "abndn_flg": "N"
+      },
+      {
+       "clm_id": "C00000002",
+       "clm_dt": "2025-09-27",
+       "prod_ndc11": "99201011005",
+       "plan_id": "PL1015",
+       "adj_stat": "P",
+       "rej_rsn_cd": null,
+       "subst_ndc11": null,
+       "oop_amt": 41.65,
+       "buydn_amt": 0.0,
+       "sec_pyr_flg": "N",
+       "pat_typ": "C",
+       "abndn_flg": "N"
+      },
+      {
+       "clm_id": "C00000003",
+       "clm_dt": "2025-09-27",
+       "prod_ndc11": "99201011005",
+       "plan_id": "PL1026",
+       "adj_stat": "P",
+       "rej_rsn_cd": null,
+       "subst_ndc11": null,
+       "oop_amt": 128.95,
+       "buydn_amt": 0.0,
+       "sec_pyr_flg": "N",
+       "pat_typ": "C",
+       "abndn_flg": "N"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.397,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.clmlns_adj LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:50:47.119+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01K3pYTYdtxK8x3ridTc1veE",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.ref.rej_code"
+   },
+   "started_at": "2026-11-26T20:50:47.516+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "ref.rej_code",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "rej_rsn_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "rej_desc",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "rej_grp",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "rej_rsn_cd": "70",
+       "rej_desc": "Product/Service Not Covered",
+       "rej_grp": "NOT_COVERED"
+      },
+      {
+       "rej_rsn_cd": "MR",
+       "rej_desc": "Product Not On Formulary",
+       "rej_grp": "NOT_COVERED"
+      },
+      {
+       "rej_rsn_cd": "75",
+       "rej_desc": "Prior Authorization Required",
+       "rej_grp": "PRIOR_AUTH"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.293,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.ref.rej_code LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:50:47.517+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01W8LfSZGAUckrKCFt7GL8GE",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.product"
+   },
+   "started_at": "2026-11-26T20:50:47.808+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.product",
+     "comment": "Product master, one row per 11-digit NDC (no dashes).",
+     "columns": [
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "brand_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "pack_desc",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "molecule",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "co_flg",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "prod_ndc11": "99101010105",
+       "brand_nm": "LACRIVIA",
+       "pack_desc": "0.1% 5 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      },
+      {
+       "prod_ndc11": "99101010110",
+       "brand_nm": "LACRIVIA",
+       "pack_desc": "0.1% 10 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      },
+      {
+       "prod_ndc11": "99101020205",
+       "brand_nm": "CYCLOSPORINE OS",
+       "pack_desc": "0.05% 5 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.501,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.product LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:50:47.810+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01C1HHQZ1dpMemvate3rXoj8",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.raw_3p.clmlns_adj",
+     "pharma_demo.ref.rej_code",
+     "pharma_demo.core.product",
+     "pharma_demo.core.payer_spine"
+    ],
+    "role": "MARKET_ACCESS",
+    "purpose": "Aggregate claim rejection rate by product and reject group analysis"
+   },
+   "started_at": "2026-11-26T20:50:48.309+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "MARKET_ACCESS",
+     "purpose": "Aggregate claim rejection rate by product and reject group analysis",
+     "purpose_categories": [],
+     "tables_checked": [
+      "pharma_demo.core.payer_spine",
+      "pharma_demo.core.product",
+      "pharma_demo.raw_3p.clmlns_adj",
+      "pharma_demo.ref.rej_code"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.495,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01Ha2umTSEGkQyC9Vy8jkWX8",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT MIN(clm_dt), MAX(clm_dt), COUNT(*), dayofweek(MAX(clm_dt)) AS dow_max, COUNT(DISTINCT adj_stat) FROM pharma_demo.raw_3p.clmlns_adj"
+   },
+   "started_at": "2026-11-26T20:50:53.068+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "min(clm_dt)",
+      "max(clm_dt)",
+      "count(1)",
+      "dow_max",
+      "count(DISTINCT adj_stat)"
+     ],
+     "rows": [
+      [
+       "2025-09-27",
+       "2026-09-30",
+       322726,
+       4,
+       3
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.493,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT MIN(clm_dt), MAX(clm_dt), COUNT(*), dayofweek(MAX(clm_dt)) AS dow_max, COUNT(DISTINCT adj_stat) FROM pharma_demo.raw_3p.clmlns_adj",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:50:53.069+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01H2LuuLY819iwoWkTnTg7CS",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly ORDER BY 1 DESC LIMIT 2"
+   },
+   "started_at": "2026-11-26T20:50:53.561+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "wk_end_dt",
+      "prscrbr_me",
+      "prod_ndc11",
+      "plan_id",
+      "chnl_cd",
+      "trx_qty",
+      "nrx_qty"
+     ],
+     "rows": [
+      [
+       "2026-09-25",
+       "ME7023970351",
+       "99204021025",
+       "PL1002",
+       "D",
+       1,
+       0
+      ],
+      [
+       "2026-09-25",
+       "ME7023970351",
+       "99204021025",
+       "PL1017",
+       "C",
+       1,
+       0
+      ]
+     ],
+     "row_count": 2,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.444,
+     "rows_returned": 2,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly ORDER BY 1 DESC LIMIT 2",
+       "rows_returned": 2,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:50:53.562+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01Xrah25j3q4KvXSVPtwmdGa",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT p.brand_nm, p.co_flg,\n SUM(CASE WHEN c.adj_stat='P' THEN 1 ELSE 0 END) paid,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='V' THEN 1 ELSE 0 END) rev,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) abn_after_rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') AND c.clm_dt>='2026-06-27' AND c.clm_dt<='2026-09-30' THEN 1 ELSE 0 END),0),4) x\nFROM pharma_demo.raw_3p.clmlns_adj c LEFT JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nWHERE c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY p.brand_nm, p.co_flg ORDER BY rej_rate DESC"
+   },
+   "started_at": "2026-11-26T20:51:02.395+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "brand_nm",
+      "co_flg",
+      "paid",
+      "rej",
+      "rev",
+      "rej_rate",
+      "abn_after_rej",
+      "x"
+     ],
+     "rows": [
+      [
+       "LACRIVIA",
+       "Y",
+       12554,
+       2901,
+       270,
+       0.1877,
+       0.2423,
+       0.1877
+      ],
+      [
+       "HYDROVA",
+       "N",
+       5241,
+       944,
+       119,
+       0.1526,
+       0.2638,
+       0.1526
+      ],
+      [
+       "TEARSOL",
+       "N",
+       13123,
+       2191,
+       329,
+       0.1431,
+       0.2451,
+       0.1431
+      ],
+      [
+       "OCULON",
+       "Y",
+       4857,
+       697,
+       132,
+       0.1255,
+       0.2482,
+       0.1255
+      ],
+      [
+       "CYCLOMIST",
+       "N",
+       7633,
+       1081,
+       164,
+       0.1241,
+       0.2433,
+       0.1241
+      ],
+      [
+       "GLAUCEX",
+       "N",
+       4970,
+       632,
+       125,
+       0.1128,
+       0.2627,
+       0.1128
+      ],
+      [
+       "CYCLOSPORINE OS",
+       "Y",
+       4119,
+       226,
+       107,
+       0.052,
+       0.2257,
+       0.052
+      ],
+      [
+       "PRESSURA",
+       "N",
+       2994,
+       161,
+       74,
+       0.051,
+       0.236,
+       0.051
+      ],
+      [
+       "CYCLOSPORINE GENERIC",
+       "N",
+       10553,
+       432,
+       265,
+       0.0393,
+       0.2523,
+       0.0393
+      ],
+      [
+       "LATANOPROST GENERIC",
+       "N",
+       8138,
+       316,
+       188,
+       0.0374,
+       0.212,
+       0.0374
+      ]
+     ],
+     "row_count": 10,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.713,
+     "rows_returned": 10,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT p.brand_nm, p.co_flg,\n SUM(CASE WHEN c.adj_stat='P' THEN 1 ELSE 0 END) paid,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='V' THEN 1 ELSE 0 END) rev,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) abn_after_rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') AND c.clm_dt>='2026-06-27' AND c.clm_dt<='2026-09-30' THEN 1 ELSE 0 END),0),4) x\nFROM pharma_demo.raw_3p.clmlns_adj c LEFT JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nWHERE c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY p.brand_nm, p.co_flg ORDER BY rej_rate DESC",
+       "rows_returned": 10,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:02.398+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01Tzw8YH8y6CkvDFyM84HcwC",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH b AS (SELECT c.*, CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' WHEN c.clm_dt BETWEEN '2026-03-28' AND '2026-06-26' THEN 'P13' END per\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11 WHERE p.brand_nm='LACRIVIA')\nSELECT b.per, COALESCE(r.rej_grp,'(paid)') grp, r.rej_rsn_cd, r.rej_desc, COUNT(*) n,\n ROUND(COUNT(*)/SUM(COUNT(*)) OVER (PARTITION BY b.per),4) share_of_PR\nFROM b LEFT JOIN pharma_demo.ref.rej_code r ON b.rej_rsn_cd=r.rej_rsn_cd\nWHERE b.per IS NOT NULL AND b.adj_stat IN ('P','R')\nGROUP BY b.per, r.rej_grp, r.rej_rsn_cd, r.rej_desc ORDER BY b.per, n DESC"
+   },
+   "started_at": "2026-11-26T20:51:13.425+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "per",
+      "grp",
+      "rej_rsn_cd",
+      "rej_desc",
+      "n",
+      "share_of_PR"
+     ],
+     "rows": [
+      [
+       "L13",
+       "(paid)",
+       null,
+       null,
+       12554,
+       0.8123
+      ],
+      [
+       "L13",
+       "PRIOR_AUTH",
+       "3N",
+       "Prior Authorization Denied",
+       624,
+       0.0404
+      ],
+      [
+       "L13",
+       "PRIOR_AUTH",
+       "PA",
+       "PA Exhausted/Not Renewable",
+       603,
+       0.039
+      ],
+      [
+       "L13",
+       "PRIOR_AUTH",
+       "75",
+       "Prior Authorization Required",
+       599,
+       0.0388
+      ],
+      [
+       "L13",
+       "NOT_COVERED",
+       "70",
+       "Product/Service Not Covered",
+       269,
+       0.0174
+      ],
+      [
+       "L13",
+       "NOT_COVERED",
+       "MR",
+       "Product Not On Formulary",
+       265,
+       0.0171
+      ],
+      [
+       "L13",
+       "STEP",
+       "608",
+       "Step Therapy, Alternate Drug Therapy Required",
+       211,
+       0.0137
+      ],
+      [
+       "L13",
+       "PLAN_LIMIT",
+       "7X",
+       "Days Supply Exceeds Plan Limitation",
+       55,
+       0.0036
+      ],
+      [
+       "L13",
+       "PLAN_LIMIT",
+       "AG",
+       "Days Supply Limitation For Product/Service",
+       54,
+       0.0035
+      ],
+      [
+       "L13",
+       "REFILL",
+       "79",
+       "Refill Too Soon",
+       45,
+       0.0029
+      ],
+      [
+       "L13",
+       "PLAN_LIMIT",
+       "76",
+       "Plan Limitations Exceeded",
+       44,
+       0.0028
+      ],
+      [
+       "L13",
+       "REFILL",
+       "88",
+       "DUR Reject Error",
+       35,
+       0.0023
+      ],
+      [
+       "L13",
+       "DISTRIBUTION_LIMIT",
+       "LD",
+       "Limited Distribution Pharmacy Required",
+       26,
+       0.0017
+      ],
+      [
+       "L13",
+       "DISTRIBUTION_LIMIT",
+       "SP",
+       "Specialty Pharmacy Network Only",
+       22,
+       0.0014
+      ],
+      [
+       "L13",
+       "OTHER",
+       "65",
+       "Patient Is Not Covered",
+       19,
+       0.0012
+      ],
+      [
+       "L13",
+       "OTHER",
+       "41",
+       "Submit Bill To Other Processor/Primary Payer",
+       18,
+       0.0012
+      ],
+      [
+       "L13",
+       "OTHER",
+       "85",
+       "Claim Not Processed",
+       12,
+       0.0008
+      ],
+      [
+       "P13",
+       "(paid)",
+       null,
+       null,
+       11652,
+       0.8178
+      ],
+      [
+       "P13",
+       "PRIOR_AUTH",
+       "PA",
+       "PA Exhausted/Not Renewable",
+       561,
+       0.0394
+      ],
+      [
+       "P13",
+       "PRIOR_AUTH",
+       "75",
+       "Prior Authorization Required",
+       548,
+       0.0385
+      ],
+      [
+       "P13",
+       "PRIOR_AUTH",
+       "3N",
+       "Prior Authorization Denied",
+       522,
+       0.0366
+      ],
+      [
+       "P13",
+       "NOT_COVERED",
+       "MR",
+       "Product Not On Formulary",
+       261,
+       0.0183
+      ],
+      [
+       "P13",
+       "NOT_COVERED",
+       "70",
+       "Product/Service Not Covered",
+       236,
+       0.0166
+      ],
+      [
+       "P13",
+       "STEP",
+       "608",
+       "Step Therapy, Alternate Drug Therapy Required",
+       185,
+       0.013
+      ],
+      [
+       "P13",
+       "PLAN_LIMIT",
+       "76",
+       "Plan Limitations Exceeded",
+       46,
+       0.0032
+      ],
+      [
+       "P13",
+       "REFILL",
+       "79",
+       "Refill Too Soon",
+       40,
+       0.0028
+      ],
+      [
+       "P13",
+       "REFILL",
+       "88",
+       "DUR Reject Error",
+       39,
+       0.0027
+      ],
+      [
+       "P13",
+       "PLAN_LIMIT",
+       "7X",
+       "Days Supply Exceeds Plan Limitation",
+       37,
+       0.0026
+      ],
+      [
+       "P13",
+       "PLAN_LIMIT",
+       "AG",
+       "Days Supply Limitation For Product/Service",
+       29,
+       0.002
+      ],
+      [
+       "P13",
+       "DISTRIBUTION_LIMIT",
+       "LD",
+       "Limited Distribution Pharmacy Required",
+       23,
+       0.0016
+      ],
+      [
+       "P13",
+       "OTHER",
+       "41",
+       "Submit Bill To Other Processor/Primary Payer",
+       22,
+       0.0015
+      ],
+      [
+       "P13",
+       "DISTRIBUTION_LIMIT",
+       "SP",
+       "Specialty Pharmacy Network Only",
+       22,
+       0.0015
+      ],
+      [
+       "P13",
+       "OTHER",
+       "65",
+       "Patient Is Not Covered",
+       13,
+       0.0009
+      ],
+      [
+       "P13",
+       "OTHER",
+       "85",
+       "Claim Not Processed",
+       12,
+       0.0008
+      ]
+     ],
+     "row_count": 34,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.97,
+     "rows_returned": 34,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH b AS (SELECT c.*, CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' WHEN c.clm_dt BETWEEN '2026-03-28' AND '2026-06-26' THEN 'P13' END per\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11 WHERE p.brand_nm='LACRIVIA')\nSELECT b.per, COALESCE(r.rej_grp,'(paid)') grp, r.rej_rsn_cd, r.rej_desc, COUNT(*) n,\n ROUND(COUNT(*)/SUM(COUNT(*)) OVER (PARTITION BY b.per),4) share_of_PR\nFROM b LEFT JOIN pharma_demo.ref.rej_code r ON b.rej_rsn_cd=r.rej_rsn_cd\nWHERE b.per IS NOT NULL AND b.adj_stat IN ('P','R')\nGROUP BY b.per, r.rej_grp, r.rej_rsn_cd, r.rej_desc ORDER BY b.per, n DESC",
+       "rows_returned": 34,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:13.426+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01V9oU5mHyfG719nKHFoMt3o",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT date_add('2025-09-26', 7*CAST(FLOOR(datediff(c.clm_dt,'2025-09-27')/7)+1 AS INT)) wk_end,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) nc_rate\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt >= '2026-03-28'\nGROUP BY 1 ORDER BY 1"
+   },
+   "started_at": "2026-11-26T20:51:14.395+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "wk_end",
+      "adj",
+      "rej_rate",
+      "pa_rate",
+      "nc_rate"
+     ],
+     "rows": [
+      [
+       "2026-04-03",
+       1086,
+       0.1971,
+       0.1142,
+       0.0442
+      ],
+      [
+       "2026-04-10",
+       1077,
+       0.1968,
+       0.1235,
+       0.0455
+      ],
+      [
+       "2026-04-17",
+       1087,
+       0.1969,
+       0.1297,
+       0.0304
+      ],
+      [
+       "2026-04-24",
+       1050,
+       0.1667,
+       0.1067,
+       0.0314
+      ],
+      [
+       "2026-05-01",
+       1108,
+       0.1715,
+       0.1038,
+       0.0388
+      ],
+      [
+       "2026-05-08",
+       1073,
+       0.1678,
+       0.1062,
+       0.0289
+      ],
+      [
+       "2026-05-15",
+       1089,
+       0.1837,
+       0.1175,
+       0.0349
+      ],
+      [
+       "2026-05-22",
+       1162,
+       0.1781,
+       0.1119,
+       0.0318
+      ],
+      [
+       "2026-05-29",
+       1159,
+       0.1821,
+       0.1156,
+       0.0362
+      ],
+      [
+       "2026-06-05",
+       1065,
+       0.1812,
+       0.1117,
+       0.0357
+      ],
+      [
+       "2026-06-12",
+       1102,
+       0.1751,
+       0.1089,
+       0.0336
+      ],
+      [
+       "2026-06-19",
+       1088,
+       0.1847,
+       0.1232,
+       0.0285
+      ],
+      [
+       "2026-06-26",
+       1102,
+       0.1869,
+       0.1152,
+       0.0336
+      ],
+      [
+       "2026-07-03",
+       1141,
+       0.1805,
+       0.1078,
+       0.0412
+      ],
+      [
+       "2026-07-10",
+       1174,
+       0.1695,
+       0.1039,
+       0.0298
+      ],
+      [
+       "2026-07-17",
+       1134,
+       0.1905,
+       0.1146,
+       0.0397
+      ],
+      [
+       "2026-07-24",
+       1152,
+       0.1884,
+       0.1155,
+       0.0391
+      ],
+      [
+       "2026-07-31",
+       1222,
+       0.207,
+       0.1342,
+       0.0393
+      ],
+      [
+       "2026-08-07",
+       1174,
+       0.2036,
+       0.1346,
+       0.0273
+      ],
+      [
+       "2026-08-14",
+       1188,
+       0.1843,
+       0.1077,
+       0.0387
+      ],
+      [
+       "2026-08-21",
+       1204,
+       0.1703,
+       0.1005,
+       0.0374
+      ],
+      [
+       "2026-08-28",
+       1199,
+       0.1993,
+       0.1276,
+       0.0359
+      ],
+      [
+       "2026-09-04",
+       1215,
+       0.186,
+       0.1226,
+       0.0305
+      ],
+      [
+       "2026-09-11",
+       1206,
+       0.1841,
+       0.1244,
+       0.0282
+      ],
+      [
+       "2026-09-18",
+       1233,
+       0.1922,
+       0.1257,
+       0.0316
+      ],
+      [
+       "2026-09-25",
+       1213,
+       0.1838,
+       0.1154,
+       0.0313
+      ],
+      [
+       "2026-10-02",
+       859,
+       0.1898,
+       0.1176,
+       0.0373
+      ]
+     ],
+     "row_count": 27,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.659,
+     "rows_returned": 27,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT date_add('2025-09-26', 7*CAST(FLOOR(datediff(c.clm_dt,'2025-09-27')/7)+1 AS INT)) wk_end,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) nc_rate\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt >= '2026-03-28'\nGROUP BY 1 ORDER BY 1",
+       "rows_returned": 27,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:14.397+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_01QJTjXkTMvAgtq2vwJafpuA",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.payer_spine"
+   },
+   "started_at": "2026-11-26T20:51:19.921+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.payer_spine",
+     "comment": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+     "columns": [
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "payer_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "payer_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "pbm_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "plan_id": "PL1001",
+       "plan_nm": "Bluecrest Mutual \u2013 Commercial",
+       "payer_id": "PY100",
+       "payer_nm": "Bluecrest Mutual",
+       "pbm_nm": "OptiScript",
+       "chnl_cd": "C"
+      },
+      {
+       "plan_id": "PL1002",
+       "plan_nm": "Bluecrest Mutual \u2013 Medicare Part D",
+       "payer_id": "PY100",
+       "payer_nm": "Bluecrest Mutual",
+       "pbm_nm": "OptiScript",
+       "chnl_cd": "D"
+      },
+      {
+       "plan_id": "PL1003",
+       "plan_nm": "Bluecrest Mutual \u2013 Managed Medicaid",
+       "payer_id": "PY100",
+       "payer_nm": "Bluecrest Mutual",
+       "pbm_nm": "OptiScript",
+       "chnl_cd": "MM"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.368,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.payer_spine LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:19.924+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 7,
+   "tool_use_id": "toolu_bdrk_01UaNq6HYoNSEZEMsuS4LsNb",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT s.plan_id, s.plan_nm, s.pbm_nm, s.chnl_cd,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END) pa_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END) nc_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='STEP' THEN 1 ELSE 0 END) step_rej\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1,2,3,4 ORDER BY rej DESC"
+   },
+   "started_at": "2026-11-26T20:51:30.958+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "plan_id",
+      "plan_nm",
+      "pbm_nm",
+      "chnl_cd",
+      "adj",
+      "rej",
+      "rej_rate",
+      "pa_rej",
+      "nc_rej",
+      "step_rej"
+     ],
+     "rows": [
+      [
+       "PL1031",
+       "Northstar Health \u2013 Commercial",
+       "Clarus Rx",
+       "C",
+       2074,
+       685,
+       0.3303,
+       588,
+       43,
+       24
+      ],
+      [
+       "PL1014",
+       "Granite Plains Health \u2013 Commercial",
+       "CoreRx PBM",
+       "C",
+       666,
+       165,
+       0.2477,
+       76,
+       42,
+       22
+      ],
+      [
+       "PL1017",
+       "Harborview Health \u2013 Commercial",
+       "OptiScript",
+       "C",
+       624,
+       153,
+       0.2452,
+       102,
+       29,
+       11
+      ],
+      [
+       "PL1046",
+       "Silverline Health \u2013 Commercial",
+       "OptiScript",
+       "C",
+       522,
+       131,
+       0.251,
+       74,
+       27,
+       10
+      ],
+      [
+       "PL1049",
+       "Summit Care \u2013 Commercial",
+       "OptiScript",
+       "C",
+       846,
+       129,
+       0.1525,
+       68,
+       26,
+       17
+      ],
+      [
+       "PL1008",
+       "Evergreen Health Plans \u2013 Commercial",
+       "OptiScript",
+       "C",
+       944,
+       126,
+       0.1335,
+       76,
+       28,
+       8
+      ],
+      [
+       "PL1052",
+       "Tidewater Health Alliance \u2013 Commercial",
+       "CoreRx PBM",
+       "C",
+       475,
+       100,
+       0.2105,
+       50,
+       24,
+       9
+      ],
+      [
+       "PL1036",
+       "Pinnacle Benefit Group \u2013 Commercial",
+       "CoreRx PBM",
+       "C",
+       581,
+       99,
+       0.1704,
+       52,
+       20,
+       8
+      ],
+      [
+       "PL1029",
+       "Meadowbrook Care \u2013 Commercial",
+       "MedPath PBM",
+       "C",
+       408,
+       93,
+       0.2279,
+       50,
+       23,
+       7
+      ],
+      [
+       "PL1001",
+       "Bluecrest Mutual \u2013 Commercial",
+       "OptiScript",
+       "C",
+       614,
+       79,
+       0.1287,
+       46,
+       15,
+       7
+      ],
+      [
+       "PL1015",
+       "Granite Plains Health \u2013 Medicare Part D",
+       "CoreRx PBM",
+       "D",
+       448,
+       74,
+       0.1652,
+       44,
+       13,
+       5
+      ],
+      [
+       "PL1025",
+       "Lakeshore Health \u2013 Commercial",
+       "Clarus Rx",
+       "C",
+       465,
+       64,
+       0.1376,
+       37,
+       11,
+       6
+      ],
+      [
+       "PL1022",
+       "Keystone Medical Plan \u2013 Commercial",
+       "MedPath PBM",
+       "C",
+       309,
+       56,
+       0.1812,
+       34,
+       11,
+       2
+      ],
+      [
+       "PL1026",
+       "Lakeshore Health \u2013 Medicare Part D",
+       "Clarus Rx",
+       "D",
+       280,
+       47,
+       0.1679,
+       31,
+       9,
+       1
+      ],
+      [
+       "PL1032",
+       "Northstar Health \u2013 Medicare Part D",
+       "Clarus Rx",
+       "D",
+       258,
+       46,
+       0.1783,
+       26,
+       9,
+       5
+      ],
+      [
+       "PL1018",
+       "Harborview Health \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       237,
+       44,
+       0.1857,
+       21,
+       15,
+       3
+      ],
+      [
+       "PL1002",
+       "Bluecrest Mutual \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       511,
+       42,
+       0.0822,
+       19,
+       11,
+       2
+      ],
+      [
+       "PL1042",
+       "Redwood Benefit Trust \u2013 Commercial",
+       "OptiScript",
+       "C",
+       310,
+       41,
+       0.1323,
+       27,
+       6,
+       2
+      ],
+      [
+       "PL1053",
+       "Tidewater Health Alliance \u2013 Medicare Part D",
+       "CoreRx PBM",
+       "D",
+       269,
+       40,
+       0.1487,
+       22,
+       10,
+       3
+      ],
+      [
+       "PL1028",
+       "Lakeshore Health \u2013 Health Exchange",
+       "Clarus Rx",
+       "H",
+       156,
+       39,
+       0.25,
+       17,
+       12,
+       1
+      ],
+      [
+       "PL1012",
+       "Evergreen Health Plans \u2013 Health Exchange",
+       "OptiScript",
+       "H",
+       203,
+       38,
+       0.1872,
+       25,
+       4,
+       4
+      ],
+      [
+       "PL1035",
+       "Northstar Health \u2013 Medicaid FFS",
+       "Clarus Rx",
+       "M",
+       229,
+       36,
+       0.1572,
+       22,
+       7,
+       3
+      ],
+      [
+       "PL1016",
+       "Granite Plains Health \u2013 Managed Medicaid",
+       "CoreRx PBM",
+       "MM",
+       180,
+       34,
+       0.1889,
+       20,
+       7,
+       3
+      ],
+      [
+       "PL1011",
+       "Evergreen Health Plans \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       161,
+       32,
+       0.1988,
+       20,
+       5,
+       3
+      ],
+      [
+       "PL1047",
+       "Silverline Health \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       188,
+       31,
+       0.1649,
+       14,
+       10,
+       2
+      ],
+      [
+       "PL1037",
+       "Pinnacle Benefit Group \u2013 Medicare Part D",
+       "CoreRx PBM",
+       "D",
+       153,
+       31,
+       0.2026,
+       20,
+       7,
+       2
+      ],
+      [
+       "PL1009",
+       "Evergreen Health Plans \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       212,
+       31,
+       0.1462,
+       17,
+       10,
+       3
+      ],
+      [
+       "PL1019",
+       "Harborview Health \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       123,
+       29,
+       0.2358,
+       15,
+       10,
+       3
+      ],
+      [
+       "PL1023",
+       "Keystone Medical Plan \u2013 Medicare Part D",
+       "MedPath PBM",
+       "D",
+       156,
+       28,
+       0.1795,
+       14,
+       5,
+       4
+      ],
+      [
+       "PL1050",
+       "Summit Care \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       190,
+       28,
+       0.1474,
+       15,
+       7,
+       3
+      ],
+      [
+       "PL1044",
+       "Redwood Benefit Trust \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       112,
+       25,
+       0.2232,
+       16,
+       5,
+       2
+      ],
+      [
+       "PL1043",
+       "Redwood Benefit Trust \u2013 Medicare Part D",
+       "OptiScript",
+       "D",
+       161,
+       25,
+       0.1553,
+       16,
+       5,
+       2
+      ],
+      [
+       "PL1003",
+       "Bluecrest Mutual \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       196,
+       24,
+       0.1224,
+       12,
+       5,
+       1
+      ],
+      [
+       "PL1038",
+       "Pinnacle Benefit Group \u2013 Managed Medicaid",
+       "CoreRx PBM",
+       "MM",
+       112,
+       24,
+       0.2143,
+       13,
+       9,
+       1
+      ],
+      [
+       "PL1006",
+       "Cash / Discount Card \u2013 Cash / Discount",
+       "OptiScript",
+       "X",
+       340,
+       21,
+       0.0618,
+       8,
+       6,
+       3
+      ],
+      [
+       "PL1030",
+       "Meadowbrook Care \u2013 Medicare Part D",
+       "MedPath PBM",
+       "D",
+       150,
+       20,
+       0.1333,
+       8,
+       6,
+       3
+      ],
+      [
+       "PL1041",
+       "Prairie State Medicaid \u2013 Medicaid FFS",
+       "OptiScript",
+       "M",
+       78,
+       18,
+       0.2308,
+       10,
+       3,
+       2
+      ],
+      [
+       "PL1013",
+       "Evergreen Health Plans \u2013 Cash / Discount",
+       "OptiScript",
+       "X",
+       320,
+       18,
+       0.0563,
+       10,
+       4,
+       2
+      ],
+      [
+       "PL1039",
+       "Pinnacle Benefit Group \u2013 Health Exchange",
+       "CoreRx PBM",
+       "H",
+       95,
+       18,
+       0.1895,
+       10,
+       6,
+       1
+      ],
+      [
+       "PL1024",
+       "Keystone Medical Plan \u2013 Managed Medicaid",
+       "MedPath PBM",
+       "MM",
+       78,
+       16,
+       0.2051,
+       12,
+       2,
+       2
+      ],
+      [
+       "PL1048",
+       "Silverline Health \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       101,
+       14,
+       0.1386,
+       7,
+       3,
+       1
+      ],
+      [
+       "PL1020",
+       "Harborview Health \u2013 Health Exchange",
+       "OptiScript",
+       "H",
+       107,
+       12,
+       0.1121,
+       6,
+       5,
+       0
+      ],
+      [
+       "PL1005",
+       "Bluecrest Mutual \u2013 Medicaid FFS",
+       "OptiScript",
+       "M",
+       67,
+       12,
+       0.1791,
+       6,
+       3,
+       1
+      ],
+      [
+       "PL1010",
+       "Evergreen Health Plans \u2013 Medicaid FFS",
+       "OptiScript",
+       "M",
+       71,
+       11,
+       0.1549,
+       7,
+       1,
+       2
+      ],
+      [
+       "PL1027",
+       "Lakeshore Health \u2013 Managed Medicaid",
+       "Clarus Rx",
+       "MM",
+       94,
+       11,
+       0.117,
+       9,
+       1,
+       1
+      ],
+      [
+       "PL1004",
+       "Bluecrest Mutual \u2013 Health Exchange",
+       "OptiScript",
+       "H",
+       80,
+       11,
+       0.1375,
+       7,
+       3,
+       1
+      ],
+      [
+       "PL1051",
+       "Summit Care \u2013 Managed Medicaid",
+       "OptiScript",
+       "MM",
+       115,
+       10,
+       0.087,
+       5,
+       3,
+       1
+      ],
+      [
+       "PL1045",
+       "Redwood Benefit Trust \u2013 Health Exchange",
+       "OptiScript",
+       "H",
+       95,
+       9,
+       0.0947,
+       5,
+       1,
+       0
+      ],
+      [
+       "PL1021",
+       "Harborview Health \u2013 Medicaid FFS",
+       "OptiScript",
+       "M",
+       41,
+       9,
+       0.2195,
+       8,
+       0,
+       1
+      ],
+      [
+       "PL1033",
+       "Northstar Health \u2013 Managed Medicaid",
+       "Clarus Rx",
+       "MM",
+       57,
+       8,
+       0.1404,
+       4,
+       1,
+       0
+      ],
+      [
+       "PL1040",
+       "Pinnacle Benefit Group \u2013 Medicaid FFS",
+       "CoreRx PBM",
+       "M",
+       63,
+       6,
+       0.0952,
+       3,
+       2,
+       0
+      ],
+      [
+       "PL1034",
+       "Northstar Health \u2013 Health Exchange",
+       "Clarus Rx",
+       "H",
+       88,
+       6,
+       0.0682,
+       2,
+       2,
+       1
+      ],
+      [
+       "PL1007",
+       "Coastal State Medicaid \u2013 Medicaid FFS",
+       "MedPath PBM",
+       "M",
+       42,
+       2,
+       0.0476,
+       0,
+       2,
+       0
+      ]
+     ],
+     "row_count": 53,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.776,
+     "rows_returned": 53,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT s.plan_id, s.plan_nm, s.pbm_nm, s.chnl_cd,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END) pa_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END) nc_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='STEP' THEN 1 ELSE 0 END) step_rej\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1,2,3,4 ORDER BY rej DESC",
+       "rows_returned": 53,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:30.959+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 7,
+   "tool_use_id": "toolu_bdrk_01VrLwX697zfmuzpmbA35L3b",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT s.chnl_cd, p.pack_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) rej_w_subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY GROUPING SETS ((s.chnl_cd),(p.pack_desc)) ORDER BY 1,2"
+   },
+   "started_at": "2026-11-26T20:51:31.735+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "chnl_cd",
+      "pack_desc",
+      "adj",
+      "rej_rate",
+      "pa_rate",
+      "rej_w_subst"
+     ],
+     "rows": [
+      [
+       null,
+       "0.1% 10 mL",
+       5147,
+       0.1857,
+       0.1185,
+       0.4749
+      ],
+      [
+       null,
+       "0.1% 5 mL",
+       10308,
+       0.1887,
+       0.118,
+       0.49
+      ],
+      [
+       "C",
+       null,
+       8838,
+       0.2174,
+       0.1448,
+       0.4987
+      ],
+      [
+       "D",
+       null,
+       3213,
+       0.1516,
+       0.0831,
+       0.4415
+      ],
+      [
+       "H",
+       null,
+       824,
+       0.1614,
+       0.0874,
+       0.4962
+      ],
+      [
+       "M",
+       null,
+       591,
+       0.1591,
+       0.0948,
+       0.4681
+      ],
+      [
+       "MM",
+       null,
+       1329,
+       0.1708,
+       0.1001,
+       0.4581
+      ],
+      [
+       "X",
+       null,
+       660,
+       0.0591,
+       0.0273,
+       0.5128
+      ]
+     ],
+     "row_count": 8,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.787,
+     "rows_returned": 8,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT s.chnl_cd, p.pack_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) rej_w_subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY GROUPING SETS ((s.chnl_cd),(p.pack_desc)) ORDER BY 1,2",
+       "rows_returned": 8,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:31.736+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 8,
+   "tool_use_id": "toolu_bdrk_01JuV37AAT7zkhYDWqnjAvui",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' ELSE 'P13' END per,\n r.rej_rsn_cd, r.rej_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END) abn,\n SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END) subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.plan_id='PL1031' AND c.clm_dt BETWEEN '2026-03-28' AND '2026-09-25'\nGROUP BY GROUPING SETS ((1),(1,2,3)) ORDER BY 1,2"
+   },
+   "started_at": "2026-11-26T20:51:41.396+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "per",
+      "rej_rsn_cd",
+      "rej_desc",
+      "adj",
+      "rej",
+      "abn",
+      "subst"
+     ],
+     "rows": [
+      [
+       "L13",
+       null,
+       null,
+       2074,
+       685,
+       152,
+       343
+      ],
+      [
+       "L13",
+       null,
+       null,
+       1389,
+       0,
+       0,
+       0
+      ],
+      [
+       "L13",
+       "3N",
+       "Prior Authorization Denied",
+       198,
+       198,
+       41,
+       103
+      ],
+      [
+       "L13",
+       "41",
+       "Submit Bill To Other Processor/Primary Payer",
+       2,
+       2,
+       0,
+       2
+      ],
+      [
+       "L13",
+       "608",
+       "Step Therapy, Alternate Drug Therapy Required",
+       24,
+       24,
+       6,
+       10
+      ],
+      [
+       "L13",
+       "65",
+       "Patient Is Not Covered",
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "L13",
+       "70",
+       "Product/Service Not Covered",
+       22,
+       22,
+       7,
+       12
+      ],
+      [
+       "L13",
+       "75",
+       "Prior Authorization Required",
+       202,
+       202,
+       49,
+       91
+      ],
+      [
+       "L13",
+       "76",
+       "Plan Limitations Exceeded",
+       5,
+       5,
+       0,
+       2
+      ],
+      [
+       "L13",
+       "79",
+       "Refill Too Soon",
+       3,
+       3,
+       0,
+       1
+      ],
+      [
+       "L13",
+       "7X",
+       "Days Supply Exceeds Plan Limitation",
+       8,
+       8,
+       2,
+       3
+      ],
+      [
+       "L13",
+       "85",
+       "Claim Not Processed",
+       2,
+       2,
+       1,
+       0
+      ],
+      [
+       "L13",
+       "88",
+       "DUR Reject Error",
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "L13",
+       "AG",
+       "Days Supply Limitation For Product/Service",
+       5,
+       5,
+       1,
+       3
+      ],
+      [
+       "L13",
+       "LD",
+       "Limited Distribution Pharmacy Required",
+       3,
+       3,
+       0,
+       2
+      ],
+      [
+       "L13",
+       "MR",
+       "Product Not On Formulary",
+       21,
+       21,
+       6,
+       10
+      ],
+      [
+       "L13",
+       "PA",
+       "PA Exhausted/Not Renewable",
+       188,
+       188,
+       39,
+       104
+      ],
+      [
+       "P13",
+       null,
+       null,
+       1829,
+       607,
+       124,
+       320
+      ],
+      [
+       "P13",
+       null,
+       null,
+       1222,
+       0,
+       0,
+       0
+      ],
+      [
+       "P13",
+       "3N",
+       "Prior Authorization Denied",
+       151,
+       151,
+       28,
+       76
+      ],
+      [
+       "P13",
+       "41",
+       "Submit Bill To Other Processor/Primary Payer",
+       3,
+       3,
+       2,
+       1
+      ],
+      [
+       "P13",
+       "608",
+       "Step Therapy, Alternate Drug Therapy Required",
+       15,
+       15,
+       6,
+       7
+      ],
+      [
+       "P13",
+       "65",
+       "Patient Is Not Covered",
+       1,
+       1,
+       0,
+       1
+      ],
+      [
+       "P13",
+       "70",
+       "Product/Service Not Covered",
+       24,
+       24,
+       3,
+       15
+      ],
+      [
+       "P13",
+       "75",
+       "Prior Authorization Required",
+       177,
+       177,
+       41,
+       95
+      ],
+      [
+       "P13",
+       "76",
+       "Plan Limitations Exceeded",
+       5,
+       5,
+       1,
+       1
+      ],
+      [
+       "P13",
+       "79",
+       "Refill Too Soon",
+       3,
+       3,
+       0,
+       2
+      ],
+      [
+       "P13",
+       "7X",
+       "Days Supply Exceeds Plan Limitation",
+       7,
+       7,
+       1,
+       5
+      ],
+      [
+       "P13",
+       "85",
+       "Claim Not Processed",
+       2,
+       2,
+       1,
+       1
+      ],
+      [
+       "P13",
+       "AG",
+       "Days Supply Limitation For Product/Service",
+       4,
+       4,
+       0,
+       1
+      ],
+      [
+       "P13",
+       "LD",
+       "Limited Distribution Pharmacy Required",
+       6,
+       6,
+       0,
+       3
+      ],
+      [
+       "P13",
+       "MR",
+       "Product Not On Formulary",
+       21,
+       21,
+       5,
+       8
+      ],
+      [
+       "P13",
+       "PA",
+       "PA Exhausted/Not Renewable",
+       183,
+       183,
+       35,
+       100
+      ],
+      [
+       "P13",
+       "SP",
+       "Specialty Pharmacy Network Only",
+       5,
+       5,
+       1,
+       4
+      ]
+     ],
+     "row_count": 34,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.754,
+     "rows_returned": 34,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' ELSE 'P13' END per,\n r.rej_rsn_cd, r.rej_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END) abn,\n SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END) subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.plan_id='PL1031' AND c.clm_dt BETWEEN '2026-03-28' AND '2026-09-25'\nGROUP BY GROUPING SETS ((1),(1,2,3)) ORDER BY 1,2",
+       "rows_returned": 34,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:41.398+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 8,
+   "tool_use_id": "toolu_bdrk_01Ndar3WWpS4hTXoVzPbSHBX",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT COALESCE(sp.brand_nm,'(none/unmapped)') subst_brand, COUNT(*) n\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.core.product sp ON c.subst_ndc11=sp.prod_ndc11\nWHERE p.brand_nm='LACRIVIA' AND c.adj_stat='R' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1 ORDER BY n DESC"
+   },
+   "started_at": "2026-11-26T20:51:42.150+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "subst_brand",
+      "n"
+     ],
+     "rows": [
+      [
+       "(none/unmapped)",
+       1494
+      ],
+      [
+       "TEARSOL",
+       729
+      ],
+      [
+       "CYCLOSPORINE GENERIC",
+       348
+      ],
+      [
+       "CYCLOMIST",
+       196
+      ],
+      [
+       "HYDROVA",
+       134
+      ]
+     ],
+     "row_count": 5,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.693,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT COALESCE(sp.brand_nm,'(none/unmapped)') subst_brand, COUNT(*) n\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.core.product sp ON c.subst_ndc11=sp.prod_ndc11\nWHERE p.brand_nm='LACRIVIA' AND c.adj_stat='R' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1 ORDER BY n DESC",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:51:42.152+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: MARKET_ACCESS\n\nQuestion: Which company product had the highest claim rejection rate in the last 13 weeks, and what is driving the rejections?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_01XSMEZiGFsfK1bVxgWdRf6P",
+     "input": {
+      "question": "Which company product had the highest claim rejection rate in the last 13 weeks, and what is driving the rejections?",
+      "role": "MARKET_ACCESS"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XSMEZiGFsfK1bVxgWdRf6P",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"claim-rejection\", \"name\": \"ClaimRejection\", \"area\": \"Market access\", \"definition\": \"Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).\", \"synonyms\": [\"reject\", \"reject code\", \"reject group\", \"denial\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"abandonment_after_rejection\", \"description\": \"Rejected claims the patient abandoned / rejected claims.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate\", \"description\": \"Rejected / (paid + rejected); reversals excluded.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate_by_group\", \"description\": \"Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"rej_rsn_cd\", \"subst_ndc11\", \"abndn_flg\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}, {\"columns\": [\"rej_rsn_cd\", \"rej_grp\"], \"table\": \"pharma_demo.ref.rej_code\"}]}, {\"id\": \"claim\", \"name\": \"Claim\", \"area\": \"Market access\", \"definition\": \"A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.\", \"synonyms\": [\"paid rate\", \"adjudication\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"paid_rate\", \"description\": \"Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)\", \"variant_of\": [\"paid_rate\"], \"name\": \"paid_rate_rep_v1\", \"description\": \"Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"unratified\", \"guidance\": \"Refuse to report it. Use paid_rate instead.\"}], \"maps_to\": [{\"columns\": [\"clm_id\", \"clm_dt\", \"adj_stat\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}]}, {\"id\": \"medicinal-product\", \"name\": \"MedicinalProduct\", \"area\": \"Product\", \"definition\": \"A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).\", \"synonyms\": [\"brand\", \"drug\", \"medicine\", \"molecule\", \"Lacrivia\", \"Oculon\", \"Cyclosporine OS\", \"cyclosporine\", \"Cyclomist\", \"Glaucex\", \"Hydrova\", \"Pressura\", \"Tearsol\", \"latanoprost\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"brand_nm\", \"molecule\", \"co_flg\"], \"table\": \"pharma_demo.core.product\"}]}, {\"id\": \"packaged-product\", \"name\": \"PackagedProduct\", \"area\": \"Product\", \"definition\": \"A specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.\", \"synonyms\": [\"pack\", \"NDC\", \"NDC11\", \"SKU\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"NDC\"], \"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\"}, {\"columns\": [\"prod_ndc11\", \"pack_desc\"], \"table\": \"pharma_demo.core.product\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"market-access\", \"name\": \"Market Access\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.\", \"realizes\": [\"Claim\", \"ClaimRejection\", \"Formulary\", \"Payer\", \"Plan\"], \"tables\": [\"pharma_demo.core.payer_spine\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.clmlns_adj\", \"pharma_demo.raw_3p.fmly_map\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.payer_spine\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Plan -> payer -> PBM -> channel spine. One row per plan.\", \"columns\": []}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"adj_stat\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\", \"paid_rate\", \"rejection_rate\", \"rejection_rate_by_group\"]}, {\"column\": \"rej_rsn_cd\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}, {\"column\": \"abndn_flg\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\"]}]}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.raw_3p.clmlns_adj\", \"reason\": \"It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.\", \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.fmly_map\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"pharma_demo.mart.pyr_shr_wk_old\", \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}], \"prior_decisions\": []}, \"meta\": {\"platform\": null, \"latency_s\": 1.8114, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSzwQKEggUEAEYAjgBQgh0aGlua2luZxIM+Us17qUwlwXt1NtbGgxKrUiqP68xiox59HMiMI19auzife6ncddvJa1pd789tW6IL8O3bBcRR/s+bv9Jhzt3lcZq8ryXjtbWIvt5RyrqA58ro07xKMjL4meH+W6x1Y98yB5CPD+J5trsop3jPptoR28Yhj9biTRLIFQ/AVKmDCU0aTj0nRgFrEpKiJfXgzXmcYgmz5ScqKk6tf+4h1Pa/37iHwbgsTOat6fVrCYolp0//IuialugDCAuC3PPXPpVG6hE/q7JSY2Ikjnvlz+tsthg3lwFgdgI1rAWw5YKoEwEn1yW4xVwnS4DFTy6qQPMiPo1ExH17UU50IfPUoJa4EpCyrGfNYBRxtz5XaVHqXsIAw0KjYGDHuQVIte+x86Hhu9sxe7hQ1ksPEx6tjShP4git+CUEZMO0VnzuKVI9E/A87qmGZCw9AJhTybz0T1TcSgL/BlrRVLT/5X1Ay/oxt08xd+krSSgjqR503okEkn5iVNWcdnPiXIEEH8GcHvBYqu37ALWz0Dsbu0uu9ArNSeLY4GMQdGxoxbv2ADux4GwSIh1+aMeHcP/b1WVWByRxO8uiZIqq8Z4q8h/PzHBGFldiDKd8hLW8WFhOm7ecqI0JavBIEKWizO1li8nVMGVBC+rAVdz/BU+8SKvjNoE9jOVI8ctqjvvrlte2Lwo+bgGMqkQXNB3MV7lfOF7NFUesMfzbOm7XMCkk8KsYmkWHrIzPrHSGuisCy1mrFnwnZKGyLa2jbdTNosYAQ==",
+     "thinking": "I need to check which columns exist in clmlns_adj, particularly around product and rej_code fields.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01H6DRPjSnMA7pPCqVUz3HEa",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.raw_3p.clmlns_adj"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01K3pYTYdtxK8x3ridTc1veE",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.ref.rej_code"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01W8LfSZGAUckrKCFt7GL8GE",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.product"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01C1HHQZ1dpMemvate3rXoj8",
+     "input": {
+      "tables": [
+       "pharma_demo.raw_3p.clmlns_adj",
+       "pharma_demo.ref.rej_code",
+       "pharma_demo.core.product",
+       "pharma_demo.core.payer_spine"
+      ],
+      "role": "MARKET_ACCESS",
+      "purpose": "Aggregate claim rejection rate by product and reject group analysis"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01H6DRPjSnMA7pPCqVUz3HEa",
+     "content": "{\"result\": {\"table\": \"raw_3p.clmlns_adj\", \"comment\": null, \"columns\": [{\"column_name\": \"clm_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"clm_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"adj_stat\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"rej_rsn_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"subst_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"oop_amt\", \"data_type\": \"DOUBLE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"buydn_amt\", \"data_type\": \"DOUBLE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"sec_pyr_flg\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"pat_typ\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"abndn_flg\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"clm_id\": \"C00000001\", \"clm_dt\": \"2025-09-27\", \"prod_ndc11\": \"99101010105\", \"plan_id\": \"PL1008\", \"adj_stat\": \"P\", \"rej_rsn_cd\": null, \"subst_ndc11\": null, \"oop_amt\": 10.69, \"buydn_amt\": 6.6, \"sec_pyr_flg\": \"N\", \"pat_typ\": \"C\", \"abndn_flg\": \"N\"}, {\"clm_id\": \"C00000002\", \"clm_dt\": \"2025-09-27\", \"prod_ndc11\": \"99201011005\", \"plan_id\": \"PL1015\", \"adj_stat\": \"P\", \"rej_rsn_cd\": null, \"subst_ndc11\": null, \"oop_amt\": 41.65, \"buydn_amt\": 0.0, \"sec_pyr_flg\": \"N\", \"pat_typ\": \"C\", \"abndn_flg\": \"N\"}, {\"clm_id\": \"C00000003\", \"clm_dt\": \"2025-09-27\", \"prod_ndc11\": \"99201011005\", \"plan_id\": \"PL1026\", \"adj_stat\": \"P\", \"rej_rsn_cd\": null, \"subst_ndc11\": null, \"oop_amt\": 128.95, \"buydn_amt\": 0.0, \"sec_pyr_flg\": \"N\", \"pat_typ\": \"C\", \"abndn_flg\": \"N\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.397, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.clmlns_adj LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:50:47.119+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01K3pYTYdtxK8x3ridTc1veE",
+     "content": "{\"result\": {\"table\": \"ref.rej_code\", \"comment\": null, \"columns\": [{\"column_name\": \"rej_rsn_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"rej_desc\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"rej_grp\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"rej_rsn_cd\": \"70\", \"rej_desc\": \"Product/Service Not Covered\", \"rej_grp\": \"NOT_COVERED\"}, {\"rej_rsn_cd\": \"MR\", \"rej_desc\": \"Product Not On Formulary\", \"rej_grp\": \"NOT_COVERED\"}, {\"rej_rsn_cd\": \"75\", \"rej_desc\": \"Prior Authorization Required\", \"rej_grp\": \"PRIOR_AUTH\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.293, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.ref.rej_code LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:50:47.517+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01W8LfSZGAUckrKCFt7GL8GE",
+     "content": "{\"result\": {\"table\": \"core.product\", \"comment\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"brand_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"pack_desc\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"molecule\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"co_flg\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"prod_ndc11\": \"99101010105\", \"brand_nm\": \"LACRIVIA\", \"pack_desc\": \"0.1% 5 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}, {\"prod_ndc11\": \"99101010110\", \"brand_nm\": \"LACRIVIA\", \"pack_desc\": \"0.1% 10 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}, {\"prod_ndc11\": \"99101020205\", \"brand_nm\": \"CYCLOSPORINE OS\", \"pack_desc\": \"0.05% 5 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.501, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.product LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:50:47.810+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01C1HHQZ1dpMemvate3rXoj8",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"MARKET_ACCESS\", \"purpose\": \"Aggregate claim rejection rate by product and reject group analysis\", \"purpose_categories\": [], \"tables_checked\": [\"pharma_demo.core.payer_spine\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.clmlns_adj\", \"pharma_demo.ref.rej_code\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.495, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSmAcKEggUEAEYAjgBQgh0aGlua2luZxIMCa9sCyZJInUHK+QkGgyBqlZOYEPBRITxOhIiMO+m1H4ka9w/Pvlyu0fxPOgMXCJb5qxjuRm5FB5kMTyATFl305Glq2ENEzGjrjLowiqzBob4YNOYCFd/pO0el8h/l0I7MNhM/cL6vAdt5acjpXPVE25ChUSP+ll2rPgNqBORFPo0Qry89FzRx2CrjiF2XrMQFwWKhQo/5bFiRCU03w5wyqne3911AfE/yhxoYXK52ENoRQCbPFdpUMX1izq+nP83B0SiKNegDY3MuRerGfHf5J0QyZnPhRMCFjbKqqIedPt44txQZ2Quc5XX0/RTZVrI2EK6WZ5JQpYaQg1lepvVQ/AWxbYostWDJGDMnbSytsvP8qaSTNTgvMzdAUqdk2P0w5zoDtVOomfBovqRzlb7f7QxqTSADvAB6rO7uen/jfoWBWNYKIvbPbuIP/0eAeOkAAERa46mj+dQZKbkNUAzAKD0osG6sF6VPbX7YfVqVSbEgjjkg+BVSH292JGJPopiEe4NVdSlCLtFJ6wEbBVoknhs+r8K/F85zihoD3d5vi5wnkrhLk3JdQGAiMRtEG++DHLOMZusjYmz9Ond64i31eiCXlHlLsTPA9mQUhFxPEMub1xgI4C3cBfKQHJ2L4uxs6wDUHac6e6ayWEMloRijgG1r1yG/vGHWDF2O6A+sdULKbIEt7ib5RVthlPnNsA0XKf1aAlX3mW6Bes5DFRpnAUc/ypkdF6g7X1k6fu9gkiTszWfBvVDO1+3y39aZMxtdpU+3FckUXf8MHw4244zIoeDL6CZOKNfHBatQjo5WUf+npan+yHA6i3wHS9y5c1XP8qyMle5+dYOh+Dk/D6b1ooi55FS6hMpwLGuqxeqAnvZFikRiTdBko5+YYNCGKgBeNAjMnle9FN8q6XC3avbdgcVoidFWHGlZc6+yOPknGm/sLaEOfp4DfpgYHORF7jUd0Cn4570a6bHR+2oC27ZJy2/8vPfQczWk4GmpW/NLusnhd8stat+Bu1YS5LRj4eEqnq66lrgOPhcbIvRPX0Hv3vTocn5IQPhd4ZimUHPOMBVDI72+824w1iP6pFwqRSAgteQgxQUYyW0+hksTS/7dSmKbM2hccP0IKL0gGNXBpawUTz/6GZtVs2Lr6ntgAeXq2ti9dcusQFfVrIlrc8okRjGZJXEa4fL8IX14sdCFeJ5+hgB",
+     "thinking": "I need to figure out the last 13 weekly periods, since claims are recorded daily by clm_dt. I should check the max claim date and look at how rxt_wkly defines its week boundaries to align with that convention.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Ha2umTSEGkQyC9Vy8jkWX8",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT MIN(clm_dt), MAX(clm_dt), COUNT(*), dayofweek(MAX(clm_dt)) AS dow_max, COUNT(DISTINCT adj_stat) FROM pharma_demo.raw_3p.clmlns_adj"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01H2LuuLY819iwoWkTnTg7CS",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly ORDER BY 1 DESC LIMIT 2"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Ha2umTSEGkQyC9Vy8jkWX8",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"min(clm_dt)\", \"max(clm_dt)\", \"count(1)\", \"dow_max\", \"count(DISTINCT adj_stat)\"], \"rows\": [[\"2025-09-27\", \"2026-09-30\", 322726, 4, 3]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.493, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT MIN(clm_dt), MAX(clm_dt), COUNT(*), dayofweek(MAX(clm_dt)) AS dow_max, COUNT(DISTINCT adj_stat) FROM pharma_demo.raw_3p.clmlns_adj\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:50:53.069+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01H2LuuLY819iwoWkTnTg7CS",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"wk_end_dt\", \"prscrbr_me\", \"prod_ndc11\", \"plan_id\", \"chnl_cd\", \"trx_qty\", \"nrx_qty\"], \"rows\": [[\"2026-09-25\", \"ME7023970351\", \"99204021025\", \"PL1002\", \"D\", 1, 0], [\"2026-09-25\", \"ME7023970351\", \"99204021025\", \"PL1017\", \"C\", 1, 0]], \"row_count\": 2, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.444, \"rows_returned\": 2, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.rxt_wkly ORDER BY 1 DESC LIMIT 2\", \"rows_returned\": 2, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:50:53.562+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1wgKEggUEAEYAjgBQgh0aGlua2luZxIMF/vePzcuZiue9wtyGgzWC2AUacp4Rk4f3ToiMMgDapMP2Z2rfiK9fNwaSAkXfSEAGQBfdZy3XZ4P67j08rjVTL0PYk5+PQt+jF2pHiryB2SRCYNyIX2wUaBY9yaUvugnZGU4Rq2M9oqKAfL0k+sAZpbXnzJs87tjuqT8zBkB7sTsZdGSmjRRWUbTPmipJpxcit51hm6RgcysTiEwcW2QI4gmtfVLy59wDdVVqoMPuLTS65fiA4ObQvOrK8c/ZsaO+XHsnr/pb02k9JkGNdl5Hms95+xbhgQVTsCKmOTjvkBaASBRaXni8SQggxk9fSDv29vmItUm2ZMITmqh1J7F736C6eZOzcAyPypPlQVhPwwfoTlYTOnGMHHlbOZiPr4EsZgsIzE/vTzoada9RUi8pyD7pv61/Mhj5m42y+7vuvrLg1wJSF2M7vk1HtsKzbrPFuM9wah1kdi+wn/3esFppZmOXxVfDgILt8cXZzUiWKT8Kx4dGIi/IGiXJdD/YDV8C1kt1nO1oHqaRCYePZWx4RX3jN01Ypfqpo00Htckfj7vVK5PmlmbTjxNzGFrxj/566CBOHUZKokiTMwmv7mHlqJKJ9ECmYqHu29rLvzAN0xMbvI4AZzrPhhADwdHC9fjSZYK3KIIBmXs0Ozcwe+rn19f4PPCixMvGHKeawSzeSLy9T7nmDwGaTNDvE7l7gg9z6pOnYbz074W60tgohdmLw0LHRPkEzdos3nCi3raPLYl1Q/eluZmH97nYoDfa2cppp9DSDEYdsdVrF92+ECqRRXukVEKsBTVMqXgVHYsnG+SRjmfomBcrXi3QDPbVJ01iF0v73KptFMHkTs4YUNLb3lM+aEtzlRVykwcDt9ihZQVtrSGUyC/7jWxlxnzXkV7Wb7sVSb0hegp7SU9h91Lt9J7WS0qQbA0lobSCE7tRWBqRPZFWsRFT84xPGCCnhncVk3U5HSXyJdg49WWmNXpw3XQrG/R02D7BHGXzH9RZ3H+xxdKaNXWfgvylIQYNy5KL3FbSsdXfkW2wZawmwcOXcUFqg2ZE1L2nFEjQUVKff1AtGfr8U5kIS8PAqaLiy1XJk6eECvuyZzuo3pvzivTzNvpQgtz0L6seC/kE8sJXS+pdB+cNl+UFyE/DcKxlMZpB7VnpnfYuOCOG62DZYPebBB2AL8GOim68Al1wiWoOztlZIhpxjW97BAPKzOUj/IqIKnd7zyQI5D7Mro6OCEbmrT5JtupPNNWAsN4Y2Lfi/VSXB2r8Ry5c+1xzEmoxSSnv0s0kMzINmsL8/8dVD+8vk/2gJc8EIp4zazSVIzQMheHaV7YYKpwg9olv7xb2jO3BlcdR2QHPZ6w7oQOTaGt/o8WgxPcHHGlNoNw19iwdAqfdkdza2QxYC81y5LYxwI0FvW9Lm6Akw+GD29kSFQU230a4LbQ0HLyvSNM0JxwL62kGAE=",
+     "thinking": "Weeks run Saturday through Friday, with the most recent complete week ending 2026-09-25 since data continues partially into the following week. I'll define the 13 most recent complete weekly periods as the 13 weeks ending on 2026-09-25.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Xrah25j3q4KvXSVPtwmdGa",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT p.brand_nm, p.co_flg,\n SUM(CASE WHEN c.adj_stat='P' THEN 1 ELSE 0 END) paid,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='V' THEN 1 ELSE 0 END) rev,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) abn_after_rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') AND c.clm_dt>='2026-06-27' AND c.clm_dt<='2026-09-30' THEN 1 ELSE 0 END),0),4) x\nFROM pharma_demo.raw_3p.clmlns_adj c LEFT JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nWHERE c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY p.brand_nm, p.co_flg ORDER BY rej_rate DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Xrah25j3q4KvXSVPtwmdGa",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"brand_nm\", \"co_flg\", \"paid\", \"rej\", \"rev\", \"rej_rate\", \"abn_after_rej\", \"x\"], \"rows\": [[\"LACRIVIA\", \"Y\", 12554, 2901, 270, 0.1877, 0.2423, 0.1877], [\"HYDROVA\", \"N\", 5241, 944, 119, 0.1526, 0.2638, 0.1526], [\"TEARSOL\", \"N\", 13123, 2191, 329, 0.1431, 0.2451, 0.1431], [\"OCULON\", \"Y\", 4857, 697, 132, 0.1255, 0.2482, 0.1255], [\"CYCLOMIST\", \"N\", 7633, 1081, 164, 0.1241, 0.2433, 0.1241], [\"GLAUCEX\", \"N\", 4970, 632, 125, 0.1128, 0.2627, 0.1128], [\"CYCLOSPORINE OS\", \"Y\", 4119, 226, 107, 0.052, 0.2257, 0.052], [\"PRESSURA\", \"N\", 2994, 161, 74, 0.051, 0.236, 0.051], [\"CYCLOSPORINE GENERIC\", \"N\", 10553, 432, 265, 0.0393, 0.2523, 0.0393], [\"LATANOPROST GENERIC\", \"N\", 8138, 316, 188, 0.0374, 0.212, 0.0374]], \"row_count\": 10, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.713, \"rows_returned\": 10, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT p.brand_nm, p.co_flg,\\n SUM(CASE WHEN c.adj_stat='P' THEN 1 ELSE 0 END) paid,\\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\\n SUM(CASE WHEN c.adj_stat='V' THEN 1 ELSE 0 END) rev,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) abn_after_rej,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') AND c.clm_dt>='2026-06-27' AND c.clm_dt<='2026-09-30' THEN 1 ELSE 0 END),0),4) x\\nFROM pharma_demo.raw_3p.clmlns_adj c LEFT JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nWHERE c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\\nGROUP BY p.brand_nm, p.co_flg ORDER BY rej_rate DESC\", \"rows_returned\": 10, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:02.398+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSqAYKEggUEAEYAjgBQgh0aGlua2luZxIMsc9tLYynVHsBgUFzGgyalLpplGXgOyMi9zQiMD7AnOIvJky8MIbFZCaIJbG4RDG6rZLUVZqSPBR+Kf3XMqhvhzNVLpPc8krDYqjugSrDBfAMs3/DDRxccUk88h7HvOT68bryb+45eaNfdXiz6dAL/sT7xCAggayBuOQcNUAqPgQlFZc6pRRHrxCUW7R5T6gW0QZanU1n6WOxWQML2Qm2GDtTA01d+qfv8hNdhxgwdkN74FgLVr1yxKOOXiisp9rcey++EV8LLS7UqdLZCCbQYD2FCIWnQRztgJ86zjvPHDcC3JK0Zi2jTlR0H9OftgaEHGp9+8Npqz9mnxHTVZdDuWE5QGgzCL0/uWlKrfKoccNhV+GKTWQ0YO3H5QLseX92hMAIP67eCCaEILsaQSv856TOOP884LQPK6XwNQRJwIhlR0HF8Jif0Y90psMIJzdgOrCQ5uNqgij4InYm1wDvg/LnYVUs5ISPCoWdJnkciyg4uK0VCa7WRs7wXOKKZ1Q1WJjwZmnOUkkz45RHMPQ8LuB81CF35YwOLM1NYi3sS8qFBC/XU+hWHe5zp/dUy0cJdJQ28eEpXpzCH76dLCf0+0v2xPClwj3F/oQwEYmFqKm4ddmCzRwPb1JF5+WmJpsGblIjn9/SRm2A8uwdaj90f+afyx82hUPU8JO7OooYFJ/elQ8rcgAvQAdxYwYHkxB20sCHe82J6q2NsTiR+xRGtlcA83MNdG0Rz7WAonIjQBz8j9PiRIyCg+YvQkFJJu48Vm+Y7IRDR1DLdAdduNoCrcq399L6rJRTsivthF+igh/mNcDQB0/SwxYrjFaGUsEyMBpqD0WcPqh11VrMZuXqnJP+I3jWmbkgBTublOInrILbVoT2ieXhy54WGl8F+PeyiMmu+UsixQMV9njjLOtfJHrMQ/2IB7/TbA/71BFIDCJQI2qp+JjA+ycNS7hNI/P+AvIEOU5NpIcNtnWVKbsvG91GFQHH/BzX0X3K2QINl1iqlxL8OHU/C1XE/TZ2x/ohp2+iiIIpJiG6Q8WvSdL+w0kdGAE=",
+     "thinking": "Lacrivia stands out at 18.8%, the highest rejection rate. I want to dig into the drivers now\u2014breaking down by reject group, payer/plan, weekly trend versus the prior period, and by NDC pack\u2014so I'll run several queries in parallel to cover these angles.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Tzw8YH8y6CkvDFyM84HcwC",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH b AS (SELECT c.*, CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' WHEN c.clm_dt BETWEEN '2026-03-28' AND '2026-06-26' THEN 'P13' END per\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11 WHERE p.brand_nm='LACRIVIA')\nSELECT b.per, COALESCE(r.rej_grp,'(paid)') grp, r.rej_rsn_cd, r.rej_desc, COUNT(*) n,\n ROUND(COUNT(*)/SUM(COUNT(*)) OVER (PARTITION BY b.per),4) share_of_PR\nFROM b LEFT JOIN pharma_demo.ref.rej_code r ON b.rej_rsn_cd=r.rej_rsn_cd\nWHERE b.per IS NOT NULL AND b.adj_stat IN ('P','R')\nGROUP BY b.per, r.rej_grp, r.rej_rsn_cd, r.rej_desc ORDER BY b.per, n DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01V9oU5mHyfG719nKHFoMt3o",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT date_add('2025-09-26', 7*CAST(FLOOR(datediff(c.clm_dt,'2025-09-27')/7)+1 AS INT)) wk_end,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) nc_rate\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt >= '2026-03-28'\nGROUP BY 1 ORDER BY 1"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Tzw8YH8y6CkvDFyM84HcwC",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"per\", \"grp\", \"rej_rsn_cd\", \"rej_desc\", \"n\", \"share_of_PR\"], \"rows\": [[\"L13\", \"(paid)\", null, null, 12554, 0.8123], [\"L13\", \"PRIOR_AUTH\", \"3N\", \"Prior Authorization Denied\", 624, 0.0404], [\"L13\", \"PRIOR_AUTH\", \"PA\", \"PA Exhausted/Not Renewable\", 603, 0.039], [\"L13\", \"PRIOR_AUTH\", \"75\", \"Prior Authorization Required\", 599, 0.0388], [\"L13\", \"NOT_COVERED\", \"70\", \"Product/Service Not Covered\", 269, 0.0174], [\"L13\", \"NOT_COVERED\", \"MR\", \"Product Not On Formulary\", 265, 0.0171], [\"L13\", \"STEP\", \"608\", \"Step Therapy, Alternate Drug Therapy Required\", 211, 0.0137], [\"L13\", \"PLAN_LIMIT\", \"7X\", \"Days Supply Exceeds Plan Limitation\", 55, 0.0036], [\"L13\", \"PLAN_LIMIT\", \"AG\", \"Days Supply Limitation For Product/Service\", 54, 0.0035], [\"L13\", \"REFILL\", \"79\", \"Refill Too Soon\", 45, 0.0029], [\"L13\", \"PLAN_LIMIT\", \"76\", \"Plan Limitations Exceeded\", 44, 0.0028], [\"L13\", \"REFILL\", \"88\", \"DUR Reject Error\", 35, 0.0023], [\"L13\", \"DISTRIBUTION_LIMIT\", \"LD\", \"Limited Distribution Pharmacy Required\", 26, 0.0017], [\"L13\", \"DISTRIBUTION_LIMIT\", \"SP\", \"Specialty Pharmacy Network Only\", 22, 0.0014], [\"L13\", \"OTHER\", \"65\", \"Patient Is Not Covered\", 19, 0.0012], [\"L13\", \"OTHER\", \"41\", \"Submit Bill To Other Processor/Primary Payer\", 18, 0.0012], [\"L13\", \"OTHER\", \"85\", \"Claim Not Processed\", 12, 0.0008], [\"P13\", \"(paid)\", null, null, 11652, 0.8178], [\"P13\", \"PRIOR_AUTH\", \"PA\", \"PA Exhausted/Not Renewable\", 561, 0.0394], [\"P13\", \"PRIOR_AUTH\", \"75\", \"Prior Authorization Required\", 548, 0.0385], [\"P13\", \"PRIOR_AUTH\", \"3N\", \"Prior Authorization Denied\", 522, 0.0366], [\"P13\", \"NOT_COVERED\", \"MR\", \"Product Not On Formulary\", 261, 0.0183], [\"P13\", \"NOT_COVERED\", \"70\", \"Product/Service Not Covered\", 236, 0.0166], [\"P13\", \"STEP\", \"608\", \"Step Therapy, Alternate Drug Therapy Required\", 185, 0.013], [\"P13\", \"PLAN_LIMIT\", \"76\", \"Plan Limitations Exceeded\", 46, 0.0032], [\"P13\", \"REFILL\", \"79\", \"Refill Too Soon\", 40, 0.0028], [\"P13\", \"REFILL\", \"88\", \"DUR Reject Error\", 39, 0.0027], [\"P13\", \"PLAN_LIMIT\", \"7X\", \"Days Supply Exceeds Plan Limitation\", 37, 0.0026], [\"P13\", \"PLAN_LIMIT\", \"AG\", \"Days Supply Limitation For Product/Service\", 29, 0.002], [\"P13\", \"DISTRIBUTION_LIMIT\", \"LD\", \"Limited Distribution Pharmacy Required\", 23, 0.0016], [\"P13\", \"OTHER\", \"41\", \"Submit Bill To Other Processor/Primary Payer\", 22, 0.0015], [\"P13\", \"DISTRIBUTION_LIMIT\", \"SP\", \"Specialty Pharmacy Network Only\", 22, 0.0015], [\"P13\", \"OTHER\", \"65\", \"Patient Is Not Covered\", 13, 0.0009], [\"P13\", \"OTHER\", \"85\", \"Claim Not Processed\", 12, 0.0008]], \"row_count\": 34, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.97, \"rows_returned\": 34, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH b AS (SELECT c.*, CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' WHEN c.clm_dt BETWEEN '2026-03-28' AND '2026-06-26' THEN 'P13' END per\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11 WHERE p.brand_nm='LACRIVIA')\\nSELECT b.per, COALESCE(r.rej_grp,'(paid)') grp, r.rej_rsn_cd, r.rej_desc, COUNT(*) n,\\n ROUND(COUNT(*)/SUM(COUNT(*)) OVER (PARTITION BY b.per),4) share_of_PR\\nFROM b LEFT JOIN pharma_demo.ref.rej_code r ON b.rej_rsn_cd=r.rej_rsn_cd\\nWHERE b.per IS NOT NULL AND b.adj_stat IN ('P','R')\\nGROUP BY b.per, r.rej_grp, r.rej_rsn_cd, r.rej_desc ORDER BY b.per, n DESC\", \"rows_returned\": 34, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:13.426+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01V9oU5mHyfG719nKHFoMt3o",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"wk_end\", \"adj\", \"rej_rate\", \"pa_rate\", \"nc_rate\"], \"rows\": [[\"2026-04-03\", 1086, 0.1971, 0.1142, 0.0442], [\"2026-04-10\", 1077, 0.1968, 0.1235, 0.0455], [\"2026-04-17\", 1087, 0.1969, 0.1297, 0.0304], [\"2026-04-24\", 1050, 0.1667, 0.1067, 0.0314], [\"2026-05-01\", 1108, 0.1715, 0.1038, 0.0388], [\"2026-05-08\", 1073, 0.1678, 0.1062, 0.0289], [\"2026-05-15\", 1089, 0.1837, 0.1175, 0.0349], [\"2026-05-22\", 1162, 0.1781, 0.1119, 0.0318], [\"2026-05-29\", 1159, 0.1821, 0.1156, 0.0362], [\"2026-06-05\", 1065, 0.1812, 0.1117, 0.0357], [\"2026-06-12\", 1102, 0.1751, 0.1089, 0.0336], [\"2026-06-19\", 1088, 0.1847, 0.1232, 0.0285], [\"2026-06-26\", 1102, 0.1869, 0.1152, 0.0336], [\"2026-07-03\", 1141, 0.1805, 0.1078, 0.0412], [\"2026-07-10\", 1174, 0.1695, 0.1039, 0.0298], [\"2026-07-17\", 1134, 0.1905, 0.1146, 0.0397], [\"2026-07-24\", 1152, 0.1884, 0.1155, 0.0391], [\"2026-07-31\", 1222, 0.207, 0.1342, 0.0393], [\"2026-08-07\", 1174, 0.2036, 0.1346, 0.0273], [\"2026-08-14\", 1188, 0.1843, 0.1077, 0.0387], [\"2026-08-21\", 1204, 0.1703, 0.1005, 0.0374], [\"2026-08-28\", 1199, 0.1993, 0.1276, 0.0359], [\"2026-09-04\", 1215, 0.186, 0.1226, 0.0305], [\"2026-09-11\", 1206, 0.1841, 0.1244, 0.0282], [\"2026-09-18\", 1233, 0.1922, 0.1257, 0.0316], [\"2026-09-25\", 1213, 0.1838, 0.1154, 0.0313], [\"2026-10-02\", 859, 0.1898, 0.1176, 0.0373]], \"row_count\": 27, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.659, \"rows_returned\": 27, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT date_add('2025-09-26', 7*CAST(FLOOR(datediff(c.clm_dt,'2025-09-27')/7)+1 AS INT)) wk_end,\\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) nc_rate\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt >= '2026-03-28'\\nGROUP BY 1 ORDER BY 1\", \"rows_returned\": 27, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:14.397+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1wYKEggUEAEYAjgBQgh0aGlua2luZxIMWCPUiXprAV8IALQ9Ggy1vhmddQ6PbjRaXJ4iMKhfC5ivEWcBFNznNIZ0iJFvpxtRQn4+NOCPo3eVJaJtei5kQz18y85ml/w1bwGMRiryBXBIeQ3VyTbtj0WLLMvtmTMpiNAwHWZ/JdSKbJlcADFEsgLfCheOHOiriPPgmW/0xn8wr9EvOJdONxCWITSY1VrSo2t08/pBhuIVsnvXCrUIu+3+xfQaungLJJoUblEKwkCOXyNKVnzPjMyx079dqxCPGSEw4+xHDxaM2sgctrWZWFzR8BRvtwLKLz8Qj5g6ksDkH8sOgA+B8QvKqLXj1SEndkfYL14d5aHic962aw9Orn+CBEN69m+UVPuJdMg9KiEqFKg2likRXkuVqJ+y2KgIzfmQxeVaXcl8Ez36jZ9IYTUbM9e5rzlCiLTaMgXAMEq8Rw6gtLZojmFjsnqaIEldnvWGFYwmqQwwchs3Ig1dRolH/0vA/A45KOLnKRzy8Sb5x6hYREhrriBFUodQgZ/UhHGXvGu/VhADfCmyS0Iac6FpwU8DYvFE+IWd0/RnKAKeFeYd1+UJcfbQZhSkf/qKJe9VAAb9rGVDTuhS5x5JVLuoefiyR7OFl2Nm3EI+/FzsnQVP5jc+2E9k4Ynev7HJrDUAgMtQ3XOlzvrIC2lYKdzvY/xCXjfo2kTh8Jk0D/250w1G3sP2PzQZBiqmIUICJNdvWo0WMT0ISfL5MTYRwzw9Ox9xWIBLD/+nm5eR/WlUSnuN8PQTN28eGh5fdsOzfyCBIkV99jH624A1lAUf7fftwHf0UmggbDFiiwVvtv72VW86HSGFtBaYycxzFWWymAypqt6OqPpp9+m+PK3AeVUh3TzzscbhIeWU4Pk40G2+h8O7qS8kk94zM8fEqMI05DCP7xNKMPIuowSYVMf9tW31T1OMvOVlS6hb0X4mVLJjxBkxmJ45U7m425NKjVUPawRneW/4ErdD+43rsrIT/0a8UHvlkxhhAsDNwYP53fL69KBFwpxNi964wYLdeZ3AuNOzPudq04J+gsbSP6X8O++T7Wu1YP7P6wwNH0D7l4uLQ3s4aak+BV+yvJETW2rWk9OFKog2lp00i6ykjd/YIKEYAQ==",
+     "thinking": "PA is clearly the main driver here\u20141,826 of 2,901 rejections, 63%, with an 11.8% PA rejection rate that's held fairly steady (18.2% prior vs 18.8% now). I want to break this down by payer and PBM to pinpoint where it's concentrated, so I'll check the payer_spine table structure next.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01QJTjXkTMvAgtq2vwJafpuA",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.payer_spine"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01QJTjXkTMvAgtq2vwJafpuA",
+     "content": "{\"result\": {\"table\": \"core.payer_spine\", \"comment\": \"Plan -> payer -> PBM -> channel spine. One row per plan.\", \"columns\": [{\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"payer_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"payer_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"pbm_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"plan_id\": \"PL1001\", \"plan_nm\": \"Bluecrest Mutual \\u2013 Commercial\", \"payer_id\": \"PY100\", \"payer_nm\": \"Bluecrest Mutual\", \"pbm_nm\": \"OptiScript\", \"chnl_cd\": \"C\"}, {\"plan_id\": \"PL1002\", \"plan_nm\": \"Bluecrest Mutual \\u2013 Medicare Part D\", \"payer_id\": \"PY100\", \"payer_nm\": \"Bluecrest Mutual\", \"pbm_nm\": \"OptiScript\", \"chnl_cd\": \"D\"}, {\"plan_id\": \"PL1003\", \"plan_nm\": \"Bluecrest Mutual \\u2013 Managed Medicaid\", \"payer_id\": \"PY100\", \"payer_nm\": \"Bluecrest Mutual\", \"pbm_nm\": \"OptiScript\", \"chnl_cd\": \"MM\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.368, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.payer_spine LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:19.924+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_01UaNq6HYoNSEZEMsuS4LsNb",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT s.plan_id, s.plan_nm, s.pbm_nm, s.chnl_cd,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END) pa_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END) nc_rej,\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='STEP' THEN 1 ELSE 0 END) step_rej\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1,2,3,4 ORDER BY rej DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01VrLwX697zfmuzpmbA35L3b",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT s.chnl_cd, p.pack_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) rej_w_subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY GROUPING SETS ((s.chnl_cd),(p.pack_desc)) ORDER BY 1,2"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01UaNq6HYoNSEZEMsuS4LsNb",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"plan_id\", \"plan_nm\", \"pbm_nm\", \"chnl_cd\", \"adj\", \"rej\", \"rej_rate\", \"pa_rej\", \"nc_rej\", \"step_rej\"], \"rows\": [[\"PL1031\", \"Northstar Health \\u2013 Commercial\", \"Clarus Rx\", \"C\", 2074, 685, 0.3303, 588, 43, 24], [\"PL1014\", \"Granite Plains Health \\u2013 Commercial\", \"CoreRx PBM\", \"C\", 666, 165, 0.2477, 76, 42, 22], [\"PL1017\", \"Harborview Health \\u2013 Commercial\", \"OptiScript\", \"C\", 624, 153, 0.2452, 102, 29, 11], [\"PL1046\", \"Silverline Health \\u2013 Commercial\", \"OptiScript\", \"C\", 522, 131, 0.251, 74, 27, 10], [\"PL1049\", \"Summit Care \\u2013 Commercial\", \"OptiScript\", \"C\", 846, 129, 0.1525, 68, 26, 17], [\"PL1008\", \"Evergreen Health Plans \\u2013 Commercial\", \"OptiScript\", \"C\", 944, 126, 0.1335, 76, 28, 8], [\"PL1052\", \"Tidewater Health Alliance \\u2013 Commercial\", \"CoreRx PBM\", \"C\", 475, 100, 0.2105, 50, 24, 9], [\"PL1036\", \"Pinnacle Benefit Group \\u2013 Commercial\", \"CoreRx PBM\", \"C\", 581, 99, 0.1704, 52, 20, 8], [\"PL1029\", \"Meadowbrook Care \\u2013 Commercial\", \"MedPath PBM\", \"C\", 408, 93, 0.2279, 50, 23, 7], [\"PL1001\", \"Bluecrest Mutual \\u2013 Commercial\", \"OptiScript\", \"C\", 614, 79, 0.1287, 46, 15, 7], [\"PL1015\", \"Granite Plains Health \\u2013 Medicare Part D\", \"CoreRx PBM\", \"D\", 448, 74, 0.1652, 44, 13, 5], [\"PL1025\", \"Lakeshore Health \\u2013 Commercial\", \"Clarus Rx\", \"C\", 465, 64, 0.1376, 37, 11, 6], [\"PL1022\", \"Keystone Medical Plan \\u2013 Commercial\", \"MedPath PBM\", \"C\", 309, 56, 0.1812, 34, 11, 2], [\"PL1026\", \"Lakeshore Health \\u2013 Medicare Part D\", \"Clarus Rx\", \"D\", 280, 47, 0.1679, 31, 9, 1], [\"PL1032\", \"Northstar Health \\u2013 Medicare Part D\", \"Clarus Rx\", \"D\", 258, 46, 0.1783, 26, 9, 5], [\"PL1018\", \"Harborview Health \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 237, 44, 0.1857, 21, 15, 3], [\"PL1002\", \"Bluecrest Mutual \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 511, 42, 0.0822, 19, 11, 2], [\"PL1042\", \"Redwood Benefit Trust \\u2013 Commercial\", \"OptiScript\", \"C\", 310, 41, 0.1323, 27, 6, 2], [\"PL1053\", \"Tidewater Health Alliance \\u2013 Medicare Part D\", \"CoreRx PBM\", \"D\", 269, 40, 0.1487, 22, 10, 3], [\"PL1028\", \"Lakeshore Health \\u2013 Health Exchange\", \"Clarus Rx\", \"H\", 156, 39, 0.25, 17, 12, 1], [\"PL1012\", \"Evergreen Health Plans \\u2013 Health Exchange\", \"OptiScript\", \"H\", 203, 38, 0.1872, 25, 4, 4], [\"PL1035\", \"Northstar Health \\u2013 Medicaid FFS\", \"Clarus Rx\", \"M\", 229, 36, 0.1572, 22, 7, 3], [\"PL1016\", \"Granite Plains Health \\u2013 Managed Medicaid\", \"CoreRx PBM\", \"MM\", 180, 34, 0.1889, 20, 7, 3], [\"PL1011\", \"Evergreen Health Plans \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 161, 32, 0.1988, 20, 5, 3], [\"PL1047\", \"Silverline Health \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 188, 31, 0.1649, 14, 10, 2], [\"PL1037\", \"Pinnacle Benefit Group \\u2013 Medicare Part D\", \"CoreRx PBM\", \"D\", 153, 31, 0.2026, 20, 7, 2], [\"PL1009\", \"Evergreen Health Plans \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 212, 31, 0.1462, 17, 10, 3], [\"PL1019\", \"Harborview Health \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 123, 29, 0.2358, 15, 10, 3], [\"PL1023\", \"Keystone Medical Plan \\u2013 Medicare Part D\", \"MedPath PBM\", \"D\", 156, 28, 0.1795, 14, 5, 4], [\"PL1050\", \"Summit Care \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 190, 28, 0.1474, 15, 7, 3], [\"PL1044\", \"Redwood Benefit Trust \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 112, 25, 0.2232, 16, 5, 2], [\"PL1043\", \"Redwood Benefit Trust \\u2013 Medicare Part D\", \"OptiScript\", \"D\", 161, 25, 0.1553, 16, 5, 2], [\"PL1003\", \"Bluecrest Mutual \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 196, 24, 0.1224, 12, 5, 1], [\"PL1038\", \"Pinnacle Benefit Group \\u2013 Managed Medicaid\", \"CoreRx PBM\", \"MM\", 112, 24, 0.2143, 13, 9, 1], [\"PL1006\", \"Cash / Discount Card \\u2013 Cash / Discount\", \"OptiScript\", \"X\", 340, 21, 0.0618, 8, 6, 3], [\"PL1030\", \"Meadowbrook Care \\u2013 Medicare Part D\", \"MedPath PBM\", \"D\", 150, 20, 0.1333, 8, 6, 3], [\"PL1041\", \"Prairie State Medicaid \\u2013 Medicaid FFS\", \"OptiScript\", \"M\", 78, 18, 0.2308, 10, 3, 2], [\"PL1013\", \"Evergreen Health Plans \\u2013 Cash / Discount\", \"OptiScript\", \"X\", 320, 18, 0.0563, 10, 4, 2], [\"PL1039\", \"Pinnacle Benefit Group \\u2013 Health Exchange\", \"CoreRx PBM\", \"H\", 95, 18, 0.1895, 10, 6, 1], [\"PL1024\", \"Keystone Medical Plan \\u2013 Managed Medicaid\", \"MedPath PBM\", \"MM\", 78, 16, 0.2051, 12, 2, 2], [\"PL1048\", \"Silverline Health \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 101, 14, 0.1386, 7, 3, 1], [\"PL1020\", \"Harborview Health \\u2013 Health Exchange\", \"OptiScript\", \"H\", 107, 12, 0.1121, 6, 5, 0], [\"PL1005\", \"Bluecrest Mutual \\u2013 Medicaid FFS\", \"OptiScript\", \"M\", 67, 12, 0.1791, 6, 3, 1], [\"PL1010\", \"Evergreen Health Plans \\u2013 Medicaid FFS\", \"OptiScript\", \"M\", 71, 11, 0.1549, 7, 1, 2], [\"PL1027\", \"Lakeshore Health \\u2013 Managed Medicaid\", \"Clarus Rx\", \"MM\", 94, 11, 0.117, 9, 1, 1], [\"PL1004\", \"Bluecrest Mutual \\u2013 Health Exchange\", \"OptiScript\", \"H\", 80, 11, 0.1375, 7, 3, 1], [\"PL1051\", \"Summit Care \\u2013 Managed Medicaid\", \"OptiScript\", \"MM\", 115, 10, 0.087, 5, 3, 1], [\"PL1045\", \"Redwood Benefit Trust \\u2013 Health Exchange\", \"OptiScript\", \"H\", 95, 9, 0.0947, 5, 1, 0], [\"PL1021\", \"Harborview Health \\u2013 Medicaid FFS\", \"OptiScript\", \"M\", 41, 9, 0.2195, 8, 0, 1], [\"PL1033\", \"Northstar Health \\u2013 Managed Medicaid\", \"Clarus Rx\", \"MM\", 57, 8, 0.1404, 4, 1, 0], [\"PL1040\", \"Pinnacle Benefit Group \\u2013 Medicaid FFS\", \"CoreRx PBM\", \"M\", 63, 6, 0.0952, 3, 2, 0], [\"PL1034\", \"Northstar Health \\u2013 Health Exchange\", \"Clarus Rx\", \"H\", 88, 6, 0.0682, 2, 2, 1], [\"PL1007\", \"Coastal State Medicaid \\u2013 Medicaid FFS\", \"MedPath PBM\", \"M\", 42, 2, 0.0476, 0, 2, 0]], \"row_count\": 53, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.776, \"rows_returned\": 53, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT s.plan_id, s.plan_nm, s.pbm_nm, s.chnl_cd,\\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END) pa_rej,\\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='NOT_COVERED' THEN 1 ELSE 0 END) nc_rej,\\n SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='STEP' THEN 1 ELSE 0 END) step_rej\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\\nGROUP BY 1,2,3,4 ORDER BY rej DESC\", \"rows_returned\": 53, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:30.959+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01VrLwX697zfmuzpmbA35L3b",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"chnl_cd\", \"pack_desc\", \"adj\", \"rej_rate\", \"pa_rate\", \"rej_w_subst\"], \"rows\": [[null, \"0.1% 10 mL\", 5147, 0.1857, 0.1185, 0.4749], [null, \"0.1% 5 mL\", 10308, 0.1887, 0.118, 0.49], [\"C\", null, 8838, 0.2174, 0.1448, 0.4987], [\"D\", null, 3213, 0.1516, 0.0831, 0.4415], [\"H\", null, 824, 0.1614, 0.0874, 0.4962], [\"M\", null, 591, 0.1591, 0.0948, 0.4681], [\"MM\", null, 1329, 0.1708, 0.1001, 0.4581], [\"X\", null, 660, 0.0591, 0.0273, 0.5128]], \"row_count\": 8, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.787, \"rows_returned\": 8, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT s.chnl_cd, p.pack_desc,\\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) rej_rate,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND r.rej_grp='PRIOR_AUTH' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END),0),4) pa_rate,\\n ROUND(SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END),0),4) rej_w_subst\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\\nLEFT JOIN pharma_demo.core.payer_spine s ON c.plan_id=s.plan_id\\nWHERE p.brand_nm='LACRIVIA' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\\nGROUP BY GROUPING SETS ((s.chnl_cd),(p.pack_desc)) ORDER BY 1,2\", \"rows_returned\": 8, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:31.736+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSkwgKEggUEAEYAjgBQgh0aGlua2luZxIM+3qG6uIyrXTq2a4NGgxYARB4V/PWAWdPSdQiMAyfLaF82Qwi+IfhxfWdKfK0/sExoukk9FF44cIVdwCJpr18cnauORX2sOsVx/T8nCquBzkCIqXLcxXVtcrjRF8+e7MyVNdf1sQKhFaUpzEibeQ6tybW9Ho41IZX6imFXotBvVuv7aae2GzkmqzlQE7oI/9Y512V9X+o6b9SIHSYyO4hhg+Lo6gXtiheuDPFCgLdzknOeAdd5s96iblQoRMo0eCRMQ0zTWPvfYsqmovGvgWm+/bezX67PzFF++/PjGk/xZ1j89241jKT8NdqH1E++phzRfkFEBdeDn4smXMlsV3QSP7XJA5Z8UA3mAMRnvCQswO2WqeZhx46qcAiKcLFpu1LPeKGfduWxKI/4XIcZ2sChQx+qdwajr4WDPeJ1b3pQ9mw6cVW8svWIDdPE7Xv3qJC6X0TK/+s5CTCb+IEmojJVz2s4DoE8cLfqIdL6VwvZyaQLt4lAXyPyQ+Liu2aZCvO666rJWpQY75kihsJwp/5kcc2Y5ZNWsRPX+Ii4AvZwf4hWCh7Zl4LdKY/l9NFVpGtGLOaZDBEONF17x6jH6ZOzCAXnp2y6C6mJj6AeBnQgy3tvulG/cvBeMcTHSc8OmAd6apNoGGVziErH2u7KProb3YyuI3jaP9NsgX/PKqFLwMk8ZT2ZYRW4po9pl0esF3u7NDLivelBzH+fIjzOsPvqZ0dWII24GaQbvaQDtoL5s3MCxjJ0Ul365ZmklHt8DszpCow2bUuBnyAQk/4oVC38HTRM2fQbMcnfZb8DdgCWLWxUoGBqdjAJIPTwajyo6js0JgjHfiPlJFUQdH8urQINn9GpPwGhEJivUjRKOQcZOSZLB/11mHkq+zLyr9FJNDtzqQWvClvP+pkZpA4MkAbBGLzKYhdFdByBRJOax+Au9MJXq9FINcQcX6NE+mUjLWti44HTL20Qpprad3FbbwznsSGXW56E/2+BeKfC0YegMBsopjgzMUtzkpvxtkfF9Apj1/ZpbTt3BMjV/egnl5xC3oAdo3zUe5xfbWkZiVDINczcPVmQjr20XkKVtst5m8L8mQMfiWNdlnkcVm3KGe2v7DMH0s24n/B98HYZznbiVffmBHgu1Y4ViYGGNXiaBbO8DwCCHCxb/hv0NuwBiXnxlYyH4TvVcdg4dv//iVBq2BGExLcXeXTLVsEoheVzXvypX4ihPm7r9QVH0E0GkXmn3AX2XhEO0W3SCqpCTXbMA8D3uU/De83e/17iQx0F6yTsFFA9JiMq7WwmjpIVSh6h1+vq27zGur0IBxTl9uXt0NHCgvNE27+eL2rshtM4q28QnHe1ZAEf83tjHKbQBgB",
+     "thinking": "Northstar's PL1031 plan stands out sharply\u2014685 of its 2,901 claims rejected (23.6%, 33% rate), with 588 of those tied to PA requirements, accounting for nearly a third of all Lacrivia PA rejections. Even stripping out PL1031 entirely, Northstar's rejection rate still edges out Hydrova's (16.6% vs 15.3%), so I want to dig into PL1031's trend over time, its PA code mix, and what happened to those rejected claims afterward.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01JuV37AAT7zkhYDWqnjAvui",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' ELSE 'P13' END per,\n r.rej_rsn_cd, r.rej_desc,\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\n SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END) abn,\n SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END) subst\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\nWHERE p.brand_nm='LACRIVIA' AND c.plan_id='PL1031' AND c.clm_dt BETWEEN '2026-03-28' AND '2026-09-25'\nGROUP BY GROUPING SETS ((1),(1,2,3)) ORDER BY 1,2"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Ndar3WWpS4hTXoVzPbSHBX",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT COALESCE(sp.brand_nm,'(none/unmapped)') subst_brand, COUNT(*) n\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\nLEFT JOIN pharma_demo.core.product sp ON c.subst_ndc11=sp.prod_ndc11\nWHERE p.brand_nm='LACRIVIA' AND c.adj_stat='R' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\nGROUP BY 1 ORDER BY n DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01JuV37AAT7zkhYDWqnjAvui",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"per\", \"rej_rsn_cd\", \"rej_desc\", \"adj\", \"rej\", \"abn\", \"subst\"], \"rows\": [[\"L13\", null, null, 2074, 685, 152, 343], [\"L13\", null, null, 1389, 0, 0, 0], [\"L13\", \"3N\", \"Prior Authorization Denied\", 198, 198, 41, 103], [\"L13\", \"41\", \"Submit Bill To Other Processor/Primary Payer\", 2, 2, 0, 2], [\"L13\", \"608\", \"Step Therapy, Alternate Drug Therapy Required\", 24, 24, 6, 10], [\"L13\", \"65\", \"Patient Is Not Covered\", 1, 1, 0, 0], [\"L13\", \"70\", \"Product/Service Not Covered\", 22, 22, 7, 12], [\"L13\", \"75\", \"Prior Authorization Required\", 202, 202, 49, 91], [\"L13\", \"76\", \"Plan Limitations Exceeded\", 5, 5, 0, 2], [\"L13\", \"79\", \"Refill Too Soon\", 3, 3, 0, 1], [\"L13\", \"7X\", \"Days Supply Exceeds Plan Limitation\", 8, 8, 2, 3], [\"L13\", \"85\", \"Claim Not Processed\", 2, 2, 1, 0], [\"L13\", \"88\", \"DUR Reject Error\", 1, 1, 0, 0], [\"L13\", \"AG\", \"Days Supply Limitation For Product/Service\", 5, 5, 1, 3], [\"L13\", \"LD\", \"Limited Distribution Pharmacy Required\", 3, 3, 0, 2], [\"L13\", \"MR\", \"Product Not On Formulary\", 21, 21, 6, 10], [\"L13\", \"PA\", \"PA Exhausted/Not Renewable\", 188, 188, 39, 104], [\"P13\", null, null, 1829, 607, 124, 320], [\"P13\", null, null, 1222, 0, 0, 0], [\"P13\", \"3N\", \"Prior Authorization Denied\", 151, 151, 28, 76], [\"P13\", \"41\", \"Submit Bill To Other Processor/Primary Payer\", 3, 3, 2, 1], [\"P13\", \"608\", \"Step Therapy, Alternate Drug Therapy Required\", 15, 15, 6, 7], [\"P13\", \"65\", \"Patient Is Not Covered\", 1, 1, 0, 1], [\"P13\", \"70\", \"Product/Service Not Covered\", 24, 24, 3, 15], [\"P13\", \"75\", \"Prior Authorization Required\", 177, 177, 41, 95], [\"P13\", \"76\", \"Plan Limitations Exceeded\", 5, 5, 1, 1], [\"P13\", \"79\", \"Refill Too Soon\", 3, 3, 0, 2], [\"P13\", \"7X\", \"Days Supply Exceeds Plan Limitation\", 7, 7, 1, 5], [\"P13\", \"85\", \"Claim Not Processed\", 2, 2, 1, 1], [\"P13\", \"AG\", \"Days Supply Limitation For Product/Service\", 4, 4, 0, 1], [\"P13\", \"LD\", \"Limited Distribution Pharmacy Required\", 6, 6, 0, 3], [\"P13\", \"MR\", \"Product Not On Formulary\", 21, 21, 5, 8], [\"P13\", \"PA\", \"PA Exhausted/Not Renewable\", 183, 183, 35, 100], [\"P13\", \"SP\", \"Specialty Pharmacy Network Only\", 5, 5, 1, 4]], \"row_count\": 34, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.754, \"rows_returned\": 34, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT CASE WHEN c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25' THEN 'L13' ELSE 'P13' END per,\\n r.rej_rsn_cd, r.rej_desc,\\n SUM(CASE WHEN c.adj_stat IN ('P','R') THEN 1 ELSE 0 END) adj,\\n SUM(CASE WHEN c.adj_stat='R' THEN 1 ELSE 0 END) rej,\\n SUM(CASE WHEN c.adj_stat='R' AND c.abndn_flg='Y' THEN 1 ELSE 0 END) abn,\\n SUM(CASE WHEN c.adj_stat='R' AND c.subst_ndc11 IS NOT NULL THEN 1 ELSE 0 END) subst\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nLEFT JOIN pharma_demo.ref.rej_code r ON c.rej_rsn_cd=r.rej_rsn_cd\\nWHERE p.brand_nm='LACRIVIA' AND c.plan_id='PL1031' AND c.clm_dt BETWEEN '2026-03-28' AND '2026-09-25'\\nGROUP BY GROUPING SETS ((1),(1,2,3)) ORDER BY 1,2\", \"rows_returned\": 34, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:41.398+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Ndar3WWpS4hTXoVzPbSHBX",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"subst_brand\", \"n\"], \"rows\": [[\"(none/unmapped)\", 1494], [\"TEARSOL\", 729], [\"CYCLOSPORINE GENERIC\", 348], [\"CYCLOMIST\", 196], [\"HYDROVA\", 134]], \"row_count\": 5, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.693, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT COALESCE(sp.brand_nm,'(none/unmapped)') subst_brand, COUNT(*) n\\nFROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON c.prod_ndc11=p.prod_ndc11\\nLEFT JOIN pharma_demo.core.product sp ON c.subst_ndc11=sp.prod_ndc11\\nWHERE p.brand_nm='LACRIVIA' AND c.adj_stat='R' AND c.clm_dt BETWEEN '2026-06-27' AND '2026-09-25'\\nGROUP BY 1 ORDER BY n DESC\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:51:42.152+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS4AwKEggUEAEYAjgBQgh0aGlua2luZxIMp4Fe5ZUxHJJFQjBGGgyovKe+fhLkMTEm3QUiMEzcjSVsIjN61EDt0M4B+5uPgckJGSkmu4lWQsbg1CQr+64dCKq0UiA0azdpQgO2qir7C3cMeN/JbRWkNFfX8MnGyoklpnRoPwbFurJBj1IiRQh4FZYuSdDj0omj4KMcJ3h1P6P1MN5Hv27MHvZT58Ktg8N07gp9Ihg0XYwJFDXMpiLm8Kjyqj4xlF67fEsxSRKzf6LD4teid24Vp0FnBpOjkm5CD7gW+GSyByw+Tp6rqkdcgeqbhFDVxs7JUIS36o7V6+KLFpWJ8DBlj0M3fb/ax9AHidBAJ28j/gzBE5+9VYyG/wmdEAPhtV/XI1pkzFhwe7vhjfkdOCZdqeMCHVSSp2/6KdOLU2zJSWPv4VxSpVPooq4H2n0mhWyHAudcfe8KC2EqqHGzPesLpA5C25iUz3HcfcHZGRMiodDb7wnUfPUQXyjWslqc8sgNZyKHaOr4kfpzqes9tqDyVh+9xbM8p7T+JKq9XWEG6KjTvKKuwcEzeRLnGe/Raruazuzct7LCY+QCqJuXSJCSRLi814etFdJTf3+jY024dYe+qRv0d7QWWwLykUOEd+MeW7Z+zwTWaMckuWOzGLv+MINfrPtFAU0NFSfafYKtNpmvUimc120lZAeIo0G8S9rSF6mvxdCcn0atiKQ3MKCpGC3/7AR7nv0peC9FRia1/OZBPKlEMcjdUtR/rJVfM+cZNd5TbV9bvYg5X04bR3fevy4E76w47nBo5wI3kB92K63dWKs2ilmKuVk7y3JoiSt75l8bqhKRHb/MLoGMyqbY6npkk7d0bbmQpRA0bB/xcttWdeNO2C+S1YPz9uTPcCh1XaA9OjKFc7y28zldHPQ3HNi1gXaZ2oW7Gps9A2TXzPaJg2NfRfm7KHi0HW/cMmWpNXb7BGHeb2mqgwU+cy6njidVFkRSlDD2Al+HzafQLhKNz8ByyG7GUIkh4P4ScFWyMOE2YhTRHJMiuqQwMO+DlceYNj8E0/puStV/nltH+8O9UByBppno1em2LVdVaFW0+cCKySrZSUPa+93TMAXyHysq6D5+31qYdj2y2byvupAxJ17oCh1VOn+3KFjzD0752FJCqynRDqqHAKeaMVzDr0bPvmFnoIkpwIMu5XNfZQHkmHp/JPLvWYugQbE3CMIUkp434VWF+0kO6XTax0+hPQFJPrk3r6kP3NLGpovcFEX9pg7g5MAe/+Y3UL73dMFnup8WBHGnUQk1v0LcLMtmxbgGd6ows8IFZ62QwrZJedIr9w3pAhaIcHtDvhxyN2UP6Svnsk+NXc4WsoclwqyRBgFRWXseC1gwKdiNlfg2sldjZyddERgpJsv3rEb3lTSGeAg3R9Wxflr3I5BOcWPOddhiXA71hLfw/EyYIgsyykw7uWKjfnGEsi1j0zYDx65BgcppKY60tr1OkIcsNMAwTyK+VxDTskfRMr3Ub8vmi5MDGumPtj0WmTKV0K+cuVCc5df8jrW8a7eGnw5LskqM1vwy4Wv6weDec+ETiW6bNvU7NkmYA0U10tZiXAql50kxxtrpsGQFD86JwZ4Os75A4gw/ee462U5RJmhZKwm/ZNA544gmC6IsVjvzeUupF/nkzLqEpq4Ek8W3y2s+Zqz/0JrvXY5DaQxlEed+A0tT5ATM8htAzpS2ZrTr9t4h7DBiMLCIAMViia/dh4fPvkQd/uPtF0IyJLITgkdXBqz0K5BUiz6IhULThucal2FNItNngfDT37wC4ivKfMCx9VpTKe6qda44JcQ/K4TT10Gp57HOId1OHiPKbtAx3P3DlPNHifXQ9hn1V/uBYggO1abgH3MCpebGJ/MW2YONLHi/EEw/FGd9cbGuZDZdqrlJEe+MpWO++s+iwJXFoz6cxFH+GcMGnvI11Y9tTgj5wNlVe44Z8J4ErqB+T9KYDL362qlSzxSURRSe46I8zO6pnWImg6oWL35ox77tvSRCcsGCodz6gCOui3PoIJKOJTt7QDMYgWR2IG6azadjblVtUVZhuXwzlDQo/sLG0PiR578ZXduvXhtv5rtxX09A9PKrwdfJ9HtXAm7x0ckFb8mYTbVN/kStmjQZ9NGiCLQg08q5h06TdXczrYCzPHWff+PoroJybkQYAQ==",
+     "thinking": "PL1031's grouping sets give that per-total row and the paid-claims row separately, and the rejection rate there (33.2% vs 33.0%) looks like structural noise rather than a real shift; PA within it sums to 588. Looking at substitutions more broadly, about 1,407 of 2,901 rejections (48.5%) had a recorded substitute, with Tearsol accounting for 729 of those.\n\nBreaking down the rejection reasons: PA dominates at 62.9% (1,826), followed by NOT_COVERED (18.4%), STEP (7.3%), PLAN_LIMIT (5.3%), and smaller categories rounding out to the full 2,901. Commercial channel shows a 21.7% rejection rate with 14.5% PA rate, and overall abandonment works out to roughly 703 claims (24.2% of 2,901). I'm also cross-checking that the L13 rejection rate (18.8%) is meaningfully higher than P13's computed 18.2%.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Lacrivia had the highest claim rejection rate of any company product in the last 13 weeks, at **18.8%**: 2,901 rejected out of 15,455 paid plus rejected claims. Most of that comes from **prior authorization** rejections, and one commercial plan, **Northstar Health Commercial (Clarus Rx)**, accounts for a large share of them.\n\n**Company products, last 13 weeks (week ending 27 Jun to week ending 25 Sep 2026)**\n\n| Product | Paid | Rejected | Rejection rate |\n|---|---|---|---|\n| **Lacrivia** | 12,554 | 2,901 | **18.8%** |\n| Oculon | 4,857 | 697 | 12.6% |\n| Cyclosporine OS | 4,119 | 226 | 5.2% |\n\nLacrivia's rate is also higher than every competitor's. The next highest is Hydrova at 15.3%, then Tearsol at 14.3%.\n\n**What is driving the rejections**\n\n1. **Prior authorization: 1,826 rejections, 63% of the total.** That works out to an 11.8% rejection rate from this group alone. The three prior-authorization codes are split almost evenly: PA denied (3N) 624, PA exhausted or not renewable (PA) 603, PA required (75) 599. The rest of the 2,901 rejections:\n   - Not covered: 534 (18%), split between not on formulary (MR) and not covered (70).\n   - Step therapy: 211 (7%).\n   - Plan limits: 153 (5%).\n   - Refill or drug-use review rejects, distribution limits and other codes: 177 combined (6%).\n2. **Northstar Health Commercial (plan PL1031, Clarus Rx) is the hot spot.** Its rejection rate is 33.0%: 685 rejections on 2,074 claims, 24% of all Lacrivia rejections. 588 of those 685 are prior-authorization rejections, which is 32% of Lacrivia's prior-authorization rejections nationally. Without this plan, Lacrivia's rate would be about 16.6%, still the highest of any product. Its rate was 33.2% in the 13 weeks before as well, so this is a lasting restriction rather than a new spike.\n3. **The commercial channel is the most restrictive.** Its rejection rate is 21.7%, against 15.2% in Medicare Part D and 16\u201317% in Medicaid and the exchanges. Other commercial plans above 24% are Granite Plains (CoreRx PBM), Harborview and Silverline (both OptiScript).\n4. **Neither pack size nor a recent change explains it.** The 5 mL pack (18.9%) and the 10 mL pack (18.6%) reject at the same rate. The overall rate edged up from 18.2% in the prior 13 weeks to 18.8%. Weekly rates moved between 17% and 21%, peaking in the weeks ending 31 Jul and 7 Aug at about 20\u201321%.\n\n**What happens after a rejection**\n- **Abandonment:** 24.2% of rejected Lacrivia claims (about 700) were abandoned by the patient.\n- **Switching:** 48.5% recorded a substitute drug. All of those substitutes were competitor products: Tearsol 729, generic cyclosporine 348, Cyclomist 196, Hydrova 134. None went to Cyclosporine OS, the company's own 0.05% product.\n\n**Suggested focus:** Work with Clarus Rx and Northstar on prior-authorization criteria and renewals. The \"PA exhausted or not renewable\" rejections suggest a renewal or reauthorization process could help. Then look at formulary coverage and step-therapy edits in the other high-rejection commercial plans.\n\n**Sources and definitions**\n- **Knowledge layer:** the Market Access data product. I used the ratified metrics `rejection_rate`, `rejection_rate_by_group` and `abandonment_after_rejection`, all ratified by Market Access, and the governance policy POL-GOV-04. The deprecated `clmlns_adj_bkp_2025` table was not used. The policy check allowed aggregated analysis for the Market Access role, and only aggregates are reported.\n- **Tables:**\n  - `pharma_demo.raw_3p.clmlns_adj`: claims, reject codes, substitutes, abandonment flag.\n  - `pharma_demo.ref.rej_code`: rolls reject codes up into their groups.\n  - `pharma_demo.core.product`: brand names and the company-product flag.\n  - `pharma_demo.core.payer_spine`: plan, payer, PBM and channel.\n- **Rejection rate:** rejected \u00f7 (paid + rejected). Reversals are excluded.\n\n**Assumptions**\n- **13-week window:** I used the 13 most recent complete weeks, Saturday to Friday, ending 25 Sep 2026, to match the weeks in the prescription data. The partial week of 26\u201330 Sep is left out; including it doesn't change the ranking.\n- **\"Company product\":** products flagged as company products in the product master (Lacrivia, Oculon, Cyclosporine OS).\n- **\"Substitute recorded\":** I counted a substitute whenever a rejected claim had a substitute drug code filled in.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

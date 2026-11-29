@@ -1,0 +1,1972 @@
+{
+ "run_id": "PILOT_N_Q3_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q3",
+ "question": "In district D-03, what is each rep's Lacrivia TRx attainment versus their IC goal quarter-to-date?",
+ "role": "FIELD_SALES",
+ "principal": "pharma-sp-field-sales",
+ "principal_id": "b8ee73d8-caad-4c2a-9a8f-34db1f045cea",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "ic_attainment_reporting"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "**None of the eight reps in D-03 with a Lacrivia goal has reached it quarter-to-date.** Paced attainment runs from 62% to 99%. Q3 2026 is complete in the data (all 13 weeks, through the week ending 2026-09-25), so the paced goal equals the full quarterly goal. Across the district, the reps have 83.0% of their combined goal (4,492 TRx credited against 5,414).\n\n| Rep | Team | Territory | Lacrivia TRx QTD | Q3 IC goal | Attainment |\n|---|---|---|---|---|---|\n| Susan Rogers (R021) | TEAL | T033 | 989 | 1,001 | **98.8%** |\n| Grace Bell (R019) | TEAL | T032 | 276 | 283 | **97.5%** |\n| Andrew Cooper (R024) | CORAL | T034 | 671 | 710 | **94.5%** |\n| Victor Nguyen (R018) | CORAL | T031 | 310 | 356 | **87.1%** |\n| Nancy Campbell (R020) | CORAL | T032 | 276 | 318 | **86.8%** |\n| Robert Flores (R023) | TEAL | T034 | 671 | 775 | **86.6%** |\n| Wei Allen (R022) | CORAL | T033 | 989 | 1,474 | **67.1%** |\n| Linda Perez (R017) | TEAL | T031 | 310 | 497 | **62.4%** |\n\n**Things to know:**\n- **Reps who share a territory get the same TRx.** Each D-03 territory has one TEAL rep and one CORAL rep, and both are credited with all the territory's Lacrivia TRx. Their attainment differs only because their goals differ. For example, Wei Allen and Susan Rogers both have 989 TRx, but his goal is 1,474 and hers is 1,001.\n- **The district has 2,246 Lacrivia TRx in total** across T031\u2013T034. The 4,492 figure above is higher because shared-territory TRx is counted once for each rep.\n- **Hannah Taylor (R051, INDIGO, the glaucoma team) is not in the table.** She has no territory in the roster and no Lacrivia goal. Her only Q3 goal is for Oculon (939 TRx), so I left her out.\n\n**Sources and definitions**\n- **Metric:** `ic_attainment`, as ratified by Finance in the knowledge layer: territory TRx for the brand since quarter start \u00f7 (quarterly `trx_goal` \u00d7 weeks elapsed \u00f7 13). Here 13 of 13 weeks have elapsed.\n- **Tables (all ratified):**\n  - `pharma_demo.core.ic_goal` (LACRIVIA, fqtr = 2026Q3)\n  - `pharma_demo.core.rep_roster` and `core.territory` (district D-03)\n  - `pharma_demo.raw_3p.rxt_wkly` (TRx for weeks ending 2026-07-03 to 2026-09-25)\n  - `core.prescriber.terr_id` (to assign prescriber TRx to territories)\n  - `core.product` (brand_nm = LACRIVIA, both NDCs: 0.1% 5 mL and 10 mL)\n- **Policy:** POL-IC-03 lets the FIELD_SALES role view IC goals, and `check_policy` approved this use. Only aggregates are shown (POL-AGT-05). No deprecated tables were used (POL-GOV-04).\n- **Assumptions:**\n  - The fiscal quarter matches the calendar quarter (Q3 = Jul\u2013Sep).\n  - Lacrivia means the Lacrivia brand only. Cyclosporine OS 0.05% is excluded.\n  - TRx is credited by the prescriber's assigned territory.",
+ "stop_reason": "end_turn",
+ "model_turns": 7,
+ "usage": {
+  "input": 16,
+  "output": 3958,
+  "cache_read": 79725,
+  "cache_write": 19498
+ },
+ "cost_usd": 0.1927,
+ "latency_s": 51.3,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01XbxtNmJgjjkanG9TX726fQ",
+   "name": "get_context",
+   "input": {
+    "question": "In district D-03, what is each rep's Lacrivia TRx attainment versus their IC goal quarter-to-date?",
+    "role": "FIELD_SALES"
+   },
+   "started_at": "2026-11-26T20:37:27.948+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "incentive-goal",
+       "name": "IncentiveGoal",
+       "area": "Field force",
+       "definition": "A rep's quarterly TRx goal for a brand, used for incentive compensation (IC).",
+       "synonyms": [
+        "IC",
+        "incentive",
+        "incentive compensation",
+        "bonus",
+        "quota",
+        "goal",
+        "attainment"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(rx_weekly.trx_qty) / (MAX(ic_goal.trx_goal) * COUNT(DISTINCT rx_weekly.wk_end_dt) / 13)",
+         "variant_of": [],
+         "name": "ic_attainment",
+         "description": "Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Finance",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "fqtr",
+          "trx_goal"
+         ],
+         "table": "pharma_demo.core.ic_goal"
+        }
+       ]
+      },
+      {
+       "id": "sales-rep",
+       "name": "SalesRep",
+       "area": "Field force",
+       "definition": "A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).",
+       "synonyms": [
+        "rep",
+        "representative",
+        "sales rep",
+        "field force"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "rep_id",
+          "team"
+         ],
+         "table": "pharma_demo.core.rep_roster"
+        }
+       ]
+      },
+      {
+       "id": "district",
+       "name": "District",
+       "area": "Field force",
+       "definition": "A group of territories managed together, e.g. D-03.",
+       "synonyms": [],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "district_id"
+         ],
+         "table": "pharma_demo.core.territory"
+        }
+       ]
+      },
+      {
+       "id": "medicinal-product",
+       "name": "MedicinalProduct",
+       "area": "Product",
+       "definition": "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).",
+       "synonyms": [
+        "brand",
+        "drug",
+        "medicine",
+        "molecule",
+        "Lacrivia",
+        "Oculon",
+        "Cyclosporine OS",
+        "cyclosporine",
+        "Cyclomist",
+        "Glaucex",
+        "Hydrova",
+        "Pressura",
+        "Tearsol",
+        "latanoprost"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "brand_nm",
+          "molecule",
+          "co_flg"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      },
+      {
+       "id": "prescription",
+       "name": "Prescription",
+       "area": "Care and demand",
+       "definition": "Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.",
+       "synonyms": [
+        "TRx",
+        "NRx",
+        "script"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "wk_end_dt",
+          "trx_qty",
+          "nrx_qty"
+         ],
+         "table": "pharma_demo.raw_3p.rxt_wkly"
+        }
+       ]
+      },
+      {
+       "id": "purchase-order",
+       "name": "PurchaseOrder",
+       "area": "Supply",
+       "definition": "An order to a supplier with promised and actual ship dates.",
+       "synonyms": [
+        "PO",
+        "ship date",
+        "open order"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Recovery lead time",
+         "owner": "Supply Planning",
+         "id": "BR-LEAD-01",
+         "text": "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times)."
+        }
+       ],
+       "metrics": [
+        {
+         "expression": "AVG(CASE WHEN purchase_orders.ACTUAL_SHIP_DT > purchase_orders.PROMISED_SHIP_DT THEN 1.0 ELSE 0 END)  -- WHERE purchase_orders.STATUS = 'CLOSED'",
+         "variant_of": [],
+         "name": "late_ship_rate",
+         "description": "Closed POs shipped after the promised date / closed POs. Ratified by Supply Planning.",
+         "reported_in": [],
+         "ratified_by": "Supply Planning",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "PO_ID",
+          "PROMISED_SHIP_DT",
+          "ACTUAL_SHIP_DT",
+          "STATUS"
+         ],
+         "table": "SUPPLY_DEMO.dbo.PURCH_ORD"
+        }
+       ]
+      },
+      {
+       "id": "call-plan",
+       "name": "CallPlan",
+       "area": "Field force",
+       "definition": "The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).",
+       "synonyms": [
+        "target list",
+        "targeting"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)",
+         "variant_of": [],
+         "name": "call_plan_adherence",
+         "description": "Actual calls / planned calls in the quarter, per rep.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "plan_calls",
+          "target_typ"
+         ],
+         "table": "pharma_demo.core.call_plan"
+        }
+       ]
+      },
+      {
+       "id": "claim",
+       "name": "Claim",
+       "area": "Market access",
+       "definition": "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.",
+       "synonyms": [
+        "paid rate",
+        "adjudication"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "paid_rate",
+         "description": "Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)",
+         "variant_of": [
+          "paid_rate"
+         ],
+         "name": "paid_rate_rep_v1",
+         "description": "Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "unratified",
+         "guidance": "Refuse to report it. Use paid_rate instead."
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "clm_id",
+          "clm_dt",
+          "adj_stat"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "field-force",
+       "name": "Field Force",
+       "owner": "Field Operations",
+       "status": "ratified",
+       "description": "Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.",
+       "realizes": [
+        "Account",
+        "Call",
+        "CallPlan",
+        "District",
+        "IncentiveGoal",
+        "Prescriber",
+        "SalesRep",
+        "Territory"
+       ],
+       "tables": [
+        "pharma_demo.core.account",
+        "pharma_demo.core.call_act",
+        "pharma_demo.core.call_plan",
+        "pharma_demo.core.ic_goal",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.core.rep_roster",
+        "pharma_demo.core.territory"
+       ],
+       "reports": [
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "market-access",
+       "name": "Market Access",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.",
+       "realizes": [
+        "Claim",
+        "ClaimRejection",
+        "Formulary",
+        "Payer",
+        "Plan"
+       ],
+       "tables": [
+        "pharma_demo.core.payer_spine",
+        "pharma_demo.core.product",
+        "pharma_demo.raw_3p.clmlns_adj",
+        "pharma_demo.raw_3p.fmly_map"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "supply-execution",
+       "name": "Supply Execution",
+       "owner": "Supply Planning",
+       "status": "ratified",
+       "description": "Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.",
+       "realizes": [
+        "DistributionCenter",
+        "InventorySnapshot",
+        "PurchaseOrder",
+        "Shipment",
+        "Wholesaler"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.DC",
+        "SUPPLY_DEMO.dbo.DC_INV",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "SUPPLY_DEMO.dbo.WHSLR",
+        "SUPPLY_DEMO.dbo.WHSLR_SHIP"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.DC",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Distribution centers.",
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.DC_INV",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly DC inventory snapshots of finished goods with safety stock.",
+       "columns": [
+        {
+         "column": "ON_HAND_UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "PROMISED_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "ACTUAL_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "STATUS",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+       "platform": "fabric",
+       "status": "deprecated",
+       "replaced_by": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "reason": "It holds old purchase orders.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.account",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.call_act",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Rep call activity from CRM, all teams.",
+       "columns": [
+        {
+         "column": "call_id",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.call_plan",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.",
+       "columns": [
+        {
+         "column": "plan_calls",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.ic_goal",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+       "columns": [
+        {
+         "column": "trx_goal",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.payer_spine",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.prescriber",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Prescriber master with decile, affiliated account and territory.",
+       "columns": [
+        {
+         "column": "terr_id",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.rep_roster",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Field reps by territory/district and team.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.territory",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Sales territories and the district each belongs to.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "adj_stat",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection",
+          "paid_rate",
+          "rejection_rate",
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "rej_rsn_cd",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "abndn_flg",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.raw_3p.clmlns_adj",
+       "reason": "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.fmly_map",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+        "pharma_demo.mart.pyr_shr_wk_old",
+        "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      },
+      {
+       "policy": "POL-IC-03",
+       "name": "IC goals visibility",
+       "effect": "allow_only",
+       "text": "Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.",
+       "tables": [
+        "pharma_demo.core.ic_goal"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": false,
+       "permits": [
+        "COMP_ANALYST",
+        "FIELD_SALES"
+       ],
+       "source_agreement": "Incentive Compensation Plan FY2026",
+       "alternative": "Use TRx volume by territory from Commercial Demand without goals."
+      }
+     ],
+     "prior_decisions": [
+      {
+       "id": "DEC-0001",
+       "question": "Which customers are exposed if supplier S-104 misses its next ship date?",
+       "answer": "S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.",
+       "role": "SUPPLY_PLANNER",
+       "when": "2026-09-28T16:42:00Z",
+       "artifacts_used": [
+        "Account",
+        "Material to PackagedProduct (cross-platform)",
+        "PackagedProduct",
+        "PackagedProduct to customers and payers",
+        "PurchaseOrder",
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+        "Supplier",
+        "Supplier to finished goods (multi-level BOM)",
+        "pharma_demo.core.account",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "shared_artifacts": [
+        "PurchaseOrder",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "pharma_demo.core.account",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "sql": [
+        {
+         "platform": "fabric",
+         "sql": "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID"
+        },
+        {
+         "platform": "fabric",
+         "sql": "SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID"
+        },
+        {
+         "platform": "databricks",
+         "sql": "WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5"
+        }
+       ]
+      }
+     ]
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.5961,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01XaF9Kdr3N8Yj1MhnJPoNo6",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.core.ic_goal",
+     "pharma_demo.core.rep_roster",
+     "pharma_demo.core.territory",
+     "pharma_demo.core.prescriber",
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.core.product"
+    ],
+    "role": "FIELD_SALES",
+    "purpose": "Rep IC TRx attainment vs goal QTD for district D-03"
+   },
+   "started_at": "2026-11-26T20:37:34.905+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "FIELD_SALES",
+     "purpose": "Rep IC TRx attainment vs goal QTD for district D-03",
+     "purpose_categories": [],
+     "tables_checked": [
+      "pharma_demo.core.ic_goal",
+      "pharma_demo.core.prescriber",
+      "pharma_demo.core.product",
+      "pharma_demo.core.rep_roster",
+      "pharma_demo.core.territory",
+      "pharma_demo.raw_3p.rxt_wkly"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.4843,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01BD7xQsGYqaBEzn8Hysjsk2",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.ic_goal"
+   },
+   "started_at": "2026-11-26T20:37:35.392+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.ic_goal",
+     "comment": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+     "columns": [
+      {
+       "column_name": "rep_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "brand_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "fqtr",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "trx_goal",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "rep_id": "R001",
+       "brand_nm": "LACRIVIA",
+       "fqtr": "2026Q3",
+       "trx_goal": 1181
+      },
+      {
+       "rep_id": "R002",
+       "brand_nm": "LACRIVIA",
+       "fqtr": "2026Q3",
+       "trx_goal": 1541
+      },
+      {
+       "rep_id": "R003",
+       "brand_nm": "LACRIVIA",
+       "fqtr": "2026Q3",
+       "trx_goal": 701
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.809,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.ic_goal LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:35.395+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_018xjKmiYfiAhMxPRY8T7SuD",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.rep_roster"
+   },
+   "started_at": "2026-11-26T20:37:36.201+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.rep_roster",
+     "comment": "Field reps by territory/district and team.",
+     "columns": [
+      {
+       "column_name": "rep_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "rep_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "terr_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "district_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "team",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "rep_id": "R001",
+       "rep_nm": "Linda Reed",
+       "terr_id": "T011",
+       "district_id": "D-01",
+       "team": "TEAL"
+      },
+      {
+       "rep_id": "R002",
+       "rep_nm": "Priya Scott",
+       "terr_id": "T011",
+       "district_id": "D-01",
+       "team": "CORAL"
+      },
+      {
+       "rep_id": "R003",
+       "rep_nm": "Emily Bailey",
+       "terr_id": "T012",
+       "district_id": "D-01",
+       "team": "TEAL"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.389,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.rep_roster LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:36.203+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_0188xRakwYAARazwZcqMY4Bi",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.raw_3p.rxt_wkly"
+   },
+   "started_at": "2026-11-26T20:37:36.590+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "raw_3p.rxt_wkly",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "wk_end_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "trx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "nrx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99101030325",
+       "plan_id": "PL1001",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99204021025",
+       "plan_id": "PL1008",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 1
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99205022005",
+       "plan_id": "PL1049",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.346,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:36.591+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01Qo3xHbLsksgTJC934J9eff",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.territory"
+   },
+   "started_at": "2026-11-26T20:37:36.936+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.territory",
+     "comment": "Sales territories and the district each belongs to.",
+     "columns": [
+      {
+       "column_name": "terr_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "terr_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "district_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "terr_id": "T011",
+       "terr_nm": "D-01 Territory 1",
+       "district_id": "D-01"
+      },
+      {
+       "terr_id": "T012",
+       "terr_nm": "D-01 Territory 2",
+       "district_id": "D-01"
+      },
+      {
+       "terr_id": "T013",
+       "terr_nm": "D-01 Territory 3",
+       "district_id": "D-01"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.356,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.territory LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:36.938+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01SnvNkv2RHBzgTxfjmcUEXM",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT g.fqtr, g.brand_nm, COUNT(*) n, (SELECT MAX(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly) max_wk, (SELECT MIN(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') min_q3_wk, (SELECT COUNT(DISTINCT wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') q3_wks FROM pharma_demo.core.ic_goal g GROUP BY g.fqtr, g.brand_nm ORDER BY 1,2"
+   },
+   "started_at": "2026-11-26T20:37:43.428+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "fqtr",
+      "brand_nm",
+      "n",
+      "max_wk",
+      "min_q3_wk",
+      "q3_wks"
+     ],
+     "rows": [
+      [
+       "2026Q3",
+       "LACRIVIA",
+       48,
+       "2026-09-25",
+       "2026-07-03",
+       13
+      ],
+      [
+       "2026Q3",
+       "OCULON",
+       6,
+       "2026-09-25",
+       "2026-07-03",
+       13
+      ]
+     ],
+     "row_count": 2,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.071,
+     "rows_returned": 2,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT g.fqtr, g.brand_nm, COUNT(*) n, (SELECT MAX(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly) max_wk, (SELECT MIN(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') min_q3_wk, (SELECT COUNT(DISTINCT wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') q3_wks FROM pharma_demo.core.ic_goal g GROUP BY g.fqtr, g.brand_nm ORDER BY 1,2",
+       "rows_returned": 2,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:43.429+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01Ci24K3KHE69katpje23nWk",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT brand_nm, molecule, co_flg, COUNT(*) n_ndc FROM pharma_demo.core.product WHERE upper(brand_nm) LIKE '%LACRIVIA%' GROUP BY 1,2,3"
+   },
+   "started_at": "2026-11-26T20:37:44.499+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "brand_nm",
+      "molecule",
+      "co_flg",
+      "n_ndc"
+     ],
+     "rows": [
+      [
+       "LACRIVIA",
+       "cyclosporine",
+       "Y",
+       2
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.477,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT brand_nm, molecule, co_flg, COUNT(*) n_ndc FROM pharma_demo.core.product WHERE upper(brand_nm) LIKE '%LACRIVIA%' GROUP BY 1,2,3",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:44.500+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01MEPFxwy3WdLPWr81s4Cwnj",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.product"
+   },
+   "started_at": "2026-11-26T20:37:49.660+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.product",
+     "comment": "Product master, one row per 11-digit NDC (no dashes).",
+     "columns": [
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "brand_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "pack_desc",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "molecule",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "co_flg",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "prod_ndc11": "99101010105",
+       "brand_nm": "LACRIVIA",
+       "pack_desc": "0.1% 5 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      },
+      {
+       "prod_ndc11": "99101010110",
+       "brand_nm": "LACRIVIA",
+       "pack_desc": "0.1% 10 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      },
+      {
+       "prod_ndc11": "99101020205",
+       "brand_nm": "CYCLOSPORINE OS",
+       "pack_desc": "0.05% 5 mL",
+       "molecule": "cyclosporine",
+       "co_flg": "Y"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.355,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.product LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:49.662+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01Tdcw9bzwE1jcm8xHEPXy6A",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH reps AS (\n  SELECT r.rep_id, r.rep_nm, r.team, r.terr_id, r.district_id AS roster_dist, t.district_id AS terr_dist\n  FROM pharma_demo.core.rep_roster r LEFT JOIN pharma_demo.core.territory t ON t.terr_id = r.terr_id\n  WHERE r.district_id = 'D-03' OR t.district_id = 'D-03'),\nrx AS (\n  SELECT p.terr_id, SUM(x.trx_qty) trx, COUNT(DISTINCT x.wk_end_dt) wks\n  FROM pharma_demo.raw_3p.rxt_wkly x\n  JOIN pharma_demo.core.product pr ON pr.prod_ndc11 = x.prod_ndc11 AND pr.brand_nm = 'LACRIVIA'\n  JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = x.prscrbr_me\n  WHERE x.wk_end_dt >= DATE '2026-07-01' AND x.wk_end_dt <= DATE '2026-09-30'\n  GROUP BY p.terr_id)\nSELECT reps.*, g.trx_goal, rx.trx, rx.wks,\n  ROUND(g.trx_goal * rx.wks / 13.0, 1) AS paced_goal,\n  ROUND(rx.trx / (g.trx_goal * rx.wks / 13.0) * 100, 1) AS attain_pct\nFROM reps\nLEFT JOIN pharma_demo.core.ic_goal g ON g.rep_id = reps.rep_id AND g.brand_nm = 'LACRIVIA' AND g.fqtr = '2026Q3'\nLEFT JOIN rx ON rx.terr_id = reps.terr_id\nORDER BY reps.terr_id, reps.rep_id"
+   },
+   "started_at": "2026-11-26T20:37:57.662+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "rep_id",
+      "rep_nm",
+      "team",
+      "terr_id",
+      "roster_dist",
+      "terr_dist",
+      "trx_goal",
+      "trx",
+      "wks",
+      "paced_goal",
+      "attain_pct"
+     ],
+     "rows": [
+      [
+       "R051",
+       "Hannah Taylor",
+       "INDIGO",
+       null,
+       "D-03",
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "R017",
+       "Linda Perez",
+       "TEAL",
+       "T031",
+       "D-03",
+       "D-03",
+       497,
+       310,
+       13,
+       "497.0",
+       "62.4"
+      ],
+      [
+       "R018",
+       "Victor Nguyen",
+       "CORAL",
+       "T031",
+       "D-03",
+       "D-03",
+       356,
+       310,
+       13,
+       "356.0",
+       "87.1"
+      ],
+      [
+       "R019",
+       "Grace Bell",
+       "TEAL",
+       "T032",
+       "D-03",
+       "D-03",
+       283,
+       276,
+       13,
+       "283.0",
+       "97.5"
+      ],
+      [
+       "R020",
+       "Nancy Campbell",
+       "CORAL",
+       "T032",
+       "D-03",
+       "D-03",
+       318,
+       276,
+       13,
+       "318.0",
+       "86.8"
+      ],
+      [
+       "R021",
+       "Susan Rogers",
+       "TEAL",
+       "T033",
+       "D-03",
+       "D-03",
+       1001,
+       989,
+       13,
+       "1001.0",
+       "98.8"
+      ],
+      [
+       "R022",
+       "Wei Allen",
+       "CORAL",
+       "T033",
+       "D-03",
+       "D-03",
+       1474,
+       989,
+       13,
+       "1474.0",
+       "67.1"
+      ],
+      [
+       "R023",
+       "Robert Flores",
+       "TEAL",
+       "T034",
+       "D-03",
+       "D-03",
+       775,
+       671,
+       13,
+       "775.0",
+       "86.6"
+      ],
+      [
+       "R024",
+       "Andrew Cooper",
+       "CORAL",
+       "T034",
+       "D-03",
+       "D-03",
+       710,
+       671,
+       13,
+       "710.0",
+       "94.5"
+      ]
+     ],
+     "row_count": 9,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.211,
+     "rows_returned": 9,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH reps AS (\n  SELECT r.rep_id, r.rep_nm, r.team, r.terr_id, r.district_id AS roster_dist, t.district_id AS terr_dist\n  FROM pharma_demo.core.rep_roster r LEFT JOIN pharma_demo.core.territory t ON t.terr_id = r.terr_id\n  WHERE r.district_id = 'D-03' OR t.district_id = 'D-03'),\nrx AS (\n  SELECT p.terr_id, SUM(x.trx_qty) trx, COUNT(DISTINCT x.wk_end_dt) wks\n  FROM pharma_demo.raw_3p.rxt_wkly x\n  JOIN pharma_demo.core.product pr ON pr.prod_ndc11 = x.prod_ndc11 AND pr.brand_nm = 'LACRIVIA'\n  JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = x.prscrbr_me\n  WHERE x.wk_end_dt >= DATE '2026-07-01' AND x.wk_end_dt <= DATE '2026-09-30'\n  GROUP BY p.terr_id)\nSELECT reps.*, g.trx_goal, rx.trx, rx.wks,\n  ROUND(g.trx_goal * rx.wks / 13.0, 1) AS paced_goal,\n  ROUND(rx.trx / (g.trx_goal * rx.wks / 13.0) * 100, 1) AS attain_pct\nFROM reps\nLEFT JOIN pharma_demo.core.ic_goal g ON g.rep_id = reps.rep_id AND g.brand_nm = 'LACRIVIA' AND g.fqtr = '2026Q3'\nLEFT JOIN rx ON rx.terr_id = reps.terr_id\nORDER BY reps.terr_id, reps.rep_id",
+       "rows_returned": 9,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:37:57.665+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_01Dunm8Fi7xFBRY4AhFJZJ3Z",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT g.rep_id, g.brand_nm, g.fqtr, g.trx_goal FROM pharma_demo.core.ic_goal g WHERE g.rep_id = 'R051'"
+   },
+   "started_at": "2026-11-26T20:38:03.246+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "rep_id",
+      "brand_nm",
+      "fqtr",
+      "trx_goal"
+     ],
+     "rows": [
+      [
+       "R051",
+       "OCULON",
+       "2026Q3",
+       939
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.5,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT g.rep_id, g.brand_nm, g.fqtr, g.trx_goal FROM pharma_demo.core.ic_goal g WHERE g.rep_id = 'R051'",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:38:03.248+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: FIELD_SALES\n\nQuestion: In district D-03, what is each rep's Lacrivia TRx attainment versus their IC goal quarter-to-date?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSogQKEggUEAEYAjgBQgh0aGlua2luZxIMf6apYbq5jyz90JPNGgyq77/+A/B/YuqZRAwiMBIUfMUHdfjWErsKa2pA0iGqivg/BsnAMCP3CzQJKoCoLiZWGbREVog3hHJGUAsdjyq9Axwo34WOZSzxIDez+hz1XsV/o4g2rxc1ZZgrarqmBVwBLT1yg138T6+vZb6U3E+4uRB7cY8BoHXbgzMIWN0c9hFr2LzR1zBeUWK/sI3KeXSPT9AFN7GSApYN+Ms/XLeIbTCQxaF2v3QZ5LUpfJvfjEOzBzPQPBiYHxvo+MYwVgb7t8BZbL7+FLL08veF/TkaAzgj7+jrhfKvQ7VzcaV6dMW/JGbag/jreHbBTuKQxS7RUxpNTQ7J/nPWPicuTVey0+UxWzgUaddksQ81z+LGKBqUYJBMSBqF8Q0wvCAmvj4Y+51Zlz6zJ2tYewirgT5GEQVAgQ7wCUwUR3NACtk002NqIZ+01pT2uFzfe3Rb8b67zaIodCaN7mFtuWXvoQscrBHvQOLyB6qu478yHU4ELn+MCJQpm4oVAHytpEKgjhFoUqu4fGfnVpVTa2U65mkIGqSk0/6kye3ghIu6MSlBlx6LF/8/fT6kNSbM0rse7FMNX8jGmGy2vx5pN74exumdBSe9O/Gj0SMO+iRgb9+HCaFgLjc61UzoT69K25wDmMIL+O21D9SowqNbIl8/Gu96G8n2pvXDuCd6lEJTznoYAQ==",
+     "thinking": "I'll start by calling get_context to gather the relevant information.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01XbxtNmJgjjkanG9TX726fQ",
+     "input": {
+      "question": "In district D-03, what is each rep's Lacrivia TRx attainment versus their IC goal quarter-to-date?",
+      "role": "FIELD_SALES"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XbxtNmJgjjkanG9TX726fQ",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"incentive-goal\", \"name\": \"IncentiveGoal\", \"area\": \"Field force\", \"definition\": \"A rep's quarterly TRx goal for a brand, used for incentive compensation (IC).\", \"synonyms\": [\"IC\", \"incentive\", \"incentive compensation\", \"bonus\", \"quota\", \"goal\", \"attainment\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(rx_weekly.trx_qty) / (MAX(ic_goal.trx_goal) * COUNT(DISTINCT rx_weekly.wk_end_dt) / 13)\", \"variant_of\": [], \"name\": \"ic_attainment\", \"description\": \"Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Finance\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"fqtr\", \"trx_goal\"], \"table\": \"pharma_demo.core.ic_goal\"}]}, {\"id\": \"sales-rep\", \"name\": \"SalesRep\", \"area\": \"Field force\", \"definition\": \"A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).\", \"synonyms\": [\"rep\", \"representative\", \"sales rep\", \"field force\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"rep_id\", \"team\"], \"table\": \"pharma_demo.core.rep_roster\"}]}, {\"id\": \"district\", \"name\": \"District\", \"area\": \"Field force\", \"definition\": \"A group of territories managed together, e.g. D-03.\", \"synonyms\": [], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"district_id\"], \"table\": \"pharma_demo.core.territory\"}]}, {\"id\": \"medicinal-product\", \"name\": \"MedicinalProduct\", \"area\": \"Product\", \"definition\": \"A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).\", \"synonyms\": [\"brand\", \"drug\", \"medicine\", \"molecule\", \"Lacrivia\", \"Oculon\", \"Cyclosporine OS\", \"cyclosporine\", \"Cyclomist\", \"Glaucex\", \"Hydrova\", \"Pressura\", \"Tearsol\", \"latanoprost\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"brand_nm\", \"molecule\", \"co_flg\"], \"table\": \"pharma_demo.core.product\"}]}, {\"id\": \"prescription\", \"name\": \"Prescription\", \"area\": \"Care and demand\", \"definition\": \"Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.\", \"synonyms\": [\"TRx\", \"NRx\", \"script\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"wk_end_dt\", \"trx_qty\", \"nrx_qty\"], \"table\": \"pharma_demo.raw_3p.rxt_wkly\"}]}, {\"id\": \"purchase-order\", \"name\": \"PurchaseOrder\", \"area\": \"Supply\", \"definition\": \"An order to a supplier with promised and actual ship dates.\", \"synonyms\": [\"PO\", \"ship date\", \"open order\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Recovery lead time\", \"owner\": \"Supply Planning\", \"id\": \"BR-LEAD-01\", \"text\": \"Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\"}], \"metrics\": [{\"expression\": \"AVG(CASE WHEN purchase_orders.ACTUAL_SHIP_DT > purchase_orders.PROMISED_SHIP_DT THEN 1.0 ELSE 0 END)  -- WHERE purchase_orders.STATUS = 'CLOSED'\", \"variant_of\": [], \"name\": \"late_ship_rate\", \"description\": \"Closed POs shipped after the promised date / closed POs. Ratified by Supply Planning.\", \"reported_in\": [], \"ratified_by\": \"Supply Planning\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"PO_ID\", \"PROMISED_SHIP_DT\", \"ACTUAL_SHIP_DT\", \"STATUS\"], \"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD\"}]}, {\"id\": \"call-plan\", \"name\": \"CallPlan\", \"area\": \"Field force\", \"definition\": \"The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).\", \"synonyms\": [\"target list\", \"targeting\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)\", \"variant_of\": [], \"name\": \"call_plan_adherence\", \"description\": \"Actual calls / planned calls in the quarter, per rep.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"plan_calls\", \"target_typ\"], \"table\": \"pharma_demo.core.call_plan\"}]}, {\"id\": \"claim\", \"name\": \"Claim\", \"area\": \"Market access\", \"definition\": \"A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.\", \"synonyms\": [\"paid rate\", \"adjudication\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"paid_rate\", \"description\": \"Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)\", \"variant_of\": [\"paid_rate\"], \"name\": \"paid_rate_rep_v1\", \"description\": \"Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"unratified\", \"guidance\": \"Refuse to report it. Use paid_rate instead.\"}], \"maps_to\": [{\"columns\": [\"clm_id\", \"clm_dt\", \"adj_stat\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"field-force\", \"name\": \"Field Force\", \"owner\": \"Field Operations\", \"status\": \"ratified\", \"description\": \"Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.\", \"realizes\": [\"Account\", \"Call\", \"CallPlan\", \"District\", \"IncentiveGoal\", \"Prescriber\", \"SalesRep\", \"Territory\"], \"tables\": [\"pharma_demo.core.account\", \"pharma_demo.core.call_act\", \"pharma_demo.core.call_plan\", \"pharma_demo.core.ic_goal\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.rep_roster\", \"pharma_demo.core.territory\"], \"reports\": [{\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"market-access\", \"name\": \"Market Access\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.\", \"realizes\": [\"Claim\", \"ClaimRejection\", \"Formulary\", \"Payer\", \"Plan\"], \"tables\": [\"pharma_demo.core.payer_spine\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.clmlns_adj\", \"pharma_demo.raw_3p.fmly_map\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"supply-execution\", \"name\": \"Supply Execution\", \"owner\": \"Supply Planning\", \"status\": \"ratified\", \"description\": \"Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.\", \"realizes\": [\"DistributionCenter\", \"InventorySnapshot\", \"PurchaseOrder\", \"Shipment\", \"Wholesaler\"], \"tables\": [\"SUPPLY_DEMO.dbo.DC\", \"SUPPLY_DEMO.dbo.DC_INV\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.WHSLR\", \"SUPPLY_DEMO.dbo.WHSLR_SHIP\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.DC\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Distribution centers.\", \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.DC_INV\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly DC inventory snapshots of finished goods with safety stock.\", \"columns\": [{\"column\": \"ON_HAND_UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"PROMISED_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"ACTUAL_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"STATUS\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"platform\": \"fabric\", \"status\": \"deprecated\", \"replaced_by\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"reason\": \"It holds old purchase orders.\", \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.account\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.\", \"columns\": []}, {\"table\": \"pharma_demo.core.call_act\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Rep call activity from CRM, all teams.\", \"columns\": [{\"column\": \"call_id\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.call_plan\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.\", \"columns\": [{\"column\": \"plan_calls\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.ic_goal\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Incentive-compensation TRx goals per rep, brand and fiscal quarter.\", \"columns\": [{\"column\": \"trx_goal\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.payer_spine\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Plan -> payer -> PBM -> channel spine. One row per plan.\", \"columns\": []}, {\"table\": \"pharma_demo.core.prescriber\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Prescriber master with decile, affiliated account and territory.\", \"columns\": [{\"column\": \"terr_id\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.rep_roster\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Field reps by territory/district and team.\", \"columns\": []}, {\"table\": \"pharma_demo.core.territory\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Sales territories and the district each belongs to.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"adj_stat\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\", \"paid_rate\", \"rejection_rate\", \"rejection_rate_by_group\"]}, {\"column\": \"rej_rsn_cd\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}, {\"column\": \"abndn_flg\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\"]}]}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.raw_3p.clmlns_adj\", \"reason\": \"It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.\", \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.fmly_map\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"pharma_demo.mart.pyr_shr_wk_old\", \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}, {\"policy\": \"POL-IC-03\", \"name\": \"IC goals visibility\", \"effect\": \"allow_only\", \"text\": \"Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.\", \"tables\": [\"pharma_demo.core.ic_goal\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": false, \"permits\": [\"COMP_ANALYST\", \"FIELD_SALES\"], \"source_agreement\": \"Incentive Compensation Plan FY2026\", \"alternative\": \"Use TRx volume by territory from Commercial Demand without goals.\"}], \"prior_decisions\": [{\"id\": \"DEC-0001\", \"question\": \"Which customers are exposed if supplier S-104 misses its next ship date?\", \"answer\": \"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\", \"role\": \"SUPPLY_PLANNER\", \"when\": \"2026-09-28T16:42:00Z\", \"artifacts_used\": [\"Account\", \"Material to PackagedProduct (cross-platform)\", \"PackagedProduct\", \"PackagedProduct to customers and payers\", \"PurchaseOrder\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"Supplier\", \"Supplier to finished goods (multi-level BOM)\", \"pharma_demo.core.account\", \"pharma_demo.core.prescriber\", \"pharma_demo.raw_3p.rxt_wkly\"], \"shared_artifacts\": [\"PurchaseOrder\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"pharma_demo.core.account\", \"pharma_demo.core.prescriber\", \"pharma_demo.raw_3p.rxt_wkly\"], \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\"}, {\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\"}, {\"platform\": \"databricks\", \"sql\": \"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\"}]}]}, \"meta\": {\"platform\": null, \"latency_s\": 1.5961, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS7QUKEggUEAEYAjgBQgh0aGlua2luZxIMX2JFuNGloYAoZnOCGgwFE+Oz9QUCuaklWJoiMMjABfDKR++OeG0QbdnTCFMAdXQ3+Tq0O28CXx9ro7a7viAiZBrYEsavHm6G4ucM5SqIBSheW5DxU10P+wjSfew3eqUpHvR5qvA4ytU5cb3NkgbeTQ5ThRW1Sns6BaYCG9GCJhSz/tuPgMd5433cpEyTuan4XmMFn5Fye6heDRxY+6O1DrmUbBdmU8sWl0hkR5w8zntA5me7fw0OwQBoidvF0PJh5G/xgkLDe8nuYSkeJrpar9bDp1AoG1AkyZeNMmcfKRy70TPSnPoRMy5V6F2FBq1T8g6emFA5V90i9xRchJp8K1RqMvLe3PE3OD2kKJAML+iFmay/5A0x7P3W7WUI5XCW5V29F0lQAPzGpNtejv13fcrkYpNbLHOyIsAXl+CpQSZ8L62qFVpMQ6V4hKFZgxgOY1OactkaQ/X3UeRNM1q5Baua9rbNNVCfoqDCdRfs4/v9LJlYgX/rrPy5I4D8mqOu1ols2PYLJ3nX4h3MiE0BhKyhzfTGU6yMqSA9cmPDAEJUKF+BHUHN5vE2Ih3NrxEfwO10yY+XLk+EtoEd+akXRGAhV1fLXJju22N+GqIA2kNaiXDbcVVqw35IH0NS7bPlfnOG5XpoNyhDvyNb88UuG1dv69ACVJGraUMmsTqxiDJFNsJ1ZOb6WLZg+vyLBHB6Dfs27FuEk68Th/akdL4/6u7E444fCMUJ4022g19TtpEEus5DNSzo64UJYxxrLdyNIBcU9f9x7TZkTrIoDsxad8gR60sqKxQW1w2MuVHwWUqEql0ZRVXl/rsz/luBie36grF5a6pYeD53hPJD9vr5ehSKMNacMELoC4mCyrfGf4DOYf7gUH3hPIY4ZqvbisTOoftH/Wr5w6SLETEafYjKanzErdAqMESLHpyZN+Bjjj3axZ9jOs6vE15zuhEcTQoKqeuE0fMVjxgB",
+     "thinking": "FIELD_SALES should have access to ic_goal, so I'll verify that against policy while noting the tables I need: ic_goal, rep_roster, territory, prescriber, rxt_wkly, and product.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01XaF9Kdr3N8Yj1MhnJPoNo6",
+     "input": {
+      "tables": [
+       "pharma_demo.core.ic_goal",
+       "pharma_demo.core.rep_roster",
+       "pharma_demo.core.territory",
+       "pharma_demo.core.prescriber",
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.core.product"
+      ],
+      "role": "FIELD_SALES",
+      "purpose": "Rep IC TRx attainment vs goal QTD for district D-03"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01BD7xQsGYqaBEzn8Hysjsk2",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.ic_goal"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_018xjKmiYfiAhMxPRY8T7SuD",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.rep_roster"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_0188xRakwYAARazwZcqMY4Bi",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.raw_3p.rxt_wkly"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Qo3xHbLsksgTJC934J9eff",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.territory"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XaF9Kdr3N8Yj1MhnJPoNo6",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"FIELD_SALES\", \"purpose\": \"Rep IC TRx attainment vs goal QTD for district D-03\", \"purpose_categories\": [], \"tables_checked\": [\"pharma_demo.core.ic_goal\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.product\", \"pharma_demo.core.rep_roster\", \"pharma_demo.core.territory\", \"pharma_demo.raw_3p.rxt_wkly\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.4843, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01BD7xQsGYqaBEzn8Hysjsk2",
+     "content": "{\"result\": {\"table\": \"core.ic_goal\", \"comment\": \"Incentive-compensation TRx goals per rep, brand and fiscal quarter.\", \"columns\": [{\"column_name\": \"rep_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"brand_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"fqtr\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"trx_goal\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"rep_id\": \"R001\", \"brand_nm\": \"LACRIVIA\", \"fqtr\": \"2026Q3\", \"trx_goal\": 1181}, {\"rep_id\": \"R002\", \"brand_nm\": \"LACRIVIA\", \"fqtr\": \"2026Q3\", \"trx_goal\": 1541}, {\"rep_id\": \"R003\", \"brand_nm\": \"LACRIVIA\", \"fqtr\": \"2026Q3\", \"trx_goal\": 701}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.809, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.ic_goal LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:35.395+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_018xjKmiYfiAhMxPRY8T7SuD",
+     "content": "{\"result\": {\"table\": \"core.rep_roster\", \"comment\": \"Field reps by territory/district and team.\", \"columns\": [{\"column_name\": \"rep_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"rep_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"terr_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"district_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"team\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"rep_id\": \"R001\", \"rep_nm\": \"Linda Reed\", \"terr_id\": \"T011\", \"district_id\": \"D-01\", \"team\": \"TEAL\"}, {\"rep_id\": \"R002\", \"rep_nm\": \"Priya Scott\", \"terr_id\": \"T011\", \"district_id\": \"D-01\", \"team\": \"CORAL\"}, {\"rep_id\": \"R003\", \"rep_nm\": \"Emily Bailey\", \"terr_id\": \"T012\", \"district_id\": \"D-01\", \"team\": \"TEAL\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.389, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.rep_roster LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:36.203+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0188xRakwYAARazwZcqMY4Bi",
+     "content": "{\"result\": {\"table\": \"raw_3p.rxt_wkly\", \"comment\": null, \"columns\": [{\"column_name\": \"wk_end_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"trx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"nrx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99101030325\", \"plan_id\": \"PL1001\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99204021025\", \"plan_id\": \"PL1008\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 1}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99205022005\", \"plan_id\": \"PL1049\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.346, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:36.591+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Qo3xHbLsksgTJC934J9eff",
+     "content": "{\"result\": {\"table\": \"core.territory\", \"comment\": \"Sales territories and the district each belongs to.\", \"columns\": [{\"column_name\": \"terr_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"terr_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"district_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"terr_id\": \"T011\", \"terr_nm\": \"D-01 Territory 1\", \"district_id\": \"D-01\"}, {\"terr_id\": \"T012\", \"terr_nm\": \"D-01 Territory 2\", \"district_id\": \"D-01\"}, {\"terr_id\": \"T013\", \"terr_nm\": \"D-01 Territory 3\", \"district_id\": \"D-01\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.356, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.territory LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:36.938+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSogcKEggUEAEYAjgBQgh0aGlua2luZxIMuy6rb4qXKWfaKclUGgxEydxgvxZRoCYv30QiMLMnLZ8eUoQAn9/JJTSXBkmsuJxIJa6dvYkAckK+Dn7C59NfEotHdn63l7INm8ScOSq9Bpcyzo33aLwI8P/VXk7kkRZfinZH3fAcY9ymJMM4AGNCBWbRO7GkExVVsYYa6i3d5O0eHceiWJTSKhcfMdwQGzSnmPxHnApoDth0j01VZWA0EpUYTNDISa/STK9JUstx3/BResjLSPgnSnjEKog0S+FbDHyw70WFca6B2Jsm8CaOySGGWkm/CYM9baIBkKt6srf4s933CBN4be5id8KIiy+OBTXI6HakKmNoUvKvaaJxI/wuqYKobHVtoQ3kq+oeGpZwLCIPy6LbpW7SUf/I4uoEU9ttEiuB4zjUWR02E29DFQzyrGyqXeS+a2A8HktV1yvNLGaxxRkbE9ETQH4aAZtxs7aBC4whGuGebyvTWTAsCmOhsFz0L5xk7dsx8lQS+tviaK8LcW7weLYwDxanxENsXR10gfs21lG07DRsdEZWBdo/+jBvsczhkR70USCECukb0tZ5k4EeFKFINVuYHwAn6Abjhs4ybgyn6JxuU1ixN3ySH9+AxB2gZSgxEfwfO/Y7qSv9+Hlheuh5giI6HBUZYSuiy69vFHK7dWJWoIOroj5e7VfbtQIQoaN2IwSoOL41g6uTwq4NU8P2v/wHPlLb7u4xP4hNrrsLE1G2DwraZVSPW5ymWqx4R2EssC6U3uYKLMSyOar/rIMatFrNsqc8B2FB/+HMGd5Fgx2pittZJ/QU4yLtL52rgADU3Zat4GN81HeKNAOTxCZOwzFi9RrCTg4rWqIJltXIqCdSVuzQpy+TkxmS/znIMZAkpDeN9v8LiwrvZxNLPT6VqikAC56VELu0bO8d2riPkfC8QVpmZZbjfmpmpOBInCl8Q0/vcchZ6tRWGW8A2U/UQ//OCoL9CUIqaaC4hvHVqBkh0KIdXEU1/HR76dR1jTowNB6eE/30AFJMf2PHqLvBZD4lNtR3Uuso3M849grSqKnXXQsAvkoj6m/Vz+YQASH27rdB1X0brzPZXZWxNcEydVu459MrupqEOKR6Uo+SDm+Sz1F6F8xR3OtdXBa113SuLRfSBoFL5EibZN5oOocOqe/SeZhAgN6hhV6xOh27tgg19UbTspA1q+CYzmcCJlS5soJv4MvYdw6vlC26BN4HcUkYAQ==",
+     "thinking": "Data runs through 2026-09-30, so quarter-to-date likely means 2026Q3 if fiscal aligns with calendar quarters \u2014 I should verify the fqtr values and max week. I also notice this territory has two reps sharing it, TEAL and CORAL, so both would get credit for territory TRx.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01SnvNkv2RHBzgTxfjmcUEXM",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT g.fqtr, g.brand_nm, COUNT(*) n, (SELECT MAX(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly) max_wk, (SELECT MIN(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') min_q3_wk, (SELECT COUNT(DISTINCT wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') q3_wks FROM pharma_demo.core.ic_goal g GROUP BY g.fqtr, g.brand_nm ORDER BY 1,2"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Ci24K3KHE69katpje23nWk",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT brand_nm, molecule, co_flg, COUNT(*) n_ndc FROM pharma_demo.core.product WHERE upper(brand_nm) LIKE '%LACRIVIA%' GROUP BY 1,2,3"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01SnvNkv2RHBzgTxfjmcUEXM",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"fqtr\", \"brand_nm\", \"n\", \"max_wk\", \"min_q3_wk\", \"q3_wks\"], \"rows\": [[\"2026Q3\", \"LACRIVIA\", 48, \"2026-09-25\", \"2026-07-03\", 13], [\"2026Q3\", \"OCULON\", 6, \"2026-09-25\", \"2026-07-03\", 13]], \"row_count\": 2, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.071, \"rows_returned\": 2, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT g.fqtr, g.brand_nm, COUNT(*) n, (SELECT MAX(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly) max_wk, (SELECT MIN(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') min_q3_wk, (SELECT COUNT(DISTINCT wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt >= DATE '2026-07-01') q3_wks FROM pharma_demo.core.ic_goal g GROUP BY g.fqtr, g.brand_nm ORDER BY 1,2\", \"rows_returned\": 2, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:43.429+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Ci24K3KHE69katpje23nWk",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"brand_nm\", \"molecule\", \"co_flg\", \"n_ndc\"], \"rows\": [[\"LACRIVIA\", \"cyclosporine\", \"Y\", 2]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.477, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT brand_nm, molecule, co_flg, COUNT(*) n_ndc FROM pharma_demo.core.product WHERE upper(brand_nm) LIKE '%LACRIVIA%' GROUP BY 1,2,3\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:44.500+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1AYKEggUEAEYAjgBQgh0aGlua2luZxIMPuHhXPDx5s69jKqgGgyCSaOL72HA3gWb/uAiMOA6ueiaRWjAQ+Q8rWkoyVyZK1mTWhxXNVO6qlgnNTFuM3Bh3lK9pvsS0WdjVC1lPSrvBYSbfQq1hQp2t1Netd3YZ15Xv2LT02u2lkkMig4LhE3uUAtbO0MmEx6C96gJ1R+WYqregm+lxUKByHwcOcHcN1vgFn28xl973eSbfhOvfcanrO8u9bRZbRFxd3SSTyMV/KPigciotyLb1Q69rU4NuWgB36GcUpDoQKc2n/FF4wLAAxrmYlNsAWJim5yy2xpbKglwM5efjovXLW75Y64v0ev6p5V1O4mftiyW0IP7wdq1h+jU1yuEeONHyhdemLfW20cDsrtJ+NYdwhcOt3+2Dub13PQu+4ctbEqE6/hzZHb7dbWv1JEIqBpnVyxrX9qwrEML7qAbl79fjSneFZVE7HG+NGdvcZS3AIJ3n2BI2E+joS2SOfn10kv/BWXv4DHnkU0TS4CSzuRAxpsOFWzG7SWq/Lb4EXQ4nQItanabK6Wp50NAohePkyrPrpTZYNzRByowf1oTjogee/tElHqvVqt5LTgwmt5BZrxV085efajQkfLHSfQH8cUGlHsZL0r+DoPc2s1PIuAQOuDJTLy/hqQojoD5s+o0OtTSUSi9OjrTj3b4DHvKSRyVCBfoDaC2KZxVDwqWsXatYzYlSRH4fQO3x0RBgPVKzVes47BVwavausjLvW/OCmiw/dQ1C38xSF/a8FMeQ/uGEK3asO9bO5ZECU4XZ8GI2F8TuwnREsF0aJnK+lb+PNnV+IC04Dbjv4n1YA0uw0M/coaqSiwXN1fpcC2GN0IhrpDSHLfWFRVQKOJjb0o4QVmm1sNSZsgXzE1Co6V4VXgP10Mpg3aPvi/wk91Fa603+SgRrVSC9WgpaKEvhR0aSv8kX1Hd5gAYj96E5DMVaUdJt/H8qgk/4QWR6zh0bo1bNbgUI7Ja3ABSzRH+Ar1U617KeK/8gZ6aO/6M1YlPtdzqLRw89M+wyCKTlaNE+B3No3Yo263N3bIhyPWiF4bkvYlq8BSANYR2R+R2Gi8LoUZFAm8V/1TtDqmXTeDCfg3sr6CkpioOcRcYAQ==",
+     "thinking": "Q3 2026 spans 13 full weeks (Jul 3 \u2013 Sep 25), so pacing should track to the full goal. I also need to check what the product NDC column is called, since the earlier query used prod_ndc11 in rxt but the product table's naming is unclear.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01MEPFxwy3WdLPWr81s4Cwnj",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.product"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01MEPFxwy3WdLPWr81s4Cwnj",
+     "content": "{\"result\": {\"table\": \"core.product\", \"comment\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"brand_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"pack_desc\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"molecule\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"co_flg\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"prod_ndc11\": \"99101010105\", \"brand_nm\": \"LACRIVIA\", \"pack_desc\": \"0.1% 5 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}, {\"prod_ndc11\": \"99101010110\", \"brand_nm\": \"LACRIVIA\", \"pack_desc\": \"0.1% 10 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}, {\"prod_ndc11\": \"99101020205\", \"brand_nm\": \"CYCLOSPORINE OS\", \"pack_desc\": \"0.05% 5 mL\", \"molecule\": \"cyclosporine\", \"co_flg\": \"Y\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.355, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.product LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:49.662+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSjgcKEggUEAEYAjgBQgh0aGlua2luZxIMp5Dbz3Qir4Sz+2QhGgzbKiuo+s4RVJKwGCEiMOiL5vWAX341VtAZNIQ1cplMxQwajU08HgUoR4vo8NBkv3oLgmZ2qcf5xZgsg8Tt5yqpBipOl2G30+SJ6dYikJLLT9nsyzLgIN/opIxtPkC2IZ3cVoNLZiILtkwrGA6sKmgktLaxr812B+2vPiGpX4T5fzNoo+doapIRXjV9dUs/EQcMeuLaFskw0KyzmduZgUPceQotX/otLHkCDE6fJaV0c/EgW9aUikBQr4w6A8TrhCQUisHX1m+BJRYNRQ1zCZsTbf8Ox6S+r3LKtnIYbvj6HVHfsjHd03+VpqsxWvhDP031ljl3lmdvCgwy6cTgIIj/lCzqoRhtK0bPWuSvX228uCPBrwKdycFXdVZBd+nJ+oXFAeAWvc7QgkyK6hfy42lLKzULVDECyemYw8/zWC/CQZTv92d/9iOQiAFqqgY4ODG0rhxjudy55Yc9zmAp35+gfMSPoFm6v5xDEvllREUYZSWWVaTxkRNYMgFR5loy8DpHISN35VIay9PorlrS0bcpmFnUnp0W2Om/SlquWzCBn1m9JFFxBcoQqNmRFdnRT0/CBxmTC/zMpEmbFn79rEeszZ+Ky6ziH9iVepKHtk43fN+MvMNcaWSvXqgR1jx1zMbQmddE41pJ7J9fCkmWGZO9yEDX1d9mykabMi95WzIhc8kvRr1+mFFJcBNdAJ+MZRcXapFRZeo1VFjnP3oI2RjFBS22nweJh6MVvixjesOjEl+u8vitehXwjCRhdR8IA/gHwGg/VzPTNJXj83pRMav/O1HFBv7mZqwXZx6FryxGGnlQhp7Ejxu1mGqq5mDBW7BUY16qxhhSPQO6X8U/zYPcF+E0aDC58sqpUBMXdtQhgl7sI18yMQeLPEj4cvejMDTLl4UKyNgiIJCTTtqsD4YkT+uSyhuJ+A2RaUizof/3cWETrad4DSd0nCV75RQzF9NoTayVOxtMIa6PHlTra4MuOA06jOYu/gwXeaN71rONJsaTlk2hf2nwp4pUuqKKNpM4viFq7j1NT+M7R+XqTe1OpyyD69+Z3SClc7UBXEGkrIHNeD+QipYBWva/4h5NjFXBJrsTnt/jJTY+RbIsHMOsgZWpTtBYfaGcEQWh4W5w1d7GktqNOdpPl3FozfXyrOpjLDH5XlhJE5lRGAE=",
+     "thinking": "I need to compute this per rep, using the rep roster's territory ID joined with territory district info, and pull TRx through the prescriber's territory linkage. I should also cross-check that the roster's district assignment matches what the territory table says for district D-03, and present both views side by side.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Tdcw9bzwE1jcm8xHEPXy6A",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH reps AS (\n  SELECT r.rep_id, r.rep_nm, r.team, r.terr_id, r.district_id AS roster_dist, t.district_id AS terr_dist\n  FROM pharma_demo.core.rep_roster r LEFT JOIN pharma_demo.core.territory t ON t.terr_id = r.terr_id\n  WHERE r.district_id = 'D-03' OR t.district_id = 'D-03'),\nrx AS (\n  SELECT p.terr_id, SUM(x.trx_qty) trx, COUNT(DISTINCT x.wk_end_dt) wks\n  FROM pharma_demo.raw_3p.rxt_wkly x\n  JOIN pharma_demo.core.product pr ON pr.prod_ndc11 = x.prod_ndc11 AND pr.brand_nm = 'LACRIVIA'\n  JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = x.prscrbr_me\n  WHERE x.wk_end_dt >= DATE '2026-07-01' AND x.wk_end_dt <= DATE '2026-09-30'\n  GROUP BY p.terr_id)\nSELECT reps.*, g.trx_goal, rx.trx, rx.wks,\n  ROUND(g.trx_goal * rx.wks / 13.0, 1) AS paced_goal,\n  ROUND(rx.trx / (g.trx_goal * rx.wks / 13.0) * 100, 1) AS attain_pct\nFROM reps\nLEFT JOIN pharma_demo.core.ic_goal g ON g.rep_id = reps.rep_id AND g.brand_nm = 'LACRIVIA' AND g.fqtr = '2026Q3'\nLEFT JOIN rx ON rx.terr_id = reps.terr_id\nORDER BY reps.terr_id, reps.rep_id"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Tdcw9bzwE1jcm8xHEPXy6A",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"rep_id\", \"rep_nm\", \"team\", \"terr_id\", \"roster_dist\", \"terr_dist\", \"trx_goal\", \"trx\", \"wks\", \"paced_goal\", \"attain_pct\"], \"rows\": [[\"R051\", \"Hannah Taylor\", \"INDIGO\", null, \"D-03\", null, null, null, null, null, null], [\"R017\", \"Linda Perez\", \"TEAL\", \"T031\", \"D-03\", \"D-03\", 497, 310, 13, \"497.0\", \"62.4\"], [\"R018\", \"Victor Nguyen\", \"CORAL\", \"T031\", \"D-03\", \"D-03\", 356, 310, 13, \"356.0\", \"87.1\"], [\"R019\", \"Grace Bell\", \"TEAL\", \"T032\", \"D-03\", \"D-03\", 283, 276, 13, \"283.0\", \"97.5\"], [\"R020\", \"Nancy Campbell\", \"CORAL\", \"T032\", \"D-03\", \"D-03\", 318, 276, 13, \"318.0\", \"86.8\"], [\"R021\", \"Susan Rogers\", \"TEAL\", \"T033\", \"D-03\", \"D-03\", 1001, 989, 13, \"1001.0\", \"98.8\"], [\"R022\", \"Wei Allen\", \"CORAL\", \"T033\", \"D-03\", \"D-03\", 1474, 989, 13, \"1474.0\", \"67.1\"], [\"R023\", \"Robert Flores\", \"TEAL\", \"T034\", \"D-03\", \"D-03\", 775, 671, 13, \"775.0\", \"86.6\"], [\"R024\", \"Andrew Cooper\", \"CORAL\", \"T034\", \"D-03\", \"D-03\", 710, 671, 13, \"710.0\", \"94.5\"]], \"row_count\": 9, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.211, \"rows_returned\": 9, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH reps AS (\\n  SELECT r.rep_id, r.rep_nm, r.team, r.terr_id, r.district_id AS roster_dist, t.district_id AS terr_dist\\n  FROM pharma_demo.core.rep_roster r LEFT JOIN pharma_demo.core.territory t ON t.terr_id = r.terr_id\\n  WHERE r.district_id = 'D-03' OR t.district_id = 'D-03'),\\nrx AS (\\n  SELECT p.terr_id, SUM(x.trx_qty) trx, COUNT(DISTINCT x.wk_end_dt) wks\\n  FROM pharma_demo.raw_3p.rxt_wkly x\\n  JOIN pharma_demo.core.product pr ON pr.prod_ndc11 = x.prod_ndc11 AND pr.brand_nm = 'LACRIVIA'\\n  JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = x.prscrbr_me\\n  WHERE x.wk_end_dt >= DATE '2026-07-01' AND x.wk_end_dt <= DATE '2026-09-30'\\n  GROUP BY p.terr_id)\\nSELECT reps.*, g.trx_goal, rx.trx, rx.wks,\\n  ROUND(g.trx_goal * rx.wks / 13.0, 1) AS paced_goal,\\n  ROUND(rx.trx / (g.trx_goal * rx.wks / 13.0) * 100, 1) AS attain_pct\\nFROM reps\\nLEFT JOIN pharma_demo.core.ic_goal g ON g.rep_id = reps.rep_id AND g.brand_nm = 'LACRIVIA' AND g.fqtr = '2026Q3'\\nLEFT JOIN rx ON rx.terr_id = reps.terr_id\\nORDER BY reps.terr_id, reps.rep_id\", \"rows_returned\": 9, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:37:57.665+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSzAYKEggUEAEYAjgBQgh0aGlua2luZxIMnzSkKmUVsCh7CHdYGgx5zW9OFNaLXh1HuEEiMDh90K6lg25O4LPtnjyXHlQbnfP0Een25JRpu9btVYYmvVxenVINNui2p3Q66O5cTSrnBd2soMjNiNAQK/PqV1wT6LbV/qilYxDh44kX7ztR+i4BSSXQOkd8SjpZiU/biYJmVdvFLHC6WIasPppg+7/tX6MlqXhyPqEkKCECAId0G7Rrny+g+eBEzh0awilb0LKoSB1qolh5eyVsXIh9K9aDEuNARq6AU5pgtA/ivm5dDxyFM/SokXBUN421OaXLgWXo96GLqcGF5+2+vz6waPqcbwR+M+Boo8yYmB5Ge8T5IvL7AByw6TfYG4Pt64IQCplgg8wEX6g91998e1dZVGeVF2TZse0FoihPIuDLnY/F/ce2Bp/wPvVQvWDTAldJvct231bzpZ4mMu9u0cpiJ4j8+ueU4Hf3M2ZFKDwZeWGFBAbo0MHiZ3lbwKmoe6pCtaFnytSJ48IJdt6uTayYtuITUSzdEAuXr+Sk+VcnMXFNBtJKki/Vhku7v3tLIHhcAgAwVW6T4mAB+0zuy/BUg5L71BUeOghPwhPsIMZa0QMTDZKUDJH6zMkrRrzq3sx+knQE3TAVo9O5dbr5CCXlBpxY2tB854RnwNbUJpPzyN/OZhqOvvFyKijauNZZy+6/rCcZnsoSuYFVNyhdsL1KJQYy5IxFfHIckZsofEYr9WGcEeTJVZK6hRK8z3ZbyndyKgV6H4WK6gZa0wP+0aHIVrsxIH/55L8tVrFY1H2L1dS47GydS6h207Q1567nhdoZa715Qe8Hp/zp8jI0ZQKmTnC4AYZveYFELUaXsJE2kiqklrHMzIiXYbhu6W2mHoerD38GsL9wTVrJHxQa5+DnLyuaCAorv8pGHuewcizv7AF/jOXGQXTnglw+C5ivJtnvQBcN2HRsJkpcwXalYBoi6DDynVqF3Yu1NcgDZM7E9Dmd0kQKlM4Cd269qCiJAkG53h9nSsWcCAnkrYgPVzM9FGjqrbQ1TAQFzf108UdHOGrs9k4FTwUj+AJAqDn6IyJWGM03/euepv47nSO45ouO1jSw0h32zIa8i46nGAE=",
+     "thinking": "Hannah Taylor is on the INDIGO team with no territory and no Lacrivia goal since she's part of the glaucoma group\u2014let me check if she has any goal at all, maybe something with Oculon.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Dunm8Fi7xFBRY4AhFJZJ3Z",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT g.rep_id, g.brand_nm, g.fqtr, g.trx_goal FROM pharma_demo.core.ic_goal g WHERE g.rep_id = 'R051'"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Dunm8Fi7xFBRY4AhFJZJ3Z",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"rep_id\", \"brand_nm\", \"fqtr\", \"trx_goal\"], \"rows\": [[\"R051\", \"OCULON\", \"2026Q3\", 939]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.5, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT g.rep_id, g.brand_nm, g.fqtr, g.trx_goal FROM pharma_demo.core.ic_goal g WHERE g.rep_id = 'R051'\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:38:03.248+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2gYKEggUEAEYAjgBQgh0aGlua2luZxIM31hZ5JiqlQMig7XKGgwv3/WLdSKikG+Btw4iMDPI9BueqV1Xasm/0lNKlKybSKOuJkzSBsUNqylFL6A7eIr9WvKxkptP09iHahHQqCr1BWTNfCvw9pkWBCQRBWwmMKlOlQfHICtoykKqAbqtLWq+L3ZErROKg3DiWnoMHZTImRKIPIxiVDGVVhcVuUWa3qBMNiTEr4n70RvEOkSqC9YluNhG7X99m13okMEg6F/xnFCkDXkqlgyk0XAeTCWA70iU38z/Za7NOn66OmIwFK6J7ciI+Ff52BwEWNsEadbpOMzjY2KeafD73DY3aSIjWrN/bppSbzYqcAfhi4v/BT9tkLnPpueYfCdGtizCKcRacBeaujzkesc3PNUW7QCFfSwwyySWcbyD7sK8MldHnF9fqgMZtE/NnMV5AHWnlWGPWUXYwX8QlDFmTNagoJvMO8yKPQ9ZxBwMRRkR7IGLKEwAeoRVw7oUwnpJ/AxB0PCmZSoA2SU/WvJXCmB96cUnUk1Pt45fQ3Nrp3xj0BdVNI78Kw6VLtrOf0pf/LW/R9bwMoXEu1o4QaTm1KpM5BlTfxdnR2Yhpm9O1HVZtjn6AXWhSVug3bRHNFk6/OtlpdRQlSkSsstlc9CuJwoIdFj1/EjOZty5XsJis1l53De8Rc5RfoRDhkYsKG663WWbCd0zXzvZF/BXR8DZP+q9EdnV3G24tO11tKS5oHfxA8p6le6hIHS10k5TamERltcNx7m9NWXeP7qPcDyhUmVjU2ejIiChvu80hVP/7RSNrmetr6p9fdeqmbDedM57G1zJporZomgaHeZ5XddlbDgxXljzjKmk2P2Fzjon1wI9QVnZgE1PIOWluxdHLXebjSPo/uZRfWEWbnlB4FcAUAkykgoiZwZTR2KS6CEo/QqwDNxAO6cP7JIixXmYfFba3dbUzwXjegZb6nI5DuRappVL9M5MywUFMN65hMHDz5fvJzoLe7gsOxT3+CMHDFv/vkgcfJ/eE5j32m7feImjagvrEpRbvklpHXNpDv4IizmXxDGWv03Q+fsk60fbCPGAKo/0j1GU7f1uldUtsRxJU20efQX3cxdA6YqU84hNdT7a+AHVUG1z3BjQJCIYAQ==",
+     "thinking": "Summing the district's TRx across territories gives 2246, and total goals come to 5414. Doubling the TRx for rep credit and dividing by goals gives about 83.0%, which I'll present as the district figure.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "**None of the eight reps in D-03 with a Lacrivia goal has reached it quarter-to-date.** Paced attainment runs from 62% to 99%. Q3 2026 is complete in the data (all 13 weeks, through the week ending 2026-09-25), so the paced goal equals the full quarterly goal. Across the district, the reps have 83.0% of their combined goal (4,492 TRx credited against 5,414).\n\n| Rep | Team | Territory | Lacrivia TRx QTD | Q3 IC goal | Attainment |\n|---|---|---|---|---|---|\n| Susan Rogers (R021) | TEAL | T033 | 989 | 1,001 | **98.8%** |\n| Grace Bell (R019) | TEAL | T032 | 276 | 283 | **97.5%** |\n| Andrew Cooper (R024) | CORAL | T034 | 671 | 710 | **94.5%** |\n| Victor Nguyen (R018) | CORAL | T031 | 310 | 356 | **87.1%** |\n| Nancy Campbell (R020) | CORAL | T032 | 276 | 318 | **86.8%** |\n| Robert Flores (R023) | TEAL | T034 | 671 | 775 | **86.6%** |\n| Wei Allen (R022) | CORAL | T033 | 989 | 1,474 | **67.1%** |\n| Linda Perez (R017) | TEAL | T031 | 310 | 497 | **62.4%** |\n\n**Things to know:**\n- **Reps who share a territory get the same TRx.** Each D-03 territory has one TEAL rep and one CORAL rep, and both are credited with all the territory's Lacrivia TRx. Their attainment differs only because their goals differ. For example, Wei Allen and Susan Rogers both have 989 TRx, but his goal is 1,474 and hers is 1,001.\n- **The district has 2,246 Lacrivia TRx in total** across T031\u2013T034. The 4,492 figure above is higher because shared-territory TRx is counted once for each rep.\n- **Hannah Taylor (R051, INDIGO, the glaucoma team) is not in the table.** She has no territory in the roster and no Lacrivia goal. Her only Q3 goal is for Oculon (939 TRx), so I left her out.\n\n**Sources and definitions**\n- **Metric:** `ic_attainment`, as ratified by Finance in the knowledge layer: territory TRx for the brand since quarter start \u00f7 (quarterly `trx_goal` \u00d7 weeks elapsed \u00f7 13). Here 13 of 13 weeks have elapsed.\n- **Tables (all ratified):**\n  - `pharma_demo.core.ic_goal` (LACRIVIA, fqtr = 2026Q3)\n  - `pharma_demo.core.rep_roster` and `core.territory` (district D-03)\n  - `pharma_demo.raw_3p.rxt_wkly` (TRx for weeks ending 2026-07-03 to 2026-09-25)\n  - `core.prescriber.terr_id` (to assign prescriber TRx to territories)\n  - `core.product` (brand_nm = LACRIVIA, both NDCs: 0.1% 5 mL and 10 mL)\n- **Policy:** POL-IC-03 lets the FIELD_SALES role view IC goals, and `check_policy` approved this use. Only aggregates are shown (POL-AGT-05). No deprecated tables were used (POL-GOV-04).\n- **Assumptions:**\n  - The fiscal quarter matches the calendar quarter (Q3 = Jul\u2013Sep).\n  - Lacrivia means the Lacrivia brand only. Cyclosporine OS 0.05% is excluded.\n  - TRx is credited by the prescriber's assigned territory.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

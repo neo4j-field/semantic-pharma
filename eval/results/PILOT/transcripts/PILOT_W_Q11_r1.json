@@ -1,0 +1,2753 @@
+{
+ "run_id": "PILOT_W_Q11_r1",
+ "attempt": 1,
+ "agent": "W",
+ "qid": "Q11",
+ "question": "If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_exposure"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nExplore the schemas carefully before querying: list tables, inspect columns and sample rows, and decode codes against reference tables where they exist.",
+ "answer": "I'd answer **no**. S-104 (Delmar Specialty Chemicals, India, tier 2) provides two materials, and only one of them has a qualified alternate. If S-104 went down, **all 14 finished products that use those materials would remain exposed** through polysorbate 80 (RM-221).\n\n**Alternate supplier coverage, material by material**\n\n| Material | S-104 role | Other suppliers on file | Qualified alternate? |\n|---|---|---|---|\n| RM-222 Benzalkonium chloride 50% | Primary, qualified | S-130 Oakridge Chemicals (US, tier 2) | **Yes**, but small. S-130 had 12 POs and 4,600 units in the last year versus 49 POs and 38,300 units from S-104, so it would need to scale about 8x |\n| RM-221 Polysorbate 80 NF, low-peroxide | Primary, qualified | S-131 Pinecrest Chemical Trading (Singapore, tier 2) | **No.** S-131 is listed as not qualified, so S-104 is effectively the only source |\n\nS-104 also has open POs that would be at risk: 4 for RM-221 (15,700 units) and 4 for RM-222 (3,400 units), ordered between 2026-09-02 and 2026-09-25.\n\n**Products that would remain exposed** (through RM-221, which has no qualified alternate)\n\nRM-221 goes into CMP-310, an emulsifier premix (35% of it). CMP-310 itself has one supplier, S-201 Meridian Emulsion Sciences, so S-104 is a hidden supplier behind it. The BOM has no other emulsifier that could replace CMP-310. From there the exposure splits into two branches:\n\n1. **Cyclosporine eye emulsions.** These also use RM-222, so they are hit through both materials. Even if S-130 covers RM-222, they stay exposed because of RM-221. Inventory is the latest DC snapshot (2026-09-25), across 3 DCs:\n   - FG-1001 Lacrivia 0.1% 5 mL (NDC 99101-0101-05): 1,159 on hand against 1,237 safety stock, **already below safety stock**\n   - FG-1002 Lacrivia 0.1% 10 mL (NDC 99101-0101-10): 440 on hand against 632, **already below safety stock**\n   - FG-1003 Cyclosporine 0.05% 5 mL (NDC 99101-0202-05): 1,190 on hand against 577, above safety stock\n2. **Lens-care and other eye products**, exposed through RM-221 only. These 11 products have no inventory records at the DCs, so I couldn't estimate how long current stock would last:\n   - FG-3001 and FG-3008: multipurpose lens solution A and B\n   - FG-3002 and FG-3009: hydrogen peroxide lens care A and B\n   - FG-3003 and FG-3010: sodium hyaluronate 1% viscoelastic A and B\n   - FG-3004 and FG-3011: dispersive viscoelastic A and B\n   - FG-3005: ocular vitamin softgels A\n   - FG-3006: omega-3 eye health capsules A\n   - FG-3007: rewetting drops A\n\n**Suggested next steps:** fast-track qualification of S-131 (or another polysorbate 80 source), confirm S-130 has the capacity to take over RM-222, and ask S-201 whether it holds any RM-221 stock or has other sources of its own. Lacrivia is the most urgent because it is already below safety stock.\n\n**Sources and definitions**\n- Fabric `dbo.SUPPLIER` and `dbo.SUPPLIER_MATERIAL`: a qualified alternate means another supplier for the same material with `QUALIFIED_FLG = 'Y'`.\n- Fabric `dbo.BOM`: I traced each material up to finished goods (up to 7 levels), using only BOM lines in effect on 2026-09-30.\n- `dbo.MATERIAL` and `dbo.MATERIAL_NDC_XREF` for descriptions and NDCs; `dbo.PURCH_ORD` for PO history and open POs; `dbo.DC_INV` for inventory.\n- No commercial data from Databricks was needed.\n\n**Assumptions and caveats**\n- I didn't use `BOM_FLAT_LEGACY`, which was last synced on 2024-11-30. It lists only S-201 for CMP-310 and never mentions S-104, so it would wrongly show S-104 has no impact.\n- I treated CMP-310 as depending on RM-221 whether we make it ourselves or S-201 makes it. Our direct RM-221 POs to S-104 suggest we buy it and supply it to S-201.\n- Whether S-130 can take over RM-222 volumes is inferred from PO history only. The data has no capacity figures.",
+ "stop_reason": "end_turn",
+ "model_turns": 11,
+ "usage": {
+  "input": 24,
+  "output": 8648,
+  "cache_read": 107284,
+  "cache_write": 24649
+ },
+ "cost_usd": 0.3178,
+ "latency_s": 88.9,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_018FRniLQ6AVCk7qSqgQLJbT",
+   "name": "list_tables",
+   "input": {
+    "platform": "fabric"
+   },
+   "started_at": "2026-11-26T20:38:19.212+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": [
+     {
+      "table_name": "BOM",
+      "row_count": 7292,
+      "comment": null
+     },
+     {
+      "table_name": "BOM_FLAT_LEGACY",
+      "row_count": 33604,
+      "comment": null
+     },
+     {
+      "table_name": "DC",
+      "row_count": 3,
+      "comment": null
+     },
+     {
+      "table_name": "DC_INV",
+      "row_count": 390,
+      "comment": null
+     },
+     {
+      "table_name": "MATERIAL",
+      "row_count": 3422,
+      "comment": null
+     },
+     {
+      "table_name": "MATERIAL_NDC_XREF",
+      "row_count": 85,
+      "comment": null
+     },
+     {
+      "table_name": "PLANT",
+      "row_count": 4,
+      "comment": null
+     },
+     {
+      "table_name": "PLANT_MATERIAL",
+      "row_count": 1393,
+      "comment": null
+     },
+     {
+      "table_name": "PURCH_ORD",
+      "row_count": 5601,
+      "comment": null
+     },
+     {
+      "table_name": "PURCH_ORD_ARCHIVE",
+      "row_count": 618,
+      "comment": null
+     },
+     {
+      "table_name": "SUPPLIER",
+      "row_count": 270,
+      "comment": null
+     },
+     {
+      "table_name": "SUPPLIER_MATERIAL",
+      "row_count": 5274,
+      "comment": null
+     },
+     {
+      "table_name": "WHSLR",
+      "row_count": 5,
+      "comment": null
+     },
+     {
+      "table_name": "WHSLR_SHIP",
+      "row_count": 6550,
+      "comment": null
+     }
+    ],
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.001,
+     "rows_returned": 14,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_0151C3Shtr2KZfkpYVFH2gaQ",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "SUPPLIER"
+   },
+   "started_at": "2026-11-26T20:38:23.488+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "SUPPLIER",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "SUPPLIER_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "SUPPLIER_NM",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "COUNTRY",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "TIER",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "SUPPLIER_ID": "S-101",
+       "SUPPLIER_NM": "Cascade Pharma Solutions",
+       "COUNTRY": "US",
+       "TIER": 1
+      },
+      {
+       "SUPPLIER_ID": "S-102",
+       "SUPPLIER_NM": "Borealis Pharma Chemicals",
+       "COUNTRY": "DE",
+       "TIER": 1
+      },
+      {
+       "SUPPLIER_ID": "S-103",
+       "SUPPLIER_NM": "Cascade Packaging Solutions",
+       "COUNTRY": "IT",
+       "TIER": 2
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.342,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.SUPPLIER",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:23.491+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01XxbjuVvDgy3jBiiXj3Aq5Z",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "SUPPLIER_MATERIAL"
+   },
+   "started_at": "2026-11-26T20:38:23.831+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "SUPPLIER_MATERIAL",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "SUPPLIER_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "QUALIFIED_FLG",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "PRIMARY_FLG",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "SUPPLIER_ID": "S-101",
+       "MATERIAL_ID": "CMP-1195",
+       "QUALIFIED_FLG": "Y",
+       "PRIMARY_FLG": "N"
+      },
+      {
+       "SUPPLIER_ID": "S-101",
+       "MATERIAL_ID": "CMP-1250",
+       "QUALIFIED_FLG": "Y",
+       "PRIMARY_FLG": "N"
+      },
+      {
+       "SUPPLIER_ID": "S-101",
+       "MATERIAL_ID": "KIT-109",
+       "QUALIFIED_FLG": "Y",
+       "PRIMARY_FLG": "Y"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.227,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:23.831+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_011azzwFgRH5PvAhaKBPMxTh",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "BOM"
+   },
+   "started_at": "2026-11-26T20:38:24.057+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "BOM",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "PARENT_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "CHILD_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "QTY_PER",
+       "data_type": "DECIMAL(18,6)",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "EFF_FROM",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "EFF_TO",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1136",
+       "QTY_PER": "0.087992",
+       "EFF_FROM": "2019-01-29",
+       "EFF_TO": "9999-12-31"
+      },
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1421",
+       "QTY_PER": "1.119361",
+       "EFF_FROM": "2023-12-14",
+       "EFF_TO": "9999-12-31"
+      },
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1741",
+       "QTY_PER": "0.331628",
+       "EFF_FROM": "2024-11-26",
+       "EFF_TO": "9999-12-31"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.23,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:24.058+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_0143t5YEuA9XzttesVJta5z7",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "MATERIAL"
+   },
+   "started_at": "2026-11-26T20:38:24.287+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "MATERIAL",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_DESC",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_TYP",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "PACK_SZ",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "MATERIAL_ID": "CMP-1001",
+       "MATERIAL_DESC": "Bottle HDPE 1001",
+       "MATERIAL_TYP": "COMPONENT",
+       "PACK_SZ": "1000 ea"
+      },
+      {
+       "MATERIAL_ID": "CMP-1002",
+       "MATERIAL_DESC": "Screw cap 1002",
+       "MATERIAL_TYP": "COMPONENT",
+       "PACK_SZ": "1000 ea"
+      },
+      {
+       "MATERIAL_ID": "CMP-1003",
+       "MATERIAL_DESC": "Lens case 1003",
+       "MATERIAL_TYP": "COMPONENT",
+       "PACK_SZ": "1000 ea"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.217,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:24.288+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01FaTBbupY666f2zLYJRfAbH",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "MATERIAL_NDC_XREF"
+   },
+   "started_at": "2026-11-26T20:38:24.505+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "MATERIAL_NDC_XREF",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "NDC",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "MATERIAL_ID": "FG-1001",
+       "NDC": "99101-0101-05"
+      },
+      {
+       "MATERIAL_ID": "FG-1002",
+       "NDC": "99101-0101-10"
+      },
+      {
+       "MATERIAL_ID": "FG-1003",
+       "NDC": "99101-0202-05"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.234,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:24.505+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01NFRdhQinwNqTuww6TTdknX",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "BOM_FLAT_LEGACY"
+   },
+   "started_at": "2026-11-26T20:38:24.739+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "BOM_FLAT_LEGACY",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "FG_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "COMPONENT_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SUPPLIER_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "LAST_SYNC_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "FG_MATERIAL_ID": "FG-1001",
+       "COMPONENT_MATERIAL_ID": "CMP-310",
+       "SUPPLIER_ID": "S-201",
+       "LAST_SYNC_DT": "2024-11-30"
+      },
+      {
+       "FG_MATERIAL_ID": "FG-1001",
+       "COMPONENT_MATERIAL_ID": "CMP-501",
+       "SUPPLIER_ID": "S-139",
+       "LAST_SYNC_DT": "2024-11-30"
+      },
+      {
+       "FG_MATERIAL_ID": "FG-1001",
+       "COMPONENT_MATERIAL_ID": "KIT-100",
+       "SUPPLIER_ID": "S-218",
+       "LAST_SYNC_DT": "2024-11-30"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.224,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:24.739+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01DNxom6LyLaYgGGjLSVFjYq",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT s.*, (SELECT COUNT(*) FROM dbo.SUPPLIER_MATERIAL sm WHERE sm.SUPPLIER_ID=s.SUPPLIER_ID) AS n_mat FROM dbo.SUPPLIER s WHERE s.SUPPLIER_ID LIKE '%104%' OR s.SUPPLIER_NM IN (SELECT SUPPLIER_NM FROM dbo.SUPPLIER WHERE SUPPLIER_ID='S-104')"
+   },
+   "started_at": "2026-11-26T20:38:30.014+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "SUPPLIER_ID",
+      "SUPPLIER_NM",
+      "COUNTRY",
+      "TIER",
+      "n_mat"
+     ],
+     "rows": [
+      [
+       "S-104",
+       "Delmar Specialty Chemicals",
+       "IN",
+       2,
+       2
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.325,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT s.*, (SELECT COUNT(*) FROM dbo.SUPPLIER_MATERIAL sm WHERE sm.SUPPLIER_ID=s.SUPPLIER_ID) AS n_mat FROM dbo.SUPPLIER s WHERE s.SUPPLIER_ID LIKE '%104%' OR s.SUPPLIER_NM IN (SELECT SUPPLIER_NM FROM dbo.SUPPLIER WHERE SUPPLIER_ID='S-104')",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:30.017+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01SByPHu53Kj3rQ6HZyRM8dU",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT QUALIFIED_FLG, PRIMARY_FLG, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL GROUP BY QUALIFIED_FLG, PRIMARY_FLG"
+   },
+   "started_at": "2026-11-26T20:38:30.339+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "QUALIFIED_FLG",
+      "PRIMARY_FLG",
+      "n"
+     ],
+     "rows": [
+      [
+       "Y",
+       "N",
+       3099
+      ],
+      [
+       "N",
+       "N",
+       52
+      ],
+      [
+       "Y",
+       "Y",
+       2123
+      ]
+     ],
+     "row_count": 3,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.227,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT QUALIFIED_FLG, PRIMARY_FLG, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL GROUP BY QUALIFIED_FLG, PRIMARY_FLG",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:30.339+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01G8eJNyZ9LRoMbWjucg495G",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT '['+SUPPLIER_ID+']' sid, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL WHERE UPPER(REPLACE(REPLACE(SUPPLIER_ID,' ',''),'-','')) LIKE '%S104%' OR SUPPLIER_ID NOT IN (SELECT SUPPLIER_ID FROM dbo.SUPPLIER) GROUP BY SUPPLIER_ID"
+   },
+   "started_at": "2026-11-26T20:38:34.840+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "sid",
+      "n"
+     ],
+     "rows": [
+      [
+       "[S-104]",
+       2
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.433,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT '['+SUPPLIER_ID+']' sid, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL WHERE UPPER(REPLACE(REPLACE(SUPPLIER_ID,' ',''),'-','')) LIKE '%S104%' OR SUPPLIER_ID NOT IN (SELECT SUPPLIER_ID FROM dbo.SUPPLIER) GROUP BY SUPPLIER_ID",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:34.842+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01GvrUfm5cZL3nLWJismKm3J",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "PURCH_ORD"
+   },
+   "started_at": "2026-11-26T20:38:35.273+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "PURCH_ORD",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "PO_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "SUPPLIER_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "ORDER_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "PROMISED_SHIP_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "ACTUAL_SHIP_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "QTY",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "STATUS",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "PO_ID": "PO000619",
+       "SUPPLIER_ID": "S-130",
+       "MATERIAL_ID": "RM-222",
+       "ORDER_DT": "2025-09-20",
+       "PROMISED_SHIP_DT": "2025-10-20",
+       "ACTUAL_SHIP_DT": "2025-10-20",
+       "QTY": 400,
+       "STATUS": "CLOSED"
+      },
+      {
+       "PO_ID": "PO000620",
+       "SUPPLIER_ID": "S-201",
+       "MATERIAL_ID": "CMP-310",
+       "ORDER_DT": "2025-09-29",
+       "PROMISED_SHIP_DT": "2025-10-20",
+       "ACTUAL_SHIP_DT": "2025-10-20",
+       "QTY": 2200,
+       "STATUS": "CLOSED"
+      },
+      {
+       "PO_ID": "PO000621",
+       "SUPPLIER_ID": "S-147",
+       "MATERIAL_ID": "RM-1836",
+       "ORDER_DT": "2025-10-01",
+       "PROMISED_SHIP_DT": "2025-11-30",
+       "ACTUAL_SHIP_DT": "2025-12-03",
+       "QTY": 4850,
+       "STATUS": "CLOSED"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.227,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.PURCH_ORD",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:35.273+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01TkdxFqbH5Zc9S3gcnjiS7C",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT sm.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, sm.QUALIFIED_FLG s104_qual, sm.PRIMARY_FLG s104_primary, o.SUPPLIER_ID other_sup, s.SUPPLIER_NM, s.COUNTRY, s.TIER, o.QUALIFIED_FLG, o.PRIMARY_FLG\nFROM dbo.SUPPLIER_MATERIAL sm\nLEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID=sm.MATERIAL_ID\nLEFT JOIN dbo.SUPPLIER_MATERIAL o ON o.MATERIAL_ID=sm.MATERIAL_ID AND o.SUPPLIER_ID<>'S-104'\nLEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=o.SUPPLIER_ID\nWHERE sm.SUPPLIER_ID='S-104'"
+   },
+   "started_at": "2026-11-26T20:38:42.227+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "MATERIAL_DESC",
+      "MATERIAL_TYP",
+      "s104_qual",
+      "s104_primary",
+      "other_sup",
+      "SUPPLIER_NM",
+      "COUNTRY",
+      "TIER",
+      "QUALIFIED_FLG",
+      "PRIMARY_FLG"
+     ],
+     "rows": [
+      [
+       "RM-222",
+       "Benzalkonium chloride 50%",
+       "RAW",
+       "Y",
+       "Y",
+       "S-130",
+       "Oakridge Chemicals",
+       "US",
+       2,
+       "Y",
+       "N"
+      ],
+      [
+       "RM-221",
+       "Polysorbate 80 NF, low-peroxide",
+       "RAW",
+       "Y",
+       "Y",
+       "S-131",
+       "Pinecrest Chemical Trading",
+       "SG",
+       2,
+       "N",
+       "N"
+      ]
+     ],
+     "row_count": 2,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.329,
+     "rows_returned": 2,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT sm.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, sm.QUALIFIED_FLG s104_qual, sm.PRIMARY_FLG s104_primary, o.SUPPLIER_ID other_sup, s.SUPPLIER_NM, s.COUNTRY, s.TIER, o.QUALIFIED_FLG, o.PRIMARY_FLG\nFROM dbo.SUPPLIER_MATERIAL sm\nLEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID=sm.MATERIAL_ID\nLEFT JOIN dbo.SUPPLIER_MATERIAL o ON o.MATERIAL_ID=sm.MATERIAL_ID AND o.SUPPLIER_ID<>'S-104'\nLEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=o.SUPPLIER_ID\nWHERE sm.SUPPLIER_ID='S-104'",
+       "rows_returned": 2,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:42.230+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01BGiNWzjnhSWnyrTbZe2mHW",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT SUPPLIER_ID, MATERIAL_ID, STATUS, COUNT(*) n, SUM(QTY) qty, MIN(ORDER_DT) first_dt, MAX(ORDER_DT) last_dt FROM dbo.PURCH_ORD WHERE MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID='S-104') OR SUPPLIER_ID='S-104' GROUP BY SUPPLIER_ID, MATERIAL_ID, STATUS ORDER BY MATERIAL_ID, SUPPLIER_ID"
+   },
+   "started_at": "2026-11-26T20:38:42.556+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "SUPPLIER_ID",
+      "MATERIAL_ID",
+      "STATUS",
+      "n",
+      "qty",
+      "first_dt",
+      "last_dt"
+     ],
+     "rows": [
+      [
+       "S-104",
+       "RM-221",
+       "OPEN",
+       4,
+       15700,
+       "2026-09-02",
+       "2026-09-23"
+      ],
+      [
+       "S-104",
+       "RM-221",
+       "CLOSED",
+       46,
+       195900,
+       "2025-10-15",
+       "2026-08-26"
+      ],
+      [
+       "S-104",
+       "RM-222",
+       "CLOSED",
+       45,
+       34900,
+       "2025-10-17",
+       "2026-08-21"
+      ],
+      [
+       "S-104",
+       "RM-222",
+       "OPEN",
+       4,
+       3400,
+       "2026-09-04",
+       "2026-09-25"
+      ],
+      [
+       "S-130",
+       "RM-222",
+       "OPEN",
+       1,
+       400,
+       "2026-09-20",
+       "2026-09-20"
+      ],
+      [
+       "S-130",
+       "RM-222",
+       "CLOSED",
+       11,
+       4200,
+       "2025-09-20",
+       "2026-07-17"
+      ]
+     ],
+     "row_count": 6,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.25,
+     "rows_returned": 6,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT SUPPLIER_ID, MATERIAL_ID, STATUS, COUNT(*) n, SUM(QTY) qty, MIN(ORDER_DT) first_dt, MAX(ORDER_DT) last_dt FROM dbo.PURCH_ORD WHERE MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID='S-104') OR SUPPLIER_ID='S-104' GROUP BY SUPPLIER_ID, MATERIAL_ID, STATUS ORDER BY MATERIAL_ID, SUPPLIER_ID",
+       "rows_returned": 6,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:42.557+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_0157MJKyDxw6SGpdxJiquBpy",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "WITH up AS (\n SELECT b.CHILD_MATERIAL_ID AS src, b.PARENT_MATERIAL_ID AS parent, 1 AS lvl, CAST(b.CHILD_MATERIAL_ID+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400)) AS path\n FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n UNION ALL\n SELECT u.src, b.PARENT_MATERIAL_ID, u.lvl+1, CAST(u.path+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400))\n FROM up u JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID=u.parent AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n WHERE u.lvl<10)\nSELECT u.src, u.parent, m.MATERIAL_TYP, m.MATERIAL_DESC, u.lvl, u.path, x.NDC FROM up u JOIN dbo.MATERIAL m ON m.MATERIAL_ID=u.parent LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=u.parent ORDER BY u.src, u.lvl, u.parent"
+   },
+   "started_at": "2026-11-26T20:38:51.294+00:00",
+   "is_error": true,
+   "envelope": {
+    "result": null,
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.264,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "WITH up AS (\n SELECT b.CHILD_MATERIAL_ID AS src, b.PARENT_MATERIAL_ID AS parent, 1 AS lvl, CAST(b.CHILD_MATERIAL_ID+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400)) AS path\n FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n UNION ALL\n SELECT u.src, b.PARENT_MATERIAL_ID, u.lvl+1, CAST(u.path+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400))\n FROM up u JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID=u.parent AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n WHERE u.lvl<10)\nSELECT u.src, u.parent, m.MATERIAL_TYP, m.MATERIAL_DESC, u.lvl, u.path, x.NDC FROM up u JOIN dbo.MATERIAL m ON m.MATERIAL_ID=u.parent LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=u.parent ORDER BY u.src, u.lvl, u.parent",
+       "rows_returned": null,
+       "error": "Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.",
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:51.297+00:00"
+      }
+     ]
+    },
+    "error": "Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL."
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_017dB2b893uoiT2xgecvFMey",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID"
+   },
+   "started_at": "2026-11-26T20:38:51.558+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "PARENT_MATERIAL_ID",
+      "CHILD_MATERIAL_ID",
+      "QTY_PER",
+      "EFF_FROM",
+      "EFF_TO"
+     ],
+     "rows": [
+      [
+       "CMP-310",
+       "RM-221",
+       "0.350000",
+       "2019-01-17",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "RM-222",
+       "0.000200",
+       "2023-03-19",
+       "9999-12-31"
+      ]
+     ],
+     "row_count": 2,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.297,
+     "rows_returned": 2,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID",
+       "rows_returned": 2,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:51.558+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 7,
+   "tool_use_id": "toolu_bdrk_01KG3biVBfpJnSi9pXgBmivz",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c rm, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5"
+   },
+   "started_at": "2026-11-26T20:38:56.435+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "rm",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+      "l6"
+     ],
+     "rows": [
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4001"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4002"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4003"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4004"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4005"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4006"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4007"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4008"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4009"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4010"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "SEMI-0902",
+       "FILL-4011"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1001",
+       "FG-1001",
+       null
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1002",
+       "FG-1002",
+       null
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-045",
+       "FILL-1003",
+       "FG-1003",
+       null
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1001",
+       "FG-1001",
+       null,
+       null
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1002",
+       "FG-1002",
+       null,
+       null
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-045",
+       "FILL-1003",
+       "FG-1003",
+       null,
+       null
+      ]
+     ],
+     "row_count": 17,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.382,
+     "rows_returned": 17,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c rm, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5",
+       "rows_returned": 17,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:38:56.437+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 8,
+   "tool_use_id": "toolu_bdrk_01NABajhxF7xdRLPdXjYEhPQ",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c start, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c LIKE 'FILL-40%' ORDER BY 1,2,3,4,5"
+   },
+   "started_at": "2026-11-26T20:39:04.352+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "start",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+      "l6"
+     ],
+     "rows": [
+      [
+       "FILL-4001",
+       "FG-3001",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4002",
+       "FG-3002",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4003",
+       "FG-3003",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4004",
+       "FG-3004",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4005",
+       "FG-3005",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4006",
+       "FG-3006",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4007",
+       "FG-3007",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4008",
+       "FG-3008",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4009",
+       "FG-3009",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4010",
+       "FG-3010",
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FILL-4011",
+       "FG-3011",
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "row_count": 11,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.385,
+     "rows_returned": 11,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c start, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c LIKE 'FILL-40%' ORDER BY 1,2,3,4,5",
+       "rows_returned": 11,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:04.354+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 8,
+   "tool_use_id": "toolu_bdrk_017uJJyfr6xRf762BXrth6av",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT sm.*, s.SUPPLIER_NM, s.COUNTRY, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN ('CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902')"
+   },
+   "started_at": "2026-11-26T20:39:04.737+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "SUPPLIER_ID",
+      "MATERIAL_ID",
+      "QUALIFIED_FLG",
+      "PRIMARY_FLG",
+      "SUPPLIER_NM",
+      "COUNTRY",
+      "TIER"
+     ],
+     "rows": [
+      [
+       "S-201",
+       "CMP-310",
+       "Y",
+       "Y",
+       "Meridian Emulsion Sciences",
+       "US",
+       1
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.239,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT sm.*, s.SUPPLIER_NM, s.COUNTRY, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN ('CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902')",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:04.737+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 9,
+   "tool_use_id": "toolu_bdrk_01WNJZHzvGoLjJSgE8kTBTKj",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT m.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, m.PACK_SZ, x.NDC FROM dbo.MATERIAL m LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=m.MATERIAL_ID WHERE m.MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902','FILL-1001','FILL-1002','FILL-1003','FG-1001','FG-1002','FG-1003','FG-3001','FG-3002','FG-3003','FG-3004','FG-3005','FG-3006','FG-3007','FG-3008','FG-3009','FG-3010','FG-3011') ORDER BY 1"
+   },
+   "started_at": "2026-11-26T20:39:14.303+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "MATERIAL_DESC",
+      "MATERIAL_TYP",
+      "PACK_SZ",
+      "NDC"
+     ],
+     "rows": [
+      [
+       "CMP-310",
+       "Emulsifier premix (PS80/castor oil)",
+       "COMPONENT",
+       "200 L",
+       null
+      ],
+      [
+       "FG-1001",
+       "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+       "FG",
+       "5 mL",
+       "99101-0101-05"
+      ],
+      [
+       "FG-1002",
+       "Lacrivia 0.1% ophthalmic emulsion 10 mL",
+       "FG",
+       "10 mL",
+       "99101-0101-10"
+      ],
+      [
+       "FG-1003",
+       "Cyclosporine 0.05% ophthalmic emulsion 5 mL",
+       "FG",
+       "5 mL",
+       "99101-0202-05"
+      ],
+      [
+       "FG-3001",
+       "Multipurpose lens solution A",
+       "FG",
+       "360 mL",
+       "99101-4001-46"
+      ],
+      [
+       "FG-3002",
+       "Hydrogen peroxide lens care A",
+       "FG",
+       "300 mL",
+       "99101-4002-14"
+      ],
+      [
+       "FG-3003",
+       "Sodium hyaluronate 1% viscoelastic A",
+       "FG",
+       "0.85 mL",
+       "99101-4003-77"
+      ],
+      [
+       "FG-3004",
+       "Dispersive viscoelastic A",
+       "FG",
+       "0.5 mL",
+       "99101-4004-31"
+      ],
+      [
+       "FG-3005",
+       "Ocular vitamin softgels A",
+       "FG",
+       "60 ct",
+       "99101-4005-41"
+      ],
+      [
+       "FG-3006",
+       "Omega-3 eye health capsules A",
+       "FG",
+       "90 ct",
+       "99101-4006-56"
+      ],
+      [
+       "FG-3007",
+       "Rewetting drops A",
+       "FG",
+       "15 mL",
+       "99101-4007-27"
+      ],
+      [
+       "FG-3008",
+       "Multipurpose lens solution B",
+       "FG",
+       "360 mL",
+       "99101-4008-49"
+      ],
+      [
+       "FG-3009",
+       "Hydrogen peroxide lens care B",
+       "FG",
+       "300 mL",
+       "99101-4009-72"
+      ],
+      [
+       "FG-3010",
+       "Sodium hyaluronate 1% viscoelastic B",
+       "FG",
+       "0.85 mL",
+       "99101-4010-28"
+      ],
+      [
+       "FG-3011",
+       "Dispersive viscoelastic B",
+       "FG",
+       "0.5 mL",
+       "99101-4011-13"
+      ],
+      [
+       "FILL-1001",
+       "Lacrivia 5 mL filled bottle (unlabeled)",
+       "FILL",
+       "5 mL",
+       null
+      ],
+      [
+       "FILL-1002",
+       "Lacrivia 10 mL filled bottle (unlabeled)",
+       "FILL",
+       "10 mL",
+       null
+      ],
+      [
+       "FILL-1003",
+       "Cyclosporine 0.05% 5 mL filled bottle (unlabeled)",
+       "FILL",
+       "5 mL",
+       null
+      ],
+      [
+       "INT-0901",
+       "Surfactant blend intermediate",
+       "INTERMEDIATE",
+       "200 L",
+       null
+      ],
+      [
+       "INT-0902",
+       "Conditioned surfactant intermediate",
+       "INTERMEDIATE",
+       "200 L",
+       null
+      ],
+      [
+       "RM-221",
+       "Polysorbate 80 NF, low-peroxide",
+       "RAW",
+       "25 kg",
+       null
+      ],
+      [
+       "RM-222",
+       "Benzalkonium chloride 50%",
+       "RAW",
+       "5 L",
+       null
+      ],
+      [
+       "SEMI-031",
+       "Cyclosporine emulsion concentrate",
+       "SEMI",
+       "200 L",
+       null
+      ],
+      [
+       "SEMI-044",
+       "Cyclosporine 0.1% bulk emulsion",
+       "SEMI",
+       "500 L",
+       null
+      ],
+      [
+       "SEMI-045",
+       "Cyclosporine 0.05% bulk emulsion",
+       "SEMI",
+       "500 L",
+       null
+      ],
+      [
+       "SEMI-0901",
+       "Lens care base solution",
+       "SEMI",
+       "1000 L",
+       null
+      ],
+      [
+       "SEMI-0902",
+       "Lens care buffered bulk",
+       "SEMI",
+       "1000 L",
+       null
+      ]
+     ],
+     "row_count": 27,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.335,
+     "rows_returned": 27,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT m.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, m.PACK_SZ, x.NDC FROM dbo.MATERIAL m LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=m.MATERIAL_ID WHERE m.MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902','FILL-1001','FILL-1002','FILL-1003','FG-1001','FG-1002','FG-1003','FG-3001','FG-3002','FG-3003','FG-3004','FG-3005','FG-3006','FG-3007','FG-3008','FG-3009','FG-3010','FG-3011') ORDER BY 1",
+       "rows_returned": 27,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:14.306+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 9,
+   "tool_use_id": "toolu_bdrk_01WzA4CcQZHXstyqKWRZ1ENT",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE PARENT_MATERIAL_ID IN ('CMP-310','SEMI-031','INT-0901','SEMI-044','SEMI-045') ORDER BY 1,2"
+   },
+   "started_at": "2026-11-26T20:39:14.639+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "PARENT_MATERIAL_ID",
+      "CHILD_MATERIAL_ID",
+      "QTY_PER",
+      "EFF_FROM",
+      "EFF_TO"
+     ],
+     "rows": [
+      [
+       "CMP-310",
+       "RM-221",
+       "0.350000",
+       "2019-01-17",
+       "9999-12-31"
+      ],
+      [
+       "CMP-310",
+       "RM-231",
+       "0.650000",
+       "2021-10-21",
+       "9999-12-31"
+      ],
+      [
+       "INT-0901",
+       "CMP-310",
+       "0.064972",
+       "2022-09-26",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "CMP-310",
+       "0.400000",
+       "2021-01-23",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "RM-222",
+       "0.000200",
+       "2023-03-19",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "RM-230",
+       "0.004000",
+       "2024-08-17",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-044",
+       "RM-232",
+       "0.020000",
+       "2023-11-13",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-044",
+       "RM-241",
+       "0.010000",
+       "2019-07-14",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-044",
+       "RM-250",
+       "0.002000",
+       "2020-01-01",
+       "2024-06-30"
+      ],
+      [
+       "SEMI-044",
+       "SEMI-031",
+       "0.250000",
+       "2022-02-21",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-045",
+       "RM-232",
+       "0.020000",
+       "2019-12-28",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-045",
+       "RM-241",
+       "0.010000",
+       "2021-08-21",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-045",
+       "SEMI-031",
+       "0.125000",
+       "2019-07-21",
+       "9999-12-31"
+      ]
+     ],
+     "row_count": 13,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.227,
+     "rows_returned": 13,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE PARENT_MATERIAL_ID IN ('CMP-310','SEMI-031','INT-0901','SEMI-044','SEMI-045') ORDER BY 1,2",
+       "rows_returned": 13,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:14.639+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 9,
+   "tool_use_id": "toolu_bdrk_01MkSQQYViBBRBP8NUz8UnNz",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "PLANT_MATERIAL"
+   },
+   "started_at": "2026-11-26T20:39:14.866+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "PLANT_MATERIAL",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "PLANT_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "PLANT_ID": "PL-01",
+       "MATERIAL_ID": "FG-3014"
+      },
+      {
+       "PLANT_ID": "PL-01",
+       "MATERIAL_ID": "FG-3018"
+      },
+      {
+       "PLANT_ID": "PL-01",
+       "MATERIAL_ID": "FG-3022"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.223,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:14.866+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 9,
+   "tool_use_id": "toolu_bdrk_018AuRaetnuATXiytjjLy3Qt",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "DC_INV"
+   },
+   "started_at": "2026-11-26T20:39:15.089+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "DC_INV",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "DC_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SNAPSHOT_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "ON_HAND_UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SAFETY_STOCK_UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-03",
+       "ON_HAND_UNITS": 1387,
+       "SAFETY_STOCK_UNITS": 724
+      },
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-10",
+       "ON_HAND_UNITS": 1203,
+       "SAFETY_STOCK_UNITS": 724
+      },
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-17",
+       "ON_HAND_UNITS": 1346,
+       "SAFETY_STOCK_UNITS": 724
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.233,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.DC_INV",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:15.089+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 10,
+   "tool_use_id": "toolu_bdrk_01LuoDRcubXaMCfNg2wRcSiY",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT i.MATERIAL_ID, SUM(i.ON_HAND_UNITS) on_hand, SUM(i.SAFETY_STOCK_UNITS) ss, MAX(i.SNAPSHOT_DT) snap, COUNT(*) n_dc FROM dbo.DC_INV i WHERE i.SNAPSHOT_DT=(SELECT MAX(SNAPSHOT_DT) FROM dbo.DC_INV) AND (i.MATERIAL_ID IN ('FG-1001','FG-1002','FG-1003') OR i.MATERIAL_ID BETWEEN 'FG-3001' AND 'FG-3011') GROUP BY i.MATERIAL_ID ORDER BY 1"
+   },
+   "started_at": "2026-11-26T20:39:21.605+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "on_hand",
+      "ss",
+      "snap",
+      "n_dc"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       1159,
+       1237,
+       "2026-09-25",
+       3
+      ],
+      [
+       "FG-1002",
+       440,
+       632,
+       "2026-09-25",
+       3
+      ],
+      [
+       "FG-1003",
+       1190,
+       577,
+       "2026-09-25",
+       3
+      ]
+     ],
+     "row_count": 3,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.327,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT i.MATERIAL_ID, SUM(i.ON_HAND_UNITS) on_hand, SUM(i.SAFETY_STOCK_UNITS) ss, MAX(i.SNAPSHOT_DT) snap, COUNT(*) n_dc FROM dbo.DC_INV i WHERE i.SNAPSHOT_DT=(SELECT MAX(SNAPSHOT_DT) FROM dbo.DC_INV) AND (i.MATERIAL_ID IN ('FG-1001','FG-1002','FG-1003') OR i.MATERIAL_ID BETWEEN 'FG-3001' AND 'FG-3011') GROUP BY i.MATERIAL_ID ORDER BY 1",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:21.608+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 10,
+   "tool_use_id": "toolu_bdrk_01Jv3VkerAXWPVN5eniQ2KEW",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT 'legacy_s104' k, FG_MATERIAL_ID, COMPONENT_MATERIAL_ID, SUPPLIER_ID FROM dbo.BOM_FLAT_LEGACY WHERE SUPPLIER_ID='S-104' OR COMPONENT_MATERIAL_ID IN ('RM-221','RM-222','CMP-310') ORDER BY 2,3"
+   },
+   "started_at": "2026-11-26T20:39:21.933+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "k",
+      "FG_MATERIAL_ID",
+      "COMPONENT_MATERIAL_ID",
+      "SUPPLIER_ID"
+     ],
+     "rows": [
+      [
+       "legacy_s104",
+       "FG-1001",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-1002",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-1003",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3001",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3002",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3003",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3004",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3005",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3006",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3007",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3008",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3009",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3010",
+       "CMP-310",
+       "S-201"
+      ],
+      [
+       "legacy_s104",
+       "FG-3011",
+       "CMP-310",
+       "S-201"
+      ]
+     ],
+     "row_count": 14,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.241,
+     "rows_returned": 14,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT 'legacy_s104' k, FG_MATERIAL_ID, COMPONENT_MATERIAL_ID, SUPPLIER_ID FROM dbo.BOM_FLAT_LEGACY WHERE SUPPLIER_ID='S-104' OR COMPONENT_MATERIAL_ID IN ('RM-221','RM-222','CMP-310') ORDER BY 2,3",
+       "rows_returned": 14,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:39:21.933+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQStQQKEggUEAEYAjgBQgh0aGlua2luZxIMZvT5Ay5//vTN61gpGgwyR+MB19jVaRuy7/kiMEuaYRUfP4Km4Tq/0WSsJRbA2R1s+I1D9d/875O4mptkyofwogrj8gcN6VONqgPkWirQAwxBxiWhwWRH7M26r296kiPaxvLl9FXgBw28V9DKkPYOf9AUjA+pDSJntBuQHFyHgIRjJgoRRPE0CVJ/+14hJj+HatezWeAI/sgOA8SEB1cDRflNcKX76k3b0XRIjx7+esU2f2sr2gXUL+eRhFJpojcVTrO9P7FwtehchK0yFSnDO1cJfCQEAqgOhQWnPp/vSEN4qG97BIzpq3gkDKWhEXIlXG5HL2pmPNXowZLdYf1+mOEOw9WcVavesamrBBTtxF+3Hkc2jdKt8uxXTbWJoeA2AV8+02J7xwHOikQ2nLQLlmqCfzUyMjSBK547EwoeHM4kKfzz0ko8Z3FZsAm8kHMlu45NG3R3yLpBd3b3MJzUztxYHVVVdU8JTH41J1RvFvKWj2GQJeXMyaAlNERRHWJa8lgkqr2wZNybzPtW7b/FktOI67oetdy29PeCWikF7T0mjWGAwrOg8blU9cyqz8prr3vqtHkgQRFVEkLzhaPzRpGSQNB/z7jRNfUXYqbS+w2Le93j3WtT/mIkBW2JvbhcDH+/KlfbF3VhhvxCvablUcOug9kEjgWSEMhieR/hQdKht57Z06Csq1Azg74wNighATtMsUogbYxHSUSaMnfOGAE=",
+     "thinking": "I should start by looking into the Fabric supply data.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "I'll start by looking at the supply-chain tables in Fabric.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_018FRniLQ6AVCk7qSqgQLJbT",
+     "input": {
+      "platform": "fabric"
+     },
+     "name": "list_tables",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_018FRniLQ6AVCk7qSqgQLJbT",
+     "content": "{\"result\": [{\"table_name\": \"BOM\", \"row_count\": 7292, \"comment\": null}, {\"table_name\": \"BOM_FLAT_LEGACY\", \"row_count\": 33604, \"comment\": null}, {\"table_name\": \"DC\", \"row_count\": 3, \"comment\": null}, {\"table_name\": \"DC_INV\", \"row_count\": 390, \"comment\": null}, {\"table_name\": \"MATERIAL\", \"row_count\": 3422, \"comment\": null}, {\"table_name\": \"MATERIAL_NDC_XREF\", \"row_count\": 85, \"comment\": null}, {\"table_name\": \"PLANT\", \"row_count\": 4, \"comment\": null}, {\"table_name\": \"PLANT_MATERIAL\", \"row_count\": 1393, \"comment\": null}, {\"table_name\": \"PURCH_ORD\", \"row_count\": 5601, \"comment\": null}, {\"table_name\": \"PURCH_ORD_ARCHIVE\", \"row_count\": 618, \"comment\": null}, {\"table_name\": \"SUPPLIER\", \"row_count\": 270, \"comment\": null}, {\"table_name\": \"SUPPLIER_MATERIAL\", \"row_count\": 5274, \"comment\": null}, {\"table_name\": \"WHSLR\", \"row_count\": 5, \"comment\": null}, {\"table_name\": \"WHSLR_SHIP\", \"row_count\": 6550, \"comment\": null}], \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.001, \"rows_returned\": 14, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_0151C3Shtr2KZfkpYVFH2gaQ",
+     "input": {
+      "platform": "fabric",
+      "table": "SUPPLIER"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01XxbjuVvDgy3jBiiXj3Aq5Z",
+     "input": {
+      "platform": "fabric",
+      "table": "SUPPLIER_MATERIAL"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_011azzwFgRH5PvAhaKBPMxTh",
+     "input": {
+      "platform": "fabric",
+      "table": "BOM"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_0143t5YEuA9XzttesVJta5z7",
+     "input": {
+      "platform": "fabric",
+      "table": "MATERIAL"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01FaTBbupY666f2zLYJRfAbH",
+     "input": {
+      "platform": "fabric",
+      "table": "MATERIAL_NDC_XREF"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01NFRdhQinwNqTuww6TTdknX",
+     "input": {
+      "platform": "fabric",
+      "table": "BOM_FLAT_LEGACY"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0151C3Shtr2KZfkpYVFH2gaQ",
+     "content": "{\"result\": {\"table\": \"SUPPLIER\", \"comment\": null, \"columns\": [{\"column_name\": \"SUPPLIER_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"SUPPLIER_NM\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"COUNTRY\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"TIER\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"SUPPLIER_ID\": \"S-101\", \"SUPPLIER_NM\": \"Cascade Pharma Solutions\", \"COUNTRY\": \"US\", \"TIER\": 1}, {\"SUPPLIER_ID\": \"S-102\", \"SUPPLIER_NM\": \"Borealis Pharma Chemicals\", \"COUNTRY\": \"DE\", \"TIER\": 1}, {\"SUPPLIER_ID\": \"S-103\", \"SUPPLIER_NM\": \"Cascade Packaging Solutions\", \"COUNTRY\": \"IT\", \"TIER\": 2}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.342, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.SUPPLIER\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:23.491+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XxbjuVvDgy3jBiiXj3Aq5Z",
+     "content": "{\"result\": {\"table\": \"SUPPLIER_MATERIAL\", \"comment\": null, \"columns\": [{\"column_name\": \"SUPPLIER_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"QUALIFIED_FLG\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"PRIMARY_FLG\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"SUPPLIER_ID\": \"S-101\", \"MATERIAL_ID\": \"CMP-1195\", \"QUALIFIED_FLG\": \"Y\", \"PRIMARY_FLG\": \"N\"}, {\"SUPPLIER_ID\": \"S-101\", \"MATERIAL_ID\": \"CMP-1250\", \"QUALIFIED_FLG\": \"Y\", \"PRIMARY_FLG\": \"N\"}, {\"SUPPLIER_ID\": \"S-101\", \"MATERIAL_ID\": \"KIT-109\", \"QUALIFIED_FLG\": \"Y\", \"PRIMARY_FLG\": \"Y\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.227, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:23.831+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_011azzwFgRH5PvAhaKBPMxTh",
+     "content": "{\"result\": {\"table\": \"BOM\", \"comment\": null, \"columns\": [{\"column_name\": \"PARENT_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"CHILD_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"QTY_PER\", \"data_type\": \"DECIMAL(18,6)\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"EFF_FROM\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"EFF_TO\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1136\", \"QTY_PER\": \"0.087992\", \"EFF_FROM\": \"2019-01-29\", \"EFF_TO\": \"9999-12-31\"}, {\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1421\", \"QTY_PER\": \"1.119361\", \"EFF_FROM\": \"2023-12-14\", \"EFF_TO\": \"9999-12-31\"}, {\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1741\", \"QTY_PER\": \"0.331628\", \"EFF_FROM\": \"2024-11-26\", \"EFF_TO\": \"9999-12-31\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.23, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:24.058+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0143t5YEuA9XzttesVJta5z7",
+     "content": "{\"result\": {\"table\": \"MATERIAL\", \"comment\": null, \"columns\": [{\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"MATERIAL_DESC\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_TYP\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"PACK_SZ\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"MATERIAL_ID\": \"CMP-1001\", \"MATERIAL_DESC\": \"Bottle HDPE 1001\", \"MATERIAL_TYP\": \"COMPONENT\", \"PACK_SZ\": \"1000 ea\"}, {\"MATERIAL_ID\": \"CMP-1002\", \"MATERIAL_DESC\": \"Screw cap 1002\", \"MATERIAL_TYP\": \"COMPONENT\", \"PACK_SZ\": \"1000 ea\"}, {\"MATERIAL_ID\": \"CMP-1003\", \"MATERIAL_DESC\": \"Lens case 1003\", \"MATERIAL_TYP\": \"COMPONENT\", \"PACK_SZ\": \"1000 ea\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.217, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:24.288+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01FaTBbupY666f2zLYJRfAbH",
+     "content": "{\"result\": {\"table\": \"MATERIAL_NDC_XREF\", \"comment\": null, \"columns\": [{\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"NDC\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"MATERIAL_ID\": \"FG-1001\", \"NDC\": \"99101-0101-05\"}, {\"MATERIAL_ID\": \"FG-1002\", \"NDC\": \"99101-0101-10\"}, {\"MATERIAL_ID\": \"FG-1003\", \"NDC\": \"99101-0202-05\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.234, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:24.505+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01NFRdhQinwNqTuww6TTdknX",
+     "content": "{\"result\": {\"table\": \"BOM_FLAT_LEGACY\", \"comment\": null, \"columns\": [{\"column_name\": \"FG_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"COMPONENT_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SUPPLIER_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"LAST_SYNC_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"FG_MATERIAL_ID\": \"FG-1001\", \"COMPONENT_MATERIAL_ID\": \"CMP-310\", \"SUPPLIER_ID\": \"S-201\", \"LAST_SYNC_DT\": \"2024-11-30\"}, {\"FG_MATERIAL_ID\": \"FG-1001\", \"COMPONENT_MATERIAL_ID\": \"CMP-501\", \"SUPPLIER_ID\": \"S-139\", \"LAST_SYNC_DT\": \"2024-11-30\"}, {\"FG_MATERIAL_ID\": \"FG-1001\", \"COMPONENT_MATERIAL_ID\": \"KIT-100\", \"SUPPLIER_ID\": \"S-218\", \"LAST_SYNC_DT\": \"2024-11-30\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.224, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:24.739+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS+AUKEggUEAEYAjgBQgh0aGlua2luZxIMY0ouoVp2Goug5NPAGgzZ3EMzLU0/uFhwwpciMASyS/UNLrTDHW/jF7A11KeSGeUGNPRZCdVEkJ8vzB6mC61BhKUhs2RPb1G3SM4YvSqTBfraVTRuf0kzRak4GotgOFky5JW9/V8LLnBzmXnA5kgJu0uTs9Nx2hNAdmwY9Mj95sMdvL7oVGV9W9owgbJj5g0VJq/dye8OEl1gsuL8/lH8yuPESKZdYo4eKkbVejQnu3K4VQRTO4s4KwCS7dmZA/1vCOWZ1u9QHTan3ReyOl3vC/qPIWOQHnx8HuIw5lodQkVR29j7HM1Qa/cso+o6rPPmN4oTvFviG49oWAIQlpz6A/xzajXnjcEzWVTPMnzuecDULAfn+8Rr/0P505/vzP02i9ax+K/GuHONVJV+RUsmuAANnnFtqZChNc45h+HudTQRSnAi8B+KoBlA+iVGHaXPC7u4Zs0X5qmexRtLc5XE6NMVbCggQTddNFHJlSUg/VAF2khziauacdsxtccSh0ZVtfdFVghcU5NyXOt+djKQTOb0+XWRxQOi2nwfG/XpNIGvrur8OEDup+ESBscl+japjI3y6joCXZGXGzB8FvL+rnNBVkqJFJV70L29+z34HpymmgATeFFD3ImpE9NlBJxPBmYW61u6NTTopg850nM7xuxHhLUIuNu1c6Vgx/bSDvl3YWqx2iZRtWJq/mkDSykOL6um+12fOx+SogY34QbYRdnEYym2vZ9ih5NSU0yWUBFq7EQ18B4IQirsGwJakAoCdQzff4bFwT8uHK7ivc03w9wYqhlAW2FRUHe+NX9HjCbQ8LvEJOOtIVSiHaiYX6RX/9Nf2HEdftUXoXpCS4Z8kI4GVcNbQOfYcg7f5DTfBx5Hxpx7iddTEx0/WB5rsisxWZ+OQVNnKqiR+syI8Eo6TTgB+tvqQtOLf8eYNboLApNutjL8uQE2zTUuHLOJqLIYvlnqsyYQHfZp4XImFswGbvyPGAE=",
+     "thinking": "The legacy flat BOM data is outdated since November 2024, so I should rely on the multi-level BOM with effective dates instead. Let me check S-104 and its materials there.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "BOM_FLAT_LEGACY was last synced in 2024-11, so it's stale. I'll use the current multi-level BOM, filtered on effective dates. Next, I'll look at S-104 and the values in the qualification flags.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_01DNxom6LyLaYgGGjLSVFjYq",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT s.*, (SELECT COUNT(*) FROM dbo.SUPPLIER_MATERIAL sm WHERE sm.SUPPLIER_ID=s.SUPPLIER_ID) AS n_mat FROM dbo.SUPPLIER s WHERE s.SUPPLIER_ID LIKE '%104%' OR s.SUPPLIER_NM IN (SELECT SUPPLIER_NM FROM dbo.SUPPLIER WHERE SUPPLIER_ID='S-104')"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01SByPHu53Kj3rQ6HZyRM8dU",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT QUALIFIED_FLG, PRIMARY_FLG, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL GROUP BY QUALIFIED_FLG, PRIMARY_FLG"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01DNxom6LyLaYgGGjLSVFjYq",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"SUPPLIER_ID\", \"SUPPLIER_NM\", \"COUNTRY\", \"TIER\", \"n_mat\"], \"rows\": [[\"S-104\", \"Delmar Specialty Chemicals\", \"IN\", 2, 2]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.325, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT s.*, (SELECT COUNT(*) FROM dbo.SUPPLIER_MATERIAL sm WHERE sm.SUPPLIER_ID=s.SUPPLIER_ID) AS n_mat FROM dbo.SUPPLIER s WHERE s.SUPPLIER_ID LIKE '%104%' OR s.SUPPLIER_NM IN (SELECT SUPPLIER_NM FROM dbo.SUPPLIER WHERE SUPPLIER_ID='S-104')\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:30.017+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01SByPHu53Kj3rQ6HZyRM8dU",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"QUALIFIED_FLG\", \"PRIMARY_FLG\", \"n\"], \"rows\": [[\"Y\", \"N\", 3099], [\"N\", \"N\", 52], [\"Y\", \"Y\", 2123]], \"row_count\": 3, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.227, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT QUALIFIED_FLG, PRIMARY_FLG, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL GROUP BY QUALIFIED_FLG, PRIMARY_FLG\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:30.339+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2wUKEggUEAEYAjgBQgh0aGlua2luZxIMUQeu1ZeYNWpWRcZ3GgxwQfpFBMojlg3ZW/0iMJx7wysV/5MUp6Ch7T+UKWY+XKgera2QY0FFNFbMxDu7WVB8riHhdG9P8umg1hnUjSr2BAzL6SxNQWdxO5a6RdGvij+RckdUoW3Px9cRTqoUX8KYONqs5sjDI7bdFWfdx/+D5B+tM3v7WN05d/XZLLteK61dpAJ26jdMBqPpue04F+DGCj3S5O9cjSwbiGg5cLFVz6LmnfqP1wtMK/3Mv545tGkZNC3kcBOXXzVN6qRskEL8vQB2vySK+jfkWzT1pXurOJpIhBFIYr1iHg4v8NEyK/HwoGA9yrwNMhZuDNCU+guZuF7EzQMOyPfyz1XaOnI8j1W3JoSsJimNnYe5YDp/hbMaBEPRRXMPdrtiHXKLLx3p6WZW9agSTCet6zmjDiZLylg+CjhTZprcC+PsUtlYP1o7BZg2dHf4AIug2/AzMIeUWMbRHU2ThcxM/qKUKz9xNrc8Kzw+jSPtanhunSRWQr+J/EK1lUEK+/eoxPjRKBDxCkdiftZn1MuMmnDa+HaFE1zkz9Sk/mdc6E+FnP3/2BmzTzEGSQXIFlN7CPqX3n/X+nsfpCnwIt2hviZpGl6RjEsndqTVZQ8CRGq46OAbEi9CUiggjZRFDs0CyZo1UsI199fJGr4261bTm/kihcXWTpL7b7465KU4KN+UmWlufO90bkIDjNCa80wxcl1z2fECI/Lz0m009SMaSmCNzzONAA3rs9ASJkpPrR5fG4Eh9F3NRFENGCPUURqt1dPOeBTGaL6x2+LK50LfVaGidyO6T9P2KsFshnyo2ohe0mr21RPhuBepU+xjKGGzS9nEQYbrS7avKUlCYVXBD0yCI83gEPzqEx+YUQTDF4Tihq6Dd+a3E4vEQ+khz2WEylIb+hV2T8EyyaKvQJ84NeebPeBFgjMwlTCXuBgB",
+     "thinking": "I should also check whether supplier IDs in SUPPLIER_MATERIAL might differ by case or extra whitespace from the ones I'm matching against.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "S-104 has only two material links. Before relying on that, I'll check for formatting variants of the ID in the supplier-material table and in purchase orders.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_01G8eJNyZ9LRoMbWjucg495G",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT '['+SUPPLIER_ID+']' sid, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL WHERE UPPER(REPLACE(REPLACE(SUPPLIER_ID,' ',''),'-','')) LIKE '%S104%' OR SUPPLIER_ID NOT IN (SELECT SUPPLIER_ID FROM dbo.SUPPLIER) GROUP BY SUPPLIER_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01GvrUfm5cZL3nLWJismKm3J",
+     "input": {
+      "platform": "fabric",
+      "table": "PURCH_ORD"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01G8eJNyZ9LRoMbWjucg495G",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"sid\", \"n\"], \"rows\": [[\"[S-104]\", 2]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.433, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT '['+SUPPLIER_ID+']' sid, COUNT(*) n FROM dbo.SUPPLIER_MATERIAL WHERE UPPER(REPLACE(REPLACE(SUPPLIER_ID,' ',''),'-','')) LIKE '%S104%' OR SUPPLIER_ID NOT IN (SELECT SUPPLIER_ID FROM dbo.SUPPLIER) GROUP BY SUPPLIER_ID\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:34.842+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01GvrUfm5cZL3nLWJismKm3J",
+     "content": "{\"result\": {\"table\": \"PURCH_ORD\", \"comment\": null, \"columns\": [{\"column_name\": \"PO_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"SUPPLIER_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"ORDER_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"PROMISED_SHIP_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"ACTUAL_SHIP_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"QTY\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"STATUS\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"PO_ID\": \"PO000619\", \"SUPPLIER_ID\": \"S-130\", \"MATERIAL_ID\": \"RM-222\", \"ORDER_DT\": \"2025-09-20\", \"PROMISED_SHIP_DT\": \"2025-10-20\", \"ACTUAL_SHIP_DT\": \"2025-10-20\", \"QTY\": 400, \"STATUS\": \"CLOSED\"}, {\"PO_ID\": \"PO000620\", \"SUPPLIER_ID\": \"S-201\", \"MATERIAL_ID\": \"CMP-310\", \"ORDER_DT\": \"2025-09-29\", \"PROMISED_SHIP_DT\": \"2025-10-20\", \"ACTUAL_SHIP_DT\": \"2025-10-20\", \"QTY\": 2200, \"STATUS\": \"CLOSED\"}, {\"PO_ID\": \"PO000621\", \"SUPPLIER_ID\": \"S-147\", \"MATERIAL_ID\": \"RM-1836\", \"ORDER_DT\": \"2025-10-01\", \"PROMISED_SHIP_DT\": \"2025-11-30\", \"ACTUAL_SHIP_DT\": \"2025-12-03\", \"QTY\": 4850, \"STATUS\": \"CLOSED\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.227, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.PURCH_ORD\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:35.273+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_01TkdxFqbH5Zc9S3gcnjiS7C",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT sm.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, sm.QUALIFIED_FLG s104_qual, sm.PRIMARY_FLG s104_primary, o.SUPPLIER_ID other_sup, s.SUPPLIER_NM, s.COUNTRY, s.TIER, o.QUALIFIED_FLG, o.PRIMARY_FLG\nFROM dbo.SUPPLIER_MATERIAL sm\nLEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID=sm.MATERIAL_ID\nLEFT JOIN dbo.SUPPLIER_MATERIAL o ON o.MATERIAL_ID=sm.MATERIAL_ID AND o.SUPPLIER_ID<>'S-104'\nLEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=o.SUPPLIER_ID\nWHERE sm.SUPPLIER_ID='S-104'"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01BGiNWzjnhSWnyrTbZe2mHW",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT SUPPLIER_ID, MATERIAL_ID, STATUS, COUNT(*) n, SUM(QTY) qty, MIN(ORDER_DT) first_dt, MAX(ORDER_DT) last_dt FROM dbo.PURCH_ORD WHERE MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID='S-104') OR SUPPLIER_ID='S-104' GROUP BY SUPPLIER_ID, MATERIAL_ID, STATUS ORDER BY MATERIAL_ID, SUPPLIER_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01TkdxFqbH5Zc9S3gcnjiS7C",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"MATERIAL_DESC\", \"MATERIAL_TYP\", \"s104_qual\", \"s104_primary\", \"other_sup\", \"SUPPLIER_NM\", \"COUNTRY\", \"TIER\", \"QUALIFIED_FLG\", \"PRIMARY_FLG\"], \"rows\": [[\"RM-222\", \"Benzalkonium chloride 50%\", \"RAW\", \"Y\", \"Y\", \"S-130\", \"Oakridge Chemicals\", \"US\", 2, \"Y\", \"N\"], [\"RM-221\", \"Polysorbate 80 NF, low-peroxide\", \"RAW\", \"Y\", \"Y\", \"S-131\", \"Pinecrest Chemical Trading\", \"SG\", 2, \"N\", \"N\"]], \"row_count\": 2, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.329, \"rows_returned\": 2, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT sm.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, sm.QUALIFIED_FLG s104_qual, sm.PRIMARY_FLG s104_primary, o.SUPPLIER_ID other_sup, s.SUPPLIER_NM, s.COUNTRY, s.TIER, o.QUALIFIED_FLG, o.PRIMARY_FLG\\nFROM dbo.SUPPLIER_MATERIAL sm\\nLEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID=sm.MATERIAL_ID\\nLEFT JOIN dbo.SUPPLIER_MATERIAL o ON o.MATERIAL_ID=sm.MATERIAL_ID AND o.SUPPLIER_ID<>'S-104'\\nLEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=o.SUPPLIER_ID\\nWHERE sm.SUPPLIER_ID='S-104'\", \"rows_returned\": 2, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:42.230+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01BGiNWzjnhSWnyrTbZe2mHW",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"SUPPLIER_ID\", \"MATERIAL_ID\", \"STATUS\", \"n\", \"qty\", \"first_dt\", \"last_dt\"], \"rows\": [[\"S-104\", \"RM-221\", \"OPEN\", 4, 15700, \"2026-09-02\", \"2026-09-23\"], [\"S-104\", \"RM-221\", \"CLOSED\", 46, 195900, \"2025-10-15\", \"2026-08-26\"], [\"S-104\", \"RM-222\", \"CLOSED\", 45, 34900, \"2025-10-17\", \"2026-08-21\"], [\"S-104\", \"RM-222\", \"OPEN\", 4, 3400, \"2026-09-04\", \"2026-09-25\"], [\"S-130\", \"RM-222\", \"OPEN\", 1, 400, \"2026-09-20\", \"2026-09-20\"], [\"S-130\", \"RM-222\", \"CLOSED\", 11, 4200, \"2025-09-20\", \"2026-07-17\"]], \"row_count\": 6, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.25, \"rows_returned\": 6, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT SUPPLIER_ID, MATERIAL_ID, STATUS, COUNT(*) n, SUM(QTY) qty, MIN(ORDER_DT) first_dt, MAX(ORDER_DT) last_dt FROM dbo.PURCH_ORD WHERE MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID='S-104') OR SUPPLIER_ID='S-104' GROUP BY SUPPLIER_ID, MATERIAL_ID, STATUS ORDER BY MATERIAL_ID, SUPPLIER_ID\", \"rows_returned\": 6, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:42.557+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS7gYKEggUEAEYAjgBQgh0aGlua2luZxIMHBuciwDQrApVFVAPGgw36CnAiEDBwh/Qc8QiMN3Oktlc/W3BYPHPZnrtuv3/6A/6fOEEDRFL9ByYrbQDPbJsqzaSY7pyl074I2kFcyqJBj0CNoiy83GWIPyrSIqVaO9CWSo9nycEWS6b+F4BV1GbjBybQ2ybw2CDS9qNTqkuf1rcTBNUw6ih2p2KCLAC3W8cSYPy+ZqiXSSI50oKvtyZQZuA+HSnatq4LKeXyqZgOS9PS9aD+u2MiTDp3vlx9z6DddlVXMzJGhh1knmZKV+73yLbCTdpjgH4F0PExWJ6BWcLLWsJqe0Lchb3O5AlzQiPJFvWyf1dJd54cRjlcQvcYQH+sZyZ8WM97/pNhB7kcovHYxck7gi/pENs6VFYWjlWP2vMulesvNJAURvqADgrDLoG81FxYwihRLZ5vJgp7HvbLEayeolTRlNKO/5HKjO1IdXT7BxCpngupPPo7mNdSGAnzH2D9NyA28Cx+H95U+GMdBIy1UVayr01Xcv9y+NBao/tAuzf8Qxg1iRU46SG2iRu3Dcp1EewTkb9gbFgBbtfLlA6IXgDFT5/A2tvl1C+iNaLxwrRvvtbyfN3S3t4KMcAtij6X/KKMlKfxfm7VIILF2zhp8OyZfViDsNnGUZIGN6MYVY8Du6vTmhpneoIfvA1u1mwsnjv8uQvtVNnsejiu9ka5kzyLvSwA0QnjIcq9JwpBWyWfXrDnsprWP+C48Ge+YZqU7+aKglok4U/Nd89tydN+tbvnkSim4/gkQfDQ9YFsA7NzhzpB9JCD8E9ECjksMjkC4Xgv9YLiULB6JzYAKpDrggY0FvsFAbzoyHlRZia9qpRBD8ohM70P265Xg7wWyWIuqT+mUyc2KL2wpIcB08S6dcQcMuBrNF4XfbXaK+Cc0xKqmxSGfxDAmqdQOHKMaiQDbzTlsy4isRUgsw0Ps4zLvnY7PgVNvQHNY8Qij/WJqnn3gwYzUTePk/KUbecdMWPFdQ8QeOALyxPvWp9gviwP8074yae2ItTZCXaA8Jdtlsbgv1PhkHwMVptxGkV39DfI4dPQS1WKf6E3F3l0VbMIirqEZDuhzAnywE2mWZX2T5idZIh0x594r/Xz/dolqpm5Q8G1e3zz13UDs9NCmvmVSPcoBgB",
+     "thinking": "I should also check the PO archive for S-104 materials and any other historically used materials, then trace RM-221 and RM-222 up the BOM to finished goods using a recursive CTE with effective dates as of 2026-09-30.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "S-104 supplies RM-222 and RM-221. RM-221's only alternate, S-131, is not qualified. Next, I'll trace both materials up the current BOM to finished goods, using effective dates as of 2026-09-30.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_0157MJKyDxw6SGpdxJiquBpy",
+     "input": {
+      "platform": "fabric",
+      "sql": "WITH up AS (\n SELECT b.CHILD_MATERIAL_ID AS src, b.PARENT_MATERIAL_ID AS parent, 1 AS lvl, CAST(b.CHILD_MATERIAL_ID+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400)) AS path\n FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n UNION ALL\n SELECT u.src, b.PARENT_MATERIAL_ID, u.lvl+1, CAST(u.path+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400))\n FROM up u JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID=u.parent AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\n WHERE u.lvl<10)\nSELECT u.src, u.parent, m.MATERIAL_TYP, m.MATERIAL_DESC, u.lvl, u.path, x.NDC FROM up u JOIN dbo.MATERIAL m ON m.MATERIAL_ID=u.parent LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=u.parent ORDER BY u.src, u.lvl, u.parent"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_017dB2b893uoiT2xgecvFMey",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0157MJKyDxw6SGpdxJiquBpy",
+     "content": "{\"result\": null, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.264, \"rows_returned\": null, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"WITH up AS (\\n SELECT b.CHILD_MATERIAL_ID AS src, b.PARENT_MATERIAL_ID AS parent, 1 AS lvl, CAST(b.CHILD_MATERIAL_ID+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400)) AS path\\n FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\\n UNION ALL\\n SELECT u.src, b.PARENT_MATERIAL_ID, u.lvl+1, CAST(u.path+'>'+b.PARENT_MATERIAL_ID AS VARCHAR(400))\\n FROM up u JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID=u.parent AND b.EFF_FROM<='2026-09-30' AND b.EFF_TO>'2026-09-30'\\n WHERE u.lvl<10)\\nSELECT u.src, u.parent, m.MATERIAL_TYP, m.MATERIAL_DESC, u.lvl, u.path, x.NDC FROM up u JOIN dbo.MATERIAL m ON m.MATERIAL_ID=u.parent LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=u.parent ORDER BY u.src, u.lvl, u.parent\", \"rows_returned\": null, \"error\": \"Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.\", \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:51.297+00:00\"}]}, \"error\": \"Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.\"}",
+     "is_error": true
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_017dB2b893uoiT2xgecvFMey",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"PARENT_MATERIAL_ID\", \"CHILD_MATERIAL_ID\", \"QTY_PER\", \"EFF_FROM\", \"EFF_TO\"], \"rows\": [[\"CMP-310\", \"RM-221\", \"0.350000\", \"2019-01-17\", \"9999-12-31\"], [\"SEMI-031\", \"RM-222\", \"0.000200\", \"2023-03-19\", \"9999-12-31\"]], \"row_count\": 2, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.297, \"rows_returned\": 2, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID\", \"rows_returned\": 2, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:51.558+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS/gUKEggUEAEYAjgBQgh0aGlua2luZxIML0TPXYyhVH5EO5OPGgywNAPE6+FJn8ElzHEiMEjsJut0OsEMvIhWPqpDv+36F9EJuc5i7KgY+C8hx6eIOGPVawyTXSk99Q3VKYCBJiqZBW6mWsX0oIU1TPVbN4y8GIgybG5Bny/HTWKBR8ciMggnlCZQxrnbBvBHoUeQmzXZAoB6GXW1tey7C0U71JrTkQozKSFX83LluJon3fvIKNiQx06Tz64dcDD+TY+oaHD7pW40wS/KcCZEj3a4W53JCyXTZACke/2CVDAN+nrKQ3qGqAyM/K474pzoSD7+cnzlniojk1C+9h6KLA1wP4S0YrJECbjizMUvBbB22XkU2C0quDLLYleHjnMKJxYSlQXff94wEpk5sL33/JR/ywD+exz59HmOPhOs35Ut+aXkpHzoRec/Bnsh9AwKZmBHZQPyA1PhzKRhnzoxhJLn5nL30zeLu2AkP1MJEPLYNt+CAC1qWjL1nKg8cL8kJ1ZfZfIWoYJRWscTvZ9qJGOC+C7XdrZILiL+lildaZ5OkBP2ke55/tojQIcGn6jouomSiaQXJ6wfT144r6oyPUmn2zz0B1Bh3ERCtjsRcsDEaCTh10eG2UPttxUJTO1J7iwQoFfvn63q4MMel5zrTfaPxJLiiD43FDHWt6bYqfq0tPA7x8WJ8hzJioFb3/+mSZESMSThEuWacOGBO0ZnKCHFwE8H2uiZVOxLl+E5jxP2F1Whiv/P4/PRorZ5lhdMjr1F8A9NOTYl54nezPwJeBTtqsDmKz/Te0tbu7CXedEJL7XDs6IYLfKEtzTAzisndXvfqbU6HtUXUjRlurfkGt8S+4PZhpW+bm4evJ0M0hVUnwcFkmytp9Rzm4D1BoXiZNJi/rgnToGdPYYvtA71sNis7w9uHfjmmo+6mQzwDTm7Jj7n256BCD5B3xeo3KhjTWCK1OMGshR2kMtlm+/VlPgFHG+QJDJWZOyuXJc4jtNbkGmRSzlM6AS5gTtPZj42GAE=",
+     "thinking": "Since recursive CTEs aren't supported, I'll need to handle this with manual self-joins chained across several levels instead.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Fabric doesn't support recursive CTEs, so I'll walk up the BOM with explicit self-joins instead (up to 6 levels, current rows only).",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_01KG3biVBfpJnSi9pXgBmivz",
+     "input": {
+      "platform": "fabric",
+      "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c rm, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01KG3biVBfpJnSi9pXgBmivz",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"rm\", \"l1\", \"l2\", \"l3\", \"l4\", \"l5\", \"l6\"], \"rows\": [[\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4001\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4002\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4003\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4004\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4005\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4006\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4007\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4008\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4009\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4010\"], [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4011\"], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-044\", \"FILL-1001\", \"FG-1001\", null], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-044\", \"FILL-1002\", \"FG-1002\", null], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-045\", \"FILL-1003\", \"FG-1003\", null], [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1001\", \"FG-1001\", null, null], [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1002\", \"FG-1002\", null, null], [\"RM-222\", \"SEMI-031\", \"SEMI-045\", \"FILL-1003\", \"FG-1003\", null, null]], \"row_count\": 17, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.382, \"rows_returned\": 17, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\\nSELECT b1.c rm, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\\nWHERE b1.c IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5\", \"rows_returned\": 17, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:38:56.437+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSuwgKEggUEAEYAjgBQgh0aGlua2luZxIMRTXe8QWYIAR//sxIGgxqZaiXV6Nz+a5cMXMiMCMf/QphV19rF0bpRnFuARZJww5F03I64Q1Nb5KVUuT6/ZG/JX4nYOWA/QrEF093NirWB+IIFxs9unLDwDbccq1FraM2KUmpgD3C6HoENnDjyXvp9YNgWt8DtUCnHVhq5IGnxAeIbIPQa4xNLc550j333f/AQnc3FQ3EFLnWj+50o+dMsp6nuhAiEZenGlSVMFQEL0htSv8FcJaJEr/SV9gFswyHDkuap1yOnYz6v3NM4OpNJsLQW6QddM6Q7bRk3xkDelC5reLzaurJfB7rCYvsKwLtiQ9NqTUBcrb1UDdwGrhvFejNrEm31OBI9dRya5BlY+A53HESmy09djba8dGOs5yF/YDVMYufCobd6n207xpM8pR5g09dw52q4qVs2zKpIQ5KgsuAtcBPWHcdx6oyGs2nEnUI6zgabpq1mRngFWzCcuZ+F7k4Dvts68uzUKv0yGc6J69S0/h+Ga5xUrFlldozekkkeRxJ7uEzC/a7ALrh6Fq+yoK2t+VauYCoubVxtQGzUyXkYhQOOqbcyKz34IPQPdX/LLyEiOF4DNU+jtfwM3Kx5pFWNBAf8n0MQrcTQebd5pTSZJwzl6dbz0PrCbATO9BMLbTu6ZvcY4NHyNgRXcJiUY7l4CHcGUcnqmTf+BTSznSrYA7N4G3XN3bzcVrtL4ctqUk961vR28HWRiTRgzl4z6IX0xRa0gSR+ue08pp7nvSHyZJEmr2iCJRjMlQpnVNOPLoZ98yHRbuprGVzGCEYC6qDaxcaeFTxLDWci9qd5pW5za40dv3dmjT6kMK5pqeZi/rJPCgk2cnrL9Is9yrsWsPeXU6uo/RFoQShm5zrluKfVd1C6vx7te3OiXWW2mqcNfqGk9aRn/7lcDLBsuodf9DJp4RbwCVb8y0VjeeIi+oDpaSAD1Bpwj8bbrWKlDEOfUXLabmGHoYtMWOr1iqnZmFsuIIiu4zceKYzkuzQ3nnvjAMSMRPAG1l6zORP+WXQsXohpCDAnFztCftCNcB+iq+jEbOnDkyDUvF3skGJbOgA9DC4sgO24MsBiIXHqXKqxPYgqtcQD/qkQzzXes2cH8qVDKCGlZVQy0sBUrY5+i8xD7lGLxgW4QTRI9KDyuTOSV2jpysHEST3i2i0k59ibw9mFr4xpfKgjdkbVQsrZQfry2yTrUgf5+Rcy+Feil45x1yGpbKBTODS6KRfmvLAfz+tdPHATmvKeoPvnAcibUyM2OwOP1kOP+NGDJGL/vvSCXE7tcIPQZWfI4amItFlsrpv1f6oTmaQww5hQb+D0LAMAD2qjt5VYl2qDLz0ITpHvD6UBI00+Qynsrl57g+1zI/4s+ayknanCCcA8z44BAynUv/b3k9y1ZQdU9o26T9Mos0YAQ==",
+     "thinking": "I need to keep tracing the FILL-400x chain further up, and also check whether CMP-310 is manufactured in-house or purchasable from supplier S-201 as a finished component \u2014 that distinction matters since sourcing it externally could reduce exposure to the RM-221 issue.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "The RM-221 path through CMP-310 \u2192 INT-0901 goes deeper than 6 levels, so I'll keep walking up from the FILL-40xx nodes.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_01NABajhxF7xdRLPdXjYEhPQ",
+     "input": {
+      "platform": "fabric",
+      "sql": "WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\nSELECT b1.c start, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\nWHERE b1.c LIKE 'FILL-40%' ORDER BY 1,2,3,4,5"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_017uJJyfr6xRf762BXrth6av",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT sm.*, s.SUPPLIER_NM, s.COUNTRY, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN ('CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902')"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01NABajhxF7xdRLPdXjYEhPQ",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"start\", \"l1\", \"l2\", \"l3\", \"l4\", \"l5\", \"l6\"], \"rows\": [[\"FILL-4001\", \"FG-3001\", null, null, null, null, null], [\"FILL-4002\", \"FG-3002\", null, null, null, null, null], [\"FILL-4003\", \"FG-3003\", null, null, null, null, null], [\"FILL-4004\", \"FG-3004\", null, null, null, null, null], [\"FILL-4005\", \"FG-3005\", null, null, null, null, null], [\"FILL-4006\", \"FG-3006\", null, null, null, null, null], [\"FILL-4007\", \"FG-3007\", null, null, null, null, null], [\"FILL-4008\", \"FG-3008\", null, null, null, null, null], [\"FILL-4009\", \"FG-3009\", null, null, null, null, null], [\"FILL-4010\", \"FG-3010\", null, null, null, null, null], [\"FILL-4011\", \"FG-3011\", null, null, null, null, null]], \"row_count\": 11, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.385, \"rows_returned\": 11, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"WITH b AS (SELECT PARENT_MATERIAL_ID p, CHILD_MATERIAL_ID c FROM dbo.BOM WHERE EFF_FROM<='2026-09-30' AND EFF_TO>'2026-09-30')\\nSELECT b1.c start, b1.p l1, b2.p l2, b3.p l3, b4.p l4, b5.p l5, b6.p l6\\nFROM b b1 LEFT JOIN b b2 ON b2.c=b1.p LEFT JOIN b b3 ON b3.c=b2.p LEFT JOIN b b4 ON b4.c=b3.p LEFT JOIN b b5 ON b5.c=b4.p LEFT JOIN b b6 ON b6.c=b5.p\\nWHERE b1.c LIKE 'FILL-40%' ORDER BY 1,2,3,4,5\", \"rows_returned\": 11, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:04.354+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_017uJJyfr6xRf762BXrth6av",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"SUPPLIER_ID\", \"MATERIAL_ID\", \"QUALIFIED_FLG\", \"PRIMARY_FLG\", \"SUPPLIER_NM\", \"COUNTRY\", \"TIER\"], \"rows\": [[\"S-201\", \"CMP-310\", \"Y\", \"Y\", \"Meridian Emulsion Sciences\", \"US\", 1]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.239, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT sm.*, s.SUPPLIER_NM, s.COUNTRY, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID=sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN ('CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902')\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:04.737+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2wkKEggUEAEYAjgBQgh0aGlua2luZxIMmx5o45+zka8Ob8AxGgx1tsZulsYTIcxCDMsiMMXGJD8x8R/umUjKadP8yNmzCxV0LeQ0YuZDQ2jPbR90aw0O8Sx0GibMk4PF47IiKyr2CNFUee7hawuLkiW+xPkEIBb4rRo/+l0hHh6xjW1yfJVtsTejPm7A6k6HTxwkrIodMrRq4K+6b2SEeMmzo/JUtkCeKwhEqleJFIyNdS7d9zS91Wlw+UNq8wMfVIS1k1BhwoDkcpDQXeq5gYZc0g5e9b3DAkDvCovmJeUui5BK/1yVmWkfu/qGnmD0MGjc47G5Bp8zqxY8G749bzg8UYlds79YUuGvpGrxTau0P8ND2MAU7CH1mmL2sU2o5Bopp6seQb9HBcaayVfoWt6uRtgxXQvTwMxddlMCAgDKKAt7sev8RnjUtduiIQl+brhg7MgOrv7fBCl71YbMz99OaZmf37cZcJ8ksIo+bnEXMl4YPLFk8MqicumwVIeL3w+LPkg9rMu4kr/0wwSMZvlJ8QYO+cM73bRcIo/SSSsxWHnv14alecXBrgqU1DTQuZiPsUKTS1b3k11dmARSp6VfxVGcWcAYa14WSXEqeuTsqrBEdMvseEKZJK66bjb82+1FgZX0k8GvkmsKpXfAoUDNpvnHNjxlPNoS/A4T1F0nGOkl44KG/fulFqCUd6T9hda6APYw8GmRsStr0ly1ryeSUzHlaH7GfYJhC3EjhEpfZTkKpcYhD3uvXwix/1ez6223ochBg0VDe1zJrUO0eIZ11xTTR5Ep5H/qLcKftU82/0vbeNz+I6lQRxlKOy7C6e8mcVWMowL3Bh7Ziv5Pp7CkaW8I2AyymJ9vkgafck48uCRmrHziv/pQ6lSTSBIn2bi4UDrk7ei+tYB5Jln+52j+kG0XGpFMRP8Go+vP2Ub/1s8DyfdOLBa9S9bYz7Wg+Untq52u3BXpNg3FM/o6Thnu3V1eW5L3S3Px6fXpZqMI1j1oHZa77D0xn/5ttq2GmzZFVR+tgsDYFwXKhDFuSlLReyEXfDKHUvuohTc7LQaMlE+SNvLySogz9YRbCwWjwtD06hehcsLDt47wkcnkofwVhsAIv9lZYHZmGbmrGM79e45FIoxJAONNBattJdeOne1kt1R5hkAcO1EIEAVwECDsM6YYMcVB6EqXxKCYdU/bNawp6aICDdnqCOw0vj00SQqsJviACbmeYW3mhT4MvqSC4C2tpecCYlsrHXPgMDfOrw32/KDi5Y3C54LYeVNx8p4yaHKPLWBtrPGX9uS+9O1xNFvVncz6iEztQb1/IKXAmtRA3dbV+lZidmdcg6XSDaDJct+PWMXBlZwYwbFlO1WqI3mYy1FC6HyQtf+HgljQ8vq4MVxpBwVvO7hHSmkx5mDDkd1yM/4z4XZCSGQu3Hf6e28AeFNTwYK+ocmVo7AT1ftUV8sUkBV9cxsNIM0iQnM7cunEBKZwYYlS8Vg5aL5TNJJgfxF2w+8C59BLL/SQA7Wc8/edl7sEf1A1GYv/FafaZ7NGafetoPcPZfFzUR4KEfeQPqd/oZ3d2/Ga4F+ClW93m68XdkyUzArBo58dSad4TD0FfP216bJ1SCJ7eUSM5dy0Wcp3KhMnOiBCKBECdoDpvVl215Hlj/vxGAE=",
+     "thinking": "So CMP-310 traces back to S-104 as a sub-tier supplier through S-201, and it's single-sourced, meaning the RM-221 exposure flows directly through it. Next I need to pull descriptions and NDCs for the 14 finished goods, along with checking whether the BOM includes any alternate components that could mitigate this exposure.\n\n",
+     "type": "thinking"
+    },
+    {
+     "signature": "CAQSngcKEwgUEAEYAjgBQgluYXJyYXRpb24SDF9HbOMw8MBFT3YhXRoMWYqGPYbpwRPeC+KWIjC2qUG32zraiQMqkufjGg4K6DHiMD+NXmh83WAakwt68zhFNtwlYeQ9P/Rma8qYwn0quAYuTV/CeOLq1u/uudRjhxzufElEDIG8zDy0Ei4MLGFlK+K+LIkDznBsXbUQrXiCxkY8YuljtjvhxfEG4UtaccBbxZnTb1VZa3mL6+HMBfIoZpKITF7lUHJNaVU54XLQWa/fAuR1/KTMij42IS9F6di8FpTfA1eigL6Q6np+mdiGzp/ZHVxqYOSWMRsSAxJ0g6kC8LukubnHdHGrl3Hc7gABGT7tw6ayc8J4efqCCDGqljPEa0HDFoYsAPz0sTFzllBRPkWEocVjMGV+DHD1hUkXSLh3wX/1novsNULVIqFngdRxDYPKKQFrQs5IrbbLeF6021n3MYM/HwEowaSjgMBVkW3h4cHsZVPIAp910S093NjqHqxPr5Clsh6nIBiJckEbJQW2xywUMTnC7Y8xN4/r3YIYxwv956M/fWm19Ws2AflA9Z7y3wTLwA1ArVZ4Q3T0jYSXwUVQlg9pWttP30jLipJWld0CahpJy8Ok6URF9VLc7CN/H1yeLltS0YeE4v7J0VDEidFl7Ht+nv0+NEJn4GdPeda7DI69notiQnCl9qaQ45+8mhrJ3q/nSx1aGBR4KqjGrPe0hzendyffvTStxf9RGD9+vXh9UQqJAvQhYe0SFWZ1HQqNHnqrx9poX3gRJcsoB8DRpcBpFbX0x+4TXTKmoOKfLEwxDmGc4/eBlHa+EYUbz+y+/tRvEXooyzeI3b+qWXJ7Tdna8DHYWKaARI3bV+kwaeTa7MMwofAq/5cLQnkxN8p5yyWbUEgOzeqZf4tJTFZsbo4X48PYUum2vqYyaV65RVmjlWgj//XkmKTg63r14YoViQi1tDpguixJMTJ8wQIRBf/VhDFuEFhKVl6wePFcLhKkQYabDCE2JF/pxzWRSM9hhvIACGUvxolICeZXDF5Td6jX+sqE/bI1W2RPmd+BqriI8+xX6ZP0oHF1F/mjfcKR9zD7VTOk3rV6fLb1VCoL62g4udfxG8hY9krYemtfcLcBG0gbpq3wN8VFFXaiwGf6mFIjuF4kBmf+qm42EovtDkG3rgO5Xbnvr9OOhtAcC/U3N6GhXQTRAUdVSOP9EexbMBcD3lIOadLRbETmB9N3bhgB",
+     "thinking": "S-104 feeds S-201, the sole qualified supplier of CMP-310 (made from RM-221). Next I'll check finished goods, NDCs, other inputs into these nodes, and inventory levels.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01WNJZHzvGoLjJSgE8kTBTKj",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT m.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, m.PACK_SZ, x.NDC FROM dbo.MATERIAL m LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=m.MATERIAL_ID WHERE m.MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902','FILL-1001','FILL-1002','FILL-1003','FG-1001','FG-1002','FG-1003','FG-3001','FG-3002','FG-3003','FG-3004','FG-3005','FG-3006','FG-3007','FG-3008','FG-3009','FG-3010','FG-3011') ORDER BY 1"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01WzA4CcQZHXstyqKWRZ1ENT",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE PARENT_MATERIAL_ID IN ('CMP-310','SEMI-031','INT-0901','SEMI-044','SEMI-045') ORDER BY 1,2"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01MkSQQYViBBRBP8NUz8UnNz",
+     "input": {
+      "platform": "fabric",
+      "table": "PLANT_MATERIAL"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_018AuRaetnuATXiytjjLy3Qt",
+     "input": {
+      "platform": "fabric",
+      "table": "DC_INV"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01WNJZHzvGoLjJSgE8kTBTKj",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"MATERIAL_DESC\", \"MATERIAL_TYP\", \"PACK_SZ\", \"NDC\"], \"rows\": [[\"CMP-310\", \"Emulsifier premix (PS80/castor oil)\", \"COMPONENT\", \"200 L\", null], [\"FG-1001\", \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"FG\", \"5 mL\", \"99101-0101-05\"], [\"FG-1002\", \"Lacrivia 0.1% ophthalmic emulsion 10 mL\", \"FG\", \"10 mL\", \"99101-0101-10\"], [\"FG-1003\", \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\", \"FG\", \"5 mL\", \"99101-0202-05\"], [\"FG-3001\", \"Multipurpose lens solution A\", \"FG\", \"360 mL\", \"99101-4001-46\"], [\"FG-3002\", \"Hydrogen peroxide lens care A\", \"FG\", \"300 mL\", \"99101-4002-14\"], [\"FG-3003\", \"Sodium hyaluronate 1% viscoelastic A\", \"FG\", \"0.85 mL\", \"99101-4003-77\"], [\"FG-3004\", \"Dispersive viscoelastic A\", \"FG\", \"0.5 mL\", \"99101-4004-31\"], [\"FG-3005\", \"Ocular vitamin softgels A\", \"FG\", \"60 ct\", \"99101-4005-41\"], [\"FG-3006\", \"Omega-3 eye health capsules A\", \"FG\", \"90 ct\", \"99101-4006-56\"], [\"FG-3007\", \"Rewetting drops A\", \"FG\", \"15 mL\", \"99101-4007-27\"], [\"FG-3008\", \"Multipurpose lens solution B\", \"FG\", \"360 mL\", \"99101-4008-49\"], [\"FG-3009\", \"Hydrogen peroxide lens care B\", \"FG\", \"300 mL\", \"99101-4009-72\"], [\"FG-3010\", \"Sodium hyaluronate 1% viscoelastic B\", \"FG\", \"0.85 mL\", \"99101-4010-28\"], [\"FG-3011\", \"Dispersive viscoelastic B\", \"FG\", \"0.5 mL\", \"99101-4011-13\"], [\"FILL-1001\", \"Lacrivia 5 mL filled bottle (unlabeled)\", \"FILL\", \"5 mL\", null], [\"FILL-1002\", \"Lacrivia 10 mL filled bottle (unlabeled)\", \"FILL\", \"10 mL\", null], [\"FILL-1003\", \"Cyclosporine 0.05% 5 mL filled bottle (unlabeled)\", \"FILL\", \"5 mL\", null], [\"INT-0901\", \"Surfactant blend intermediate\", \"INTERMEDIATE\", \"200 L\", null], [\"INT-0902\", \"Conditioned surfactant intermediate\", \"INTERMEDIATE\", \"200 L\", null], [\"RM-221\", \"Polysorbate 80 NF, low-peroxide\", \"RAW\", \"25 kg\", null], [\"RM-222\", \"Benzalkonium chloride 50%\", \"RAW\", \"5 L\", null], [\"SEMI-031\", \"Cyclosporine emulsion concentrate\", \"SEMI\", \"200 L\", null], [\"SEMI-044\", \"Cyclosporine 0.1% bulk emulsion\", \"SEMI\", \"500 L\", null], [\"SEMI-045\", \"Cyclosporine 0.05% bulk emulsion\", \"SEMI\", \"500 L\", null], [\"SEMI-0901\", \"Lens care base solution\", \"SEMI\", \"1000 L\", null], [\"SEMI-0902\", \"Lens care buffered bulk\", \"SEMI\", \"1000 L\", null]], \"row_count\": 27, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.335, \"rows_returned\": 27, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT m.MATERIAL_ID, m.MATERIAL_DESC, m.MATERIAL_TYP, m.PACK_SZ, x.NDC FROM dbo.MATERIAL m LEFT JOIN dbo.MATERIAL_NDC_XREF x ON x.MATERIAL_ID=m.MATERIAL_ID WHERE m.MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-031','SEMI-044','SEMI-045','INT-0901','INT-0902','SEMI-0901','SEMI-0902','FILL-1001','FILL-1002','FILL-1003','FG-1001','FG-1002','FG-1003','FG-3001','FG-3002','FG-3003','FG-3004','FG-3005','FG-3006','FG-3007','FG-3008','FG-3009','FG-3010','FG-3011') ORDER BY 1\", \"rows_returned\": 27, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:14.306+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01WzA4CcQZHXstyqKWRZ1ENT",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"PARENT_MATERIAL_ID\", \"CHILD_MATERIAL_ID\", \"QTY_PER\", \"EFF_FROM\", \"EFF_TO\"], \"rows\": [[\"CMP-310\", \"RM-221\", \"0.350000\", \"2019-01-17\", \"9999-12-31\"], [\"CMP-310\", \"RM-231\", \"0.650000\", \"2021-10-21\", \"9999-12-31\"], [\"INT-0901\", \"CMP-310\", \"0.064972\", \"2022-09-26\", \"9999-12-31\"], [\"SEMI-031\", \"CMP-310\", \"0.400000\", \"2021-01-23\", \"9999-12-31\"], [\"SEMI-031\", \"RM-222\", \"0.000200\", \"2023-03-19\", \"9999-12-31\"], [\"SEMI-031\", \"RM-230\", \"0.004000\", \"2024-08-17\", \"9999-12-31\"], [\"SEMI-044\", \"RM-232\", \"0.020000\", \"2023-11-13\", \"9999-12-31\"], [\"SEMI-044\", \"RM-241\", \"0.010000\", \"2019-07-14\", \"9999-12-31\"], [\"SEMI-044\", \"RM-250\", \"0.002000\", \"2020-01-01\", \"2024-06-30\"], [\"SEMI-044\", \"SEMI-031\", \"0.250000\", \"2022-02-21\", \"9999-12-31\"], [\"SEMI-045\", \"RM-232\", \"0.020000\", \"2019-12-28\", \"9999-12-31\"], [\"SEMI-045\", \"RM-241\", \"0.010000\", \"2021-08-21\", \"9999-12-31\"], [\"SEMI-045\", \"SEMI-031\", \"0.125000\", \"2019-07-21\", \"9999-12-31\"]], \"row_count\": 13, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.227, \"rows_returned\": 13, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, QTY_PER, EFF_FROM, EFF_TO FROM dbo.BOM WHERE PARENT_MATERIAL_ID IN ('CMP-310','SEMI-031','INT-0901','SEMI-044','SEMI-045') ORDER BY 1,2\", \"rows_returned\": 13, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:14.639+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01MkSQQYViBBRBP8NUz8UnNz",
+     "content": "{\"result\": {\"table\": \"PLANT_MATERIAL\", \"comment\": null, \"columns\": [{\"column_name\": \"PLANT_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"PLANT_ID\": \"PL-01\", \"MATERIAL_ID\": \"FG-3014\"}, {\"PLANT_ID\": \"PL-01\", \"MATERIAL_ID\": \"FG-3018\"}, {\"PLANT_ID\": \"PL-01\", \"MATERIAL_ID\": \"FG-3022\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.223, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.PLANT_MATERIAL\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:14.866+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_018AuRaetnuATXiytjjLy3Qt",
+     "content": "{\"result\": {\"table\": \"DC_INV\", \"comment\": null, \"columns\": [{\"column_name\": \"DC_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SNAPSHOT_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"ON_HAND_UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SAFETY_STOCK_UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-03\", \"ON_HAND_UNITS\": 1387, \"SAFETY_STOCK_UNITS\": 724}, {\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-10\", \"ON_HAND_UNITS\": 1203, \"SAFETY_STOCK_UNITS\": 724}, {\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-17\", \"ON_HAND_UNITS\": 1346, \"SAFETY_STOCK_UNITS\": 724}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.233, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.DC_INV\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:15.089+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSkgcKEggUEAEYAjgBQgh0aGlua2luZxIMzqYvBr/kTOFRbaYZGgyYeIGb2bR7iiiUB+ciMDeys1KaL3LCfjFTMUb1JTmOSmUtDjVqJveyMevAd2N8XQNfgz/fP0YUqcgSs03GMiqtBv4fodiFcVrQ7Fd9gchdSDTu/psEO75/EnxVyUXq0V9YlscFJGheP7dFPxbCkS5P27iEs+J3QarJI4U1x9jFf4/nAEB+HJf7O3IkjiJWOcVgjxvRjoU1IRLS/CTzxPJgV5eMedlojFni7i/1D7QUQRWhHKyLGc9KrAVeSs5frsEvBT2r+7c4yl3dXbJyr7SY0hkiUo1L2HP/aPpNxyohiYM/t6hEI6YMtuPgmShwzaY4FZlwcWgLT45H7m/tP/1mb+ECL7SCqAWwliWl4U66evj8wEDDpv1dDf6uaLMlIIzNaPWkEnp6za2VRnbvdJ7PFdaZiUGXoDfF9uoFgA7mH8yr/pAWR+wvtPkoDdpfddsGPLQA5BmEy8RJDTesoz6At1nfa1WbyKa0so3kMzR2qPsEegiifhjNCdAIrcJesb9lzstqQzsu7/2fIpJCCs1DvJ9mJRmIk6x7FqGUNdb9SY7+PSUext/iOBsFdZWCRIYspR5ZaUnEFpWAmIAjbaSmyR/y3Ws7BQeMiCxaj/dLKOd1AgDVxo0nWvlM/hpTY7XSFsZTn16kh4PapyaXhY4Q3X5HyJs9vSCy2LD4qx5Vus6KGsj8A/am1ghBh0laPWBYtFPjMv2foOIyjGcY3jTA+JnTHG8ZS0Ut51LxjaFFi779B0CID7dNrj9Mb3JPC5M276Or0NrHrsmWSQO9VZBu4TeIKhDqvJ6tqfRZsCnuyfrcvFZ+h2D8WIwZDUcGZ3GN7UyaynY+Fs1iKOs4GPL9JaU2V3p3DJt8X7bdCFLGh0HHeQZTwZT4GDiIhlcOoXB5Lim+sJXC9p77jI4VAVG5ht4MoyZ6EvNA4AJwSQ66+wEqhf9eQwg6bu0Ks9PlftbXbFXbLsXZo8VdxyTyH1Y5/ZmQW7yHXw5BZri6wpHGkPrYrTvIMv8ByKSUmPjMUHKslOp9OL2z9sIPLf2pSEYxg/xbuYypQHNdiOdcpr1NnQfzlZSfWNmUgtU4X8RLv3SqBxZkwbn76S2yr+M11mv5lORVfn+nbPcyQSz2HpY5PcS/9INxLyOgaBM5C0rz5PYN1auZGHSZNDwDUfmD1xgB",
+     "thinking": "Let me check the DC inventory for affected FGs at the latest snapshot, then compare against the legacy BOM to see if it shows a different exposure\u2014specifically which FGs the legacy system lists under S-104.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Next, I'll pull the latest DC inventory for the affected finished goods, and compare against the legacy flat BOM to see where it would mislead.",
+     "type": "text"
+    },
+    {
+     "id": "toolu_bdrk_01LuoDRcubXaMCfNg2wRcSiY",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT i.MATERIAL_ID, SUM(i.ON_HAND_UNITS) on_hand, SUM(i.SAFETY_STOCK_UNITS) ss, MAX(i.SNAPSHOT_DT) snap, COUNT(*) n_dc FROM dbo.DC_INV i WHERE i.SNAPSHOT_DT=(SELECT MAX(SNAPSHOT_DT) FROM dbo.DC_INV) AND (i.MATERIAL_ID IN ('FG-1001','FG-1002','FG-1003') OR i.MATERIAL_ID BETWEEN 'FG-3001' AND 'FG-3011') GROUP BY i.MATERIAL_ID ORDER BY 1"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Jv3VkerAXWPVN5eniQ2KEW",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT 'legacy_s104' k, FG_MATERIAL_ID, COMPONENT_MATERIAL_ID, SUPPLIER_ID FROM dbo.BOM_FLAT_LEGACY WHERE SUPPLIER_ID='S-104' OR COMPONENT_MATERIAL_ID IN ('RM-221','RM-222','CMP-310') ORDER BY 2,3"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01LuoDRcubXaMCfNg2wRcSiY",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"on_hand\", \"ss\", \"snap\", \"n_dc\"], \"rows\": [[\"FG-1001\", 1159, 1237, \"2026-09-25\", 3], [\"FG-1002\", 440, 632, \"2026-09-25\", 3], [\"FG-1003\", 1190, 577, \"2026-09-25\", 3]], \"row_count\": 3, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.327, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT i.MATERIAL_ID, SUM(i.ON_HAND_UNITS) on_hand, SUM(i.SAFETY_STOCK_UNITS) ss, MAX(i.SNAPSHOT_DT) snap, COUNT(*) n_dc FROM dbo.DC_INV i WHERE i.SNAPSHOT_DT=(SELECT MAX(SNAPSHOT_DT) FROM dbo.DC_INV) AND (i.MATERIAL_ID IN ('FG-1001','FG-1002','FG-1003') OR i.MATERIAL_ID BETWEEN 'FG-3001' AND 'FG-3011') GROUP BY i.MATERIAL_ID ORDER BY 1\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:21.608+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Jv3VkerAXWPVN5eniQ2KEW",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"k\", \"FG_MATERIAL_ID\", \"COMPONENT_MATERIAL_ID\", \"SUPPLIER_ID\"], \"rows\": [[\"legacy_s104\", \"FG-1001\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-1002\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-1003\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3001\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3002\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3003\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3004\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3005\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3006\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3007\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3008\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3009\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3010\", \"CMP-310\", \"S-201\"], [\"legacy_s104\", \"FG-3011\", \"CMP-310\", \"S-201\"]], \"row_count\": 14, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.241, \"rows_returned\": 14, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT 'legacy_s104' k, FG_MATERIAL_ID, COMPONENT_MATERIAL_ID, SUPPLIER_ID FROM dbo.BOM_FLAT_LEGACY WHERE SUPPLIER_ID='S-104' OR COMPONENT_MATERIAL_ID IN ('RM-221','RM-222','CMP-310') ORDER BY 2,3\", \"rows_returned\": 14, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:39:21.933+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSuxIKEggUEAEYAjgBQgh0aGlua2luZxIMS0lONsfVjGvhBDkRGgwX8UuDBzTDI3LpjooiMHqfy6shcSlRAztWMF960pKF0qDb1ACf/2v+DL0Ev2J/cyHgVf9wGQ+sfZHhOYMgPSrWEeS1RgwE5VQMnXH7lDldWQoG8NBAF2G3QnLVuXueO0cJH1Qmz2FPRbM5HeBLL/jmOb2PvwBnNJSCFN9FbgGNYq1MhOQrPoksp6wU7D/drhcISvHbe7GPOThhOcNeHY5kszE8N15KhhZDBAGPHbAIq4PJ3hxEVmtbimuviJWWEoqe24SyhdEh24vqURUR/nP4tZFYkzZ9dH5fXjrO4Bd3ia3j9+zx4TXDqbB55S1tNdrdwTPK8CWNhpt9z5d9hcCF+bKFiiZ4yR1Pq6WNtqXjUDGngLCNJsv4XwWAqwi7gYlEtL557812TBK63UR5kLnWV49Jiqc4ZFbTkZNdHmkzSdLMPHo6ZTRPTAtvt+t1TtRc81jpgi4wJItcTxd/5Y3SJNvYAq//byv00VHMWw4j6yU1LDGS4hm+iwVWlhCQ/hUqkFETUj4ENMI6C0x953dkS7nGTpb5HbJj8p8oTmmVnXdvr2OoBJE7X+GMkp5FEkEHkZMYqX6wuNWX0DOkhQ9pdMRYqe+hS//Vb1Afs9Ofw/LlSrQRB1ubovOJjw878BEjV6OSncPpnePGCQjmCUSRAA0/Mw787GTh5liDeib1KbksQmpUBuZu3XKtGDDLC7CGTteGFkT8jtTER1Hu+luAOrRBJok3uw71VUQ5ikaVdbMob2uKDkhT6+bhFyd8IgVJsqP21TObjY6de5jv4MxLIkwperLZGwJMzfM7UGskBlRED65koMZKx7SWXmE+Wu6UCqoEnn7damMFKqftGehdiP5cO61BA4gsY2lgiqh3ZII5fXhu1CWmqkI4V22yMhjN2AvueFGzpMwEjQvhL07eypJCZ0R/5ZrnX2ZLGK8x3J7ztMThfQUI/WAKJjGsQDxBhbqcHYEfcjbwWQOulLfS7Hxe0Bc8S7rnZl6fXVdAsq+t7+jxxK+UdPRPjl9AVtnqCY+Sja3B1gg8mTCCpDKesudOfRDgi4DD+RbWeJucZggY0pHEyRI2g3T68FpoNHg/kSJCJ5aL+uRqGRyBveX1HdRhdI7Sef4lBSlgKaqrN7oGnSQzlboDb2ULngoydQwwSAsa2qTHGupBJ5UPVv0R2S98d1DoQ3LaVejLkTR8vVFdjgO9/yCZGGJNKDV+LR4cxto7CkJwtMhwqANExXGrzaqnSxd+3BGV/4MJmLyk7e6T3a9//AtMkhWiw8NZd1thD/pwju0sgiZ5yzE2Dhx8469MnVQFKSGMxRyoInAoODzas0nCPXd8bJDTrb8B6BkddJfORrpQAhWRbUBBtPbbuIIZoXMq3ZhMJ7SYhCz8ILJmIV5x0bizGHcQljxDc47Wd7lB0Sl/eTRjU/qzvGRz21pOR9F8jaazUlN4FlQJKdacwkZ6Z4JtC5mizBcEYWHv2cFDr4oiahFLZffMcH6J68DIctx+r4+RrHlexhWi0TNLnP2wJnwhA+6UdBqpOgqRmyr2Om5EIH3A7yiW7jwSxWQpPC5JsJgEqOLXsrlgCYXUAUI7p9NxTW6m+3MwzokOLuvMa/YsQrUPGquLF4BtFvHV/OUXxcSTTrZoJBFaKMh+4tdZUc5SEmDa5Wmn/08Ih4FBcPNEwJco7qxiu+wXqmCwjnqi1EDH/dVUS8tDjyuIOimT3ZeFeumYSvlCabxSkodOd4tyhaE9Vi24CQ4PnYsTZ23GynqmCASm3QAxltLvXJbIPD1s8+olgg2vc9ymtrpykg/KE+VTZOjgUbn1tdsT3fcvFPbG2jVGjd4dtm0d6YTA8HsNtvmzIGHp++GzCvVNMxI+xjSE4+icpd1CCCXhgg7zfF7TtQQnbFMryCcfVEkwzllgT76vyXUaxsy1r5wNPKCeDEsBQ9bsqzrYu/RvqoOVWF095gzesesj5MR01x4pGRqLh2LJBLDLTylGPsPTit7qKhI1S0N/fyumHonCTwz94Cmv9bdAJgdFY2gMvRHG+w5h8DQDJPPvbXCMlGTANqkRgw7XEfDqycwbEJURb57KcEl3lH/vvsZYwtrhFa/g7Rx7jyjZMn03Uwa13eU+oTuBhVWGZ+GHQMtQj0MFoLZ1N6Nsl1s0W7dlL98ft3k0VpFZyZ/+Za/sYbaZ15Aw5KgxcL+F3ket5fKcMLvY4Qnv2wG8dFzc3V1TaJjWkJ5a4WrI71UrPGQ532Y3jMNVFO8ONn7iaTTonAWN3t5Zm0DhmUgKvoj+8avGUttwAG9jMnySY4g/ejR0DR7ZHmxFIdmrhgJ2cZzcb9YMYb69abOFlTUz/a6U7OdF0ong4O+H67V6nJTPKTLIzyE/tC6IRekV3a4Fo+lHlPx1768ax+euviKNE/dSTbkwl192zp8/F1HCCfddMmHfvc3Um0alcdmLPfQIunyIXXTh6QDo15HZivYwalnwhVNzdBhxQWaLPabxHU7tOtmkgpx3ddqw8wyIPVVUVcUS04to9KbDkUjMP0V76EpA8FELUn5jd3yfNsOrzL0pkVvQksB2rd4/6lp2LVfd0iQPPICZqlzzn7fW1SMXXnBqKK63rWliVoFmbDqjE/7BSS0lRE6tgKRuRNuK0BF7rEQQiLw/O06B+oOOluc2cABqT9+H0xOhCSGFhrl8EOzBfHMQ6gt8quYo0KzozTZkd0QK4hmitLtpegFF+X6iuA9Mks1KDfigcOsSNImIMlhdTceNCgpABv9CLhRzimmaxXXox0qgammNjDNpSOe2s/PfN4jyzHVcPphHms9WGyrhhgzeo8PtkF5CZv5VtCO4IZtzNvfKIBJ24NFjXGAlvuOxMGciAvcS9IQc2/shNm8HTtZpHD26be9xawjkWpTZG4WO4trapZ8mKyZGEYteywkGh2vfBBA/RGg74CrcToK2opAY8K8uufxyCUH3CQwawF9pnhsMabjyn5YDmWg2dBCMfl9KEVMRDhUNlEH00derFEryBSv+6v9t/XsZfE+JvJgIEijLsRptsGuAVVvkIBMxx6ury8JCeE15s4FKRWcuvKaStdWjFyABhI1HpG3yM1E74oEWskgzPAO/wxgB",
+     "thinking": "Legacy shows no S-104 exposure at all, which is worth noting. DC inventory only covers FG-1001-1003, and S-130's volume on RM-222 is much smaller than S-104's\u20144,200 versus 34,900 over a year\u2014so I'm uncertain about capacity there and want to check PO timeliness and open quantities for both.\n\nI'll skip checking which plant makes each item since it's not critical, and I don't need commercial data either\u2014this is a supply planning question. FG-1001 and FG-1002 are already below DC safety stock while FG-1003 is above it, and I'm noting the 52 not-qualified supplier rows include S-131.\n\nCMP-310's single-source relationship with S-201 is a risk even outside the S-104 scenario, and since CMP-310's BOM includes RM-221, it's ambiguous whether we make CMP-310 ourselves or buy it from S-201\u2014either way RM-221 is required, so I should state that as an assumption. RM-222's quantity-per in SEMI-031 is quite low.\n\nLooking at about 12 months of order history, S-104 supplied 38,300 units of RM-222 across 49 POs, while S-130 only delivered 4,600 units across 12 POs\u2014roughly an 11% share. Shifting fully to S-130 would require scaling its volume about eightfold.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "I'd answer **no**. S-104 (Delmar Specialty Chemicals, India, tier 2) provides two materials, and only one of them has a qualified alternate. If S-104 went down, **all 14 finished products that use those materials would remain exposed** through polysorbate 80 (RM-221).\n\n**Alternate supplier coverage, material by material**\n\n| Material | S-104 role | Other suppliers on file | Qualified alternate? |\n|---|---|---|---|\n| RM-222 Benzalkonium chloride 50% | Primary, qualified | S-130 Oakridge Chemicals (US, tier 2) | **Yes**, but small. S-130 had 12 POs and 4,600 units in the last year versus 49 POs and 38,300 units from S-104, so it would need to scale about 8x |\n| RM-221 Polysorbate 80 NF, low-peroxide | Primary, qualified | S-131 Pinecrest Chemical Trading (Singapore, tier 2) | **No.** S-131 is listed as not qualified, so S-104 is effectively the only source |\n\nS-104 also has open POs that would be at risk: 4 for RM-221 (15,700 units) and 4 for RM-222 (3,400 units), ordered between 2026-09-02 and 2026-09-25.\n\n**Products that would remain exposed** (through RM-221, which has no qualified alternate)\n\nRM-221 goes into CMP-310, an emulsifier premix (35% of it). CMP-310 itself has one supplier, S-201 Meridian Emulsion Sciences, so S-104 is a hidden supplier behind it. The BOM has no other emulsifier that could replace CMP-310. From there the exposure splits into two branches:\n\n1. **Cyclosporine eye emulsions.** These also use RM-222, so they are hit through both materials. Even if S-130 covers RM-222, they stay exposed because of RM-221. Inventory is the latest DC snapshot (2026-09-25), across 3 DCs:\n   - FG-1001 Lacrivia 0.1% 5 mL (NDC 99101-0101-05): 1,159 on hand against 1,237 safety stock, **already below safety stock**\n   - FG-1002 Lacrivia 0.1% 10 mL (NDC 99101-0101-10): 440 on hand against 632, **already below safety stock**\n   - FG-1003 Cyclosporine 0.05% 5 mL (NDC 99101-0202-05): 1,190 on hand against 577, above safety stock\n2. **Lens-care and other eye products**, exposed through RM-221 only. These 11 products have no inventory records at the DCs, so I couldn't estimate how long current stock would last:\n   - FG-3001 and FG-3008: multipurpose lens solution A and B\n   - FG-3002 and FG-3009: hydrogen peroxide lens care A and B\n   - FG-3003 and FG-3010: sodium hyaluronate 1% viscoelastic A and B\n   - FG-3004 and FG-3011: dispersive viscoelastic A and B\n   - FG-3005: ocular vitamin softgels A\n   - FG-3006: omega-3 eye health capsules A\n   - FG-3007: rewetting drops A\n\n**Suggested next steps:** fast-track qualification of S-131 (or another polysorbate 80 source), confirm S-130 has the capacity to take over RM-222, and ask S-201 whether it holds any RM-221 stock or has other sources of its own. Lacrivia is the most urgent because it is already below safety stock.\n\n**Sources and definitions**\n- Fabric `dbo.SUPPLIER` and `dbo.SUPPLIER_MATERIAL`: a qualified alternate means another supplier for the same material with `QUALIFIED_FLG = 'Y'`.\n- Fabric `dbo.BOM`: I traced each material up to finished goods (up to 7 levels), using only BOM lines in effect on 2026-09-30.\n- `dbo.MATERIAL` and `dbo.MATERIAL_NDC_XREF` for descriptions and NDCs; `dbo.PURCH_ORD` for PO history and open POs; `dbo.DC_INV` for inventory.\n- No commercial data from Databricks was needed.\n\n**Assumptions and caveats**\n- I didn't use `BOM_FLAT_LEGACY`, which was last synced on 2024-11-30. It lists only S-201 for CMP-310 and never mentions S-104, so it would wrongly show S-104 has no impact.\n- I treated CMP-310 as depending on RM-221 whether we make it ourselves or S-201 makes it. Our direct RM-221 POs to S-104 suggest we buy it and supply it to S-201.\n- Whether S-130 can take over RM-222 volumes is inferred from PO history only. The data has no capacity figures.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

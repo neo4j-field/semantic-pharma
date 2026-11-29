@@ -1,0 +1,1028 @@
+{
+ "run_id": "PILOT_N_Q9_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q9",
+ "question": "Which sources feed \"paid rate\", and is it defined the same way in the Payer Report and the Rep Report?",
+ "role": "MARKET_ACCESS",
+ "principal": "pharma-sp-market-access",
+ "principal_id": "06440024-acf1-44a1-ab76-fd2bef42d27b",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "metric_lineage"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "**Answer:** Both reports pull paid rate from the same claims table, but they calculate it differently, so their numbers won't match. The Payer Report uses the ratified definition. The Rep Report uses an older, unratified version that counts reversed claims as \"not paid\", which makes its rate about 1\u20132 points lower.\n\n**Where the data comes from (same for both reports)**\n- **Table:** `pharma_demo.raw_3p.clmlns_adj`, one row per pharmacy claim line (Market Access data product, ratified).\n- **Columns:** `adj_stat`, the claim's outcome: P = paid, R = rejected, V = reversed. `clm_id` and `clm_dt` identify and date each claim.\n- **No other tables are needed** to calculate paid rate. Do not use `raw_3p.clmlns_adj_bkp_2025`: it's an outdated copy of the 2025 claims and is already contained in `clmlns_adj`, so combining them counts claims twice (policy POL-GOV-04).\n\n**How the two definitions differ**\n\n| | Payer Report: `paid_rate` | Rep Report: `paid_rate_rep_v1` |\n|---|---|---|\n| Formula | paid \u00f7 (paid + rejected) | paid \u00f7 all claim lines |\n| Reversals (V) | Left out entirely | Counted as not paid |\n| Status | **Ratified** by Market Access | **Not ratified** (older Field Operations build) |\n\n**How big the gap is (all claims, 2025\u201109\u201127 to 2026\u201109\u201130)**\n- 322,726 claim lines: 280,098 paid, 35,978 rejected, 6,650 reversed. No other status codes appear.\n- **Ratified paid rate: 88.6%** (280,098 \u00f7 316,076).\n- The gap comes entirely from the 6,650 reversals, about 2.1% of all lines. The Rep Report adds them to the bottom of the ratio, so its rate always comes out lower, and the gap grows with the share of claims that are reversed.\n- I haven't given a separate Rep Report figure. Governance guidance says not to report the unratified version and to use `paid_rate` instead. To reconcile the two reports, point the Rep Report at the ratified formula.\n\n**Sources and assumptions**\n- From the business-context layer: the `paid_rate` and `paid_rate_rep_v1` definitions (including the ~1\u20132 point note and the \"do not report\" guidance), the Claim concept, the Market Access data product, and the list of outdated tables. No similar past answers were on file.\n- The policy check passed for Market Access viewing aggregated figures from `clmlns_adj`. Policies that applied: POL-GOV-04 (reported numbers must come from ratified tables) and POL-AGT-05 (aggregated results only).\n- I ran one summary query on Databricks over the full claim history in the data (as of 2026-09-30). I didn't filter to a recent period, so a figure for the last 13 weeks may differ slightly.",
+ "stop_reason": "end_turn",
+ "model_turns": 3,
+ "usage": {
+  "input": 8,
+  "output": 2168,
+  "cache_read": 12250,
+  "cache_write": 11554
+ },
+ "cost_usd": 0.1036,
+ "latency_s": 25.1,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_011H5w2M35oiNxy3bN8XZUiX",
+   "name": "get_context",
+   "input": {
+    "question": "Which sources feed \"paid rate\", and is it defined the same way in the Payer Report and the Rep Report?",
+    "role": "MARKET_ACCESS",
+    "focus": [
+     "paid rate",
+     "metric lineage",
+     "Payer Report",
+     "Rep Report"
+    ]
+   },
+   "started_at": "2026-11-26T20:31:34.245+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "claim",
+       "name": "Claim",
+       "area": "Market access",
+       "definition": "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.",
+       "synonyms": [
+        "paid rate",
+        "adjudication"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "paid_rate",
+         "description": "Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)",
+         "variant_of": [
+          "paid_rate"
+         ],
+         "name": "paid_rate_rep_v1",
+         "description": "Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "unratified",
+         "guidance": "Refuse to report it. Use paid_rate instead."
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "clm_id",
+          "clm_dt",
+          "adj_stat"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        }
+       ]
+      },
+      {
+       "id": "payer",
+       "name": "Payer",
+       "area": "Market access",
+       "definition": "An organization that pays for prescriptions (insurer, government program), owning one or more plans.",
+       "synonyms": [
+        "insurer",
+        "PBM"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "payer_id",
+          "payer_nm",
+          "pbm_nm"
+         ],
+         "table": "pharma_demo.core.payer_spine"
+        }
+       ]
+      },
+      {
+       "id": "sales-rep",
+       "name": "SalesRep",
+       "area": "Field force",
+       "definition": "A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).",
+       "synonyms": [
+        "rep",
+        "representative",
+        "sales rep",
+        "field force"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "rep_id",
+          "team"
+         ],
+         "table": "pharma_demo.core.rep_roster"
+        }
+       ]
+      },
+      {
+       "id": "claim-rejection",
+       "name": "ClaimRejection",
+       "area": "Market access",
+       "definition": "Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).",
+       "synonyms": [
+        "reject",
+        "reject code",
+        "reject group",
+        "denial"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "abandonment_after_rejection",
+         "description": "Rejected claims the patient abandoned / rejected claims.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate",
+         "description": "Rejected / (paid + rejected); reversals excluded.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate_by_group",
+         "description": "Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "subst_ndc11",
+          "abndn_flg"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        },
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "rej_grp"
+         ],
+         "table": "pharma_demo.ref.rej_code"
+        }
+       ]
+      },
+      {
+       "id": "call-plan",
+       "name": "CallPlan",
+       "area": "Field force",
+       "definition": "The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).",
+       "synonyms": [
+        "target list",
+        "targeting"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)",
+         "variant_of": [],
+         "name": "call_plan_adherence",
+         "description": "Actual calls / planned calls in the quarter, per rep.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "plan_calls",
+          "target_typ"
+         ],
+         "table": "pharma_demo.core.call_plan"
+        }
+       ]
+      },
+      {
+       "id": "incentive-goal",
+       "name": "IncentiveGoal",
+       "area": "Field force",
+       "definition": "A rep's quarterly TRx goal for a brand, used for incentive compensation (IC).",
+       "synonyms": [
+        "IC",
+        "incentive",
+        "incentive compensation",
+        "bonus",
+        "quota",
+        "goal",
+        "attainment"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(rx_weekly.trx_qty) / (MAX(ic_goal.trx_goal) * COUNT(DISTINCT rx_weekly.wk_end_dt) / 13)",
+         "variant_of": [],
+         "name": "ic_attainment",
+         "description": "Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Finance",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "fqtr",
+          "trx_goal"
+         ],
+         "table": "pharma_demo.core.ic_goal"
+        }
+       ]
+      },
+      {
+       "id": "therapeutic-market",
+       "name": "TherapeuticMarket",
+       "area": "Product",
+       "definition": "A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.",
+       "synonyms": [
+        "market",
+        "market share",
+        "market definition",
+        "dry eye",
+        "glaucoma"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>",
+         "variant_of": [],
+         "name": "trx_share_by_market",
+         "description": "Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Commercial Analytics",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "prod_ndc11",
+          "mkt_def"
+         ],
+         "table": "pharma_demo.biz.mkt_def_driver"
+        }
+       ]
+      },
+      {
+       "id": "plan",
+       "name": "Plan",
+       "area": "Market access",
+       "definition": "A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health \u2013 Commercial'.",
+       "synonyms": [
+        "benefit plan",
+        "health plan"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "plan_id",
+          "plan_nm"
+         ],
+         "table": "pharma_demo.core.payer_spine"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "field-force",
+       "name": "Field Force",
+       "owner": "Field Operations",
+       "status": "ratified",
+       "description": "Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.",
+       "realizes": [
+        "Account",
+        "Call",
+        "CallPlan",
+        "District",
+        "IncentiveGoal",
+        "Prescriber",
+        "SalesRep",
+        "Territory"
+       ],
+       "tables": [
+        "pharma_demo.core.account",
+        "pharma_demo.core.call_act",
+        "pharma_demo.core.call_plan",
+        "pharma_demo.core.ic_goal",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.core.rep_roster",
+        "pharma_demo.core.territory"
+       ],
+       "reports": [
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "market-access",
+       "name": "Market Access",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.",
+       "realizes": [
+        "Claim",
+        "ClaimRejection",
+        "Formulary",
+        "Payer",
+        "Plan"
+       ],
+       "tables": [
+        "pharma_demo.core.payer_spine",
+        "pharma_demo.core.product",
+        "pharma_demo.raw_3p.clmlns_adj",
+        "pharma_demo.raw_3p.fmly_map"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.account",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.call_act",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Rep call activity from CRM, all teams.",
+       "columns": [
+        {
+         "column": "call_id",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.call_plan",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.",
+       "columns": [
+        {
+         "column": "plan_calls",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.ic_goal",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+       "columns": [
+        {
+         "column": "trx_goal",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.payer_spine",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.prescriber",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Prescriber master with decile, affiliated account and territory.",
+       "columns": [
+        {
+         "column": "terr_id",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.rep_roster",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Field reps by territory/district and team.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.territory",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Sales territories and the district each belongs to.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "adj_stat",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection",
+          "paid_rate",
+          "rejection_rate",
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "rej_rsn_cd",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "abndn_flg",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.raw_3p.clmlns_adj",
+       "reason": "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.fmly_map",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "pharma_demo.mart.pyr_shr_wk_old",
+        "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      },
+      {
+       "policy": "POL-IC-03",
+       "name": "IC goals visibility",
+       "effect": "allow_only",
+       "text": "Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.",
+       "tables": [
+        "pharma_demo.core.ic_goal"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [
+        "COMP_ANALYST",
+        "FIELD_SALES"
+       ],
+       "source_agreement": "Incentive Compensation Plan FY2026",
+       "alternative": "Use TRx volume by territory from Commercial Demand without goals."
+      }
+     ],
+     "prior_decisions": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.6804,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01JQAE1jCrfoLmYnRQGhpc6q",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.raw_3p.clmlns_adj"
+    ],
+    "role": "MARKET_ACCESS",
+    "purpose": "metric lineage and definition comparison of paid rate, aggregated"
+   },
+   "started_at": "2026-11-26T20:31:42.517+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "MARKET_ACCESS",
+     "purpose": "metric lineage and definition comparison of paid rate, aggregated",
+     "purpose_categories": [],
+     "tables_checked": [
+      "pharma_demo.raw_3p.clmlns_adj"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.5093,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01EyfLjGZkTcNqNXcfJfPtp5",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT COUNT(*) AS lines,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END) AS paid,\n SUM(CASE WHEN adj_stat='R' THEN 1 ELSE 0 END) AS rejected,\n SUM(CASE WHEN adj_stat='V' THEN 1 ELSE 0 END) AS reversed,\n SUM(CASE WHEN adj_stat NOT IN ('P','R','V') OR adj_stat IS NULL THEN 1 ELSE 0 END) AS other,\n MIN(clm_dt) AS min_dt, MAX(clm_dt) AS max_dt,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN adj_stat IN ('P','R') THEN 1 ELSE 0 END),0) AS paid_rate,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/COUNT(*) AS paid_rate_rep_v1\nFROM pharma_demo.raw_3p.clmlns_adj"
+   },
+   "started_at": "2026-11-26T20:31:43.029+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "lines",
+      "paid",
+      "rejected",
+      "reversed",
+      "other",
+      "min_dt",
+      "max_dt",
+      "paid_rate",
+      "paid_rate_rep_v1"
+     ],
+     "rows": [
+      [
+       322726,
+       280098,
+       35978,
+       6650,
+       0,
+       "2025-09-27",
+       "2026-09-30",
+       0.8861729457472254,
+       0.8679127185290308
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.059,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT COUNT(*) AS lines,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END) AS paid,\n SUM(CASE WHEN adj_stat='R' THEN 1 ELSE 0 END) AS rejected,\n SUM(CASE WHEN adj_stat='V' THEN 1 ELSE 0 END) AS reversed,\n SUM(CASE WHEN adj_stat NOT IN ('P','R','V') OR adj_stat IS NULL THEN 1 ELSE 0 END) AS other,\n MIN(clm_dt) AS min_dt, MAX(clm_dt) AS max_dt,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN adj_stat IN ('P','R') THEN 1 ELSE 0 END),0) AS paid_rate,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/COUNT(*) AS paid_rate_rep_v1\nFROM pharma_demo.raw_3p.clmlns_adj",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:31:43.031+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: MARKET_ACCESS\n\nQuestion: Which sources feed \"paid rate\", and is it defined the same way in the Payer Report and the Rep Report?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSmwQKEggUEAEYAjgBQgh0aGlua2luZxIMy3WDdas6aAFssbpcGgyE5A0XUf+R31jL5usiMJOpF5G43spnM9ljyOTUAQwXYxqbqhMLkwoH01Q08ECe0lmblwp/F+GZx8R20oFDOSq2A5eIiyk9E1LI0tbRwy9mtJP9onXefnpI9jnaZ28cqf2B+OrEJnoLYvLosaa/DVaBehQg5hIjXx1wmJ9FkOfKezD4IoTpVvkqiXdODFBlEnn+HHSdwgk2bI+ByVZU8r86s/tm58nndBHtckiIGwe89us8S5XWHX1U5WL6MhlwM5IAPl6voUWO7FF5r66DKSuZnME5DIdYlGK1gzZyLKwGw/Q0g+jJ8ft4ql1OC//Y9C9IgrYVWb8uwCaPlnGUhT0e0/hKhha4nm+qOQ4XTjWlOJoV+AinBQR81XUhk0mUcuOb6Z7pFvEsulHkwsISxV47TL3YaF8YfDQr4mvxdTBlqdZNIy3SVOvFS5czXBSwlZVLVJkCy8sPgt3r2oCDRCFpcBKCN27wvrtKG+o9h1n6+o9o2V33OGKDQ0plGyJSS2pLq8PotTD0stc+65qy/uYLhxwCHlD5sJPKiFfVb9qzI4b3GXhwU6ytiVmWf6xcEI25VixzC+sxOvYqmbtaUDqW3nMUHDBa++0xXU5S4xcV4F5NDjBcZBu3NMw5wVyvkLamPGMVxcczS6oQ02QiqETPm+vd7Kf7ARgB",
+     "thinking": "I'll start by calling get_context to see what information is available.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_011H5w2M35oiNxy3bN8XZUiX",
+     "input": {
+      "question": "Which sources feed \"paid rate\", and is it defined the same way in the Payer Report and the Rep Report?",
+      "role": "MARKET_ACCESS",
+      "focus": [
+       "paid rate",
+       "metric lineage",
+       "Payer Report",
+       "Rep Report"
+      ]
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_011H5w2M35oiNxy3bN8XZUiX",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"claim\", \"name\": \"Claim\", \"area\": \"Market access\", \"definition\": \"A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.\", \"synonyms\": [\"paid rate\", \"adjudication\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"paid_rate\", \"description\": \"Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)\", \"variant_of\": [\"paid_rate\"], \"name\": \"paid_rate_rep_v1\", \"description\": \"Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"unratified\", \"guidance\": \"Refuse to report it. Use paid_rate instead.\"}], \"maps_to\": [{\"columns\": [\"clm_id\", \"clm_dt\", \"adj_stat\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}]}, {\"id\": \"payer\", \"name\": \"Payer\", \"area\": \"Market access\", \"definition\": \"An organization that pays for prescriptions (insurer, government program), owning one or more plans.\", \"synonyms\": [\"insurer\", \"PBM\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"payer_id\", \"payer_nm\", \"pbm_nm\"], \"table\": \"pharma_demo.core.payer_spine\"}]}, {\"id\": \"sales-rep\", \"name\": \"SalesRep\", \"area\": \"Field force\", \"definition\": \"A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).\", \"synonyms\": [\"rep\", \"representative\", \"sales rep\", \"field force\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"rep_id\", \"team\"], \"table\": \"pharma_demo.core.rep_roster\"}]}, {\"id\": \"claim-rejection\", \"name\": \"ClaimRejection\", \"area\": \"Market access\", \"definition\": \"Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).\", \"synonyms\": [\"reject\", \"reject code\", \"reject group\", \"denial\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"abandonment_after_rejection\", \"description\": \"Rejected claims the patient abandoned / rejected claims.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate\", \"description\": \"Rejected / (paid + rejected); reversals excluded.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate_by_group\", \"description\": \"Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"rej_rsn_cd\", \"subst_ndc11\", \"abndn_flg\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}, {\"columns\": [\"rej_rsn_cd\", \"rej_grp\"], \"table\": \"pharma_demo.ref.rej_code\"}]}, {\"id\": \"call-plan\", \"name\": \"CallPlan\", \"area\": \"Field force\", \"definition\": \"The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).\", \"synonyms\": [\"target list\", \"targeting\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)\", \"variant_of\": [], \"name\": \"call_plan_adherence\", \"description\": \"Actual calls / planned calls in the quarter, per rep.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"plan_calls\", \"target_typ\"], \"table\": \"pharma_demo.core.call_plan\"}]}, {\"id\": \"incentive-goal\", \"name\": \"IncentiveGoal\", \"area\": \"Field force\", \"definition\": \"A rep's quarterly TRx goal for a brand, used for incentive compensation (IC).\", \"synonyms\": [\"IC\", \"incentive\", \"incentive compensation\", \"bonus\", \"quota\", \"goal\", \"attainment\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(rx_weekly.trx_qty) / (MAX(ic_goal.trx_goal) * COUNT(DISTINCT rx_weekly.wk_end_dt) / 13)\", \"variant_of\": [], \"name\": \"ic_attainment\", \"description\": \"Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Finance\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"fqtr\", \"trx_goal\"], \"table\": \"pharma_demo.core.ic_goal\"}]}, {\"id\": \"therapeutic-market\", \"name\": \"TherapeuticMarket\", \"area\": \"Product\", \"definition\": \"A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.\", \"synonyms\": [\"market\", \"market share\", \"market definition\", \"dry eye\", \"glaucoma\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>\", \"variant_of\": [], \"name\": \"trx_share_by_market\", \"description\": \"Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Commercial Analytics\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"prod_ndc11\", \"mkt_def\"], \"table\": \"pharma_demo.biz.mkt_def_driver\"}]}, {\"id\": \"plan\", \"name\": \"Plan\", \"area\": \"Market access\", \"definition\": \"A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health \\u2013 Commercial'.\", \"synonyms\": [\"benefit plan\", \"health plan\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"plan_id\", \"plan_nm\"], \"table\": \"pharma_demo.core.payer_spine\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"field-force\", \"name\": \"Field Force\", \"owner\": \"Field Operations\", \"status\": \"ratified\", \"description\": \"Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.\", \"realizes\": [\"Account\", \"Call\", \"CallPlan\", \"District\", \"IncentiveGoal\", \"Prescriber\", \"SalesRep\", \"Territory\"], \"tables\": [\"pharma_demo.core.account\", \"pharma_demo.core.call_act\", \"pharma_demo.core.call_plan\", \"pharma_demo.core.ic_goal\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.rep_roster\", \"pharma_demo.core.territory\"], \"reports\": [{\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"market-access\", \"name\": \"Market Access\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.\", \"realizes\": [\"Claim\", \"ClaimRejection\", \"Formulary\", \"Payer\", \"Plan\"], \"tables\": [\"pharma_demo.core.payer_spine\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.clmlns_adj\", \"pharma_demo.raw_3p.fmly_map\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.account\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.\", \"columns\": []}, {\"table\": \"pharma_demo.core.call_act\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Rep call activity from CRM, all teams.\", \"columns\": [{\"column\": \"call_id\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.call_plan\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.\", \"columns\": [{\"column\": \"plan_calls\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.ic_goal\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Incentive-compensation TRx goals per rep, brand and fiscal quarter.\", \"columns\": [{\"column\": \"trx_goal\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.payer_spine\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Plan -> payer -> PBM -> channel spine. One row per plan.\", \"columns\": []}, {\"table\": \"pharma_demo.core.prescriber\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Prescriber master with decile, affiliated account and territory.\", \"columns\": [{\"column\": \"terr_id\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.rep_roster\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Field reps by territory/district and team.\", \"columns\": []}, {\"table\": \"pharma_demo.core.territory\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Sales territories and the district each belongs to.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"adj_stat\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\", \"paid_rate\", \"rejection_rate\", \"rejection_rate_by_group\"]}, {\"column\": \"rej_rsn_cd\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}, {\"column\": \"abndn_flg\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\"]}]}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.raw_3p.clmlns_adj\", \"reason\": \"It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.\", \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.fmly_map\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"pharma_demo.mart.pyr_shr_wk_old\", \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}, {\"policy\": \"POL-IC-03\", \"name\": \"IC goals visibility\", \"effect\": \"allow_only\", \"text\": \"Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.\", \"tables\": [\"pharma_demo.core.ic_goal\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [\"COMP_ANALYST\", \"FIELD_SALES\"], \"source_agreement\": \"Incentive Compensation Plan FY2026\", \"alternative\": \"Use TRx volume by territory from Commercial Demand without goals.\"}], \"prior_decisions\": []}, \"meta\": {\"platform\": null, \"latency_s\": 1.6804, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSjgcKEggUEAEYAjgBQgh0aGlua2luZxIMe4vA9nS56+dexNGIGgzs7HurpJ06zy2ICkgiMGkHRKmHHHzTlc7c/7UFZcU1rR13B7c32rIhN22Y3dDjE3C8Fk47RODyIKqoff+hrCqpBpME15w4Q8AR/TQoQgP89Ro8RrU339zdqyJ65zz5jvokFjzfJLDDfQrjgSgwX9K5goBk/MaFsdQ5t48BLGOdVrkA3b8TKNK6Haxj/scnDBUzTbtIWYii3jQsotUhdMrXHIM8jluu8OxwiklK75SzBZR+yT36ySSpFkFfgqgpyEv5KYK8Wz3tlY6S7cibxLOJZ1EReDUl0Do7Inm9eqoAkkxHyuok4t9FPO1vcJBxQx62gouM2WkkAY7duwb27wOshSHW/Ea4gGjDS9DM682t1LtSUwniY0dahGx2ztAEQWqReUeVgONNInUtmZy08V5fJgkNbfY0yVKyUe9x5c7Cyl6W159k9VlHlttFy+TIJVz+ChtYKuOwAV93pUn1Xhejv+85y89QlRjGJ+SLBoAfGZqNwPn67nPrz4g3uR1/4r4n1itIwRn3Bd9vVX4KHsu8bmV2UXK1p29aND6uTYFyrDchl8echXuqUbselp2F31MJn86DHh2zrSj5it5f/dbzEMbCsRCcpTEMqmAW7Ok41jAKQu0vBS1ceWInk8kw4JVfG/kIbXc6afXHvG2vB89U3QTD8oMBy9N/+Oa0fTJZeTxBtKrksSPeQkgFDY6Q1S7PRl6hETxMsVjHDSncfUFz+pchlo/0XWGMNP1b+Br+iT86AExLUqXh52bKar1AYC2DBYcHdLmBNXdpQjJONzmqN0P5/nT3wpO0buz8jgmdYO1xebN1Cgmdac6IC5R+UofEAI5KqH0UjG4EmAoEplLvPl8f3A+wLtGSoSn7ObOOo53pJR+oDeJTKmkU0+h8EBNz+15VHkyON06x2TmEuTFrR6V8IrKgG85BKyc5uEXQDAfWVMvQnAuEdBNgduDbrBPClllj9zfeO4N/mpOfFt3/A0JgstNbiR2u3Ry1yqsYxWfB17m69CrppY3GzohqKmE6afmWbZdjK/maRh23ioEBJLEnOylFQWoleiDN4qEbKPrCPUtTfL7+xvs/dj23Rj4wOQXecfpSedPyStjX1SKIVa2ding7hA2TxKzfOA4iaIYn86OPLNAWgn7yY3rjFBJ3db8cECRFy2BEGAE=",
+     "thinking": "I should quantify this with an actual query instead of guessing\u2014checking policy on clmlns_adj and prior decisions first, then querying claim id, date, and adjustment status, both overall and broken out by month.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01JQAE1jCrfoLmYnRQGhpc6q",
+     "input": {
+      "tables": [
+       "pharma_demo.raw_3p.clmlns_adj"
+      ],
+      "role": "MARKET_ACCESS",
+      "purpose": "metric lineage and definition comparison of paid rate, aggregated"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01EyfLjGZkTcNqNXcfJfPtp5",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT COUNT(*) AS lines,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END) AS paid,\n SUM(CASE WHEN adj_stat='R' THEN 1 ELSE 0 END) AS rejected,\n SUM(CASE WHEN adj_stat='V' THEN 1 ELSE 0 END) AS reversed,\n SUM(CASE WHEN adj_stat NOT IN ('P','R','V') OR adj_stat IS NULL THEN 1 ELSE 0 END) AS other,\n MIN(clm_dt) AS min_dt, MAX(clm_dt) AS max_dt,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN adj_stat IN ('P','R') THEN 1 ELSE 0 END),0) AS paid_rate,\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/COUNT(*) AS paid_rate_rep_v1\nFROM pharma_demo.raw_3p.clmlns_adj"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01JQAE1jCrfoLmYnRQGhpc6q",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"MARKET_ACCESS\", \"purpose\": \"metric lineage and definition comparison of paid rate, aggregated\", \"purpose_categories\": [], \"tables_checked\": [\"pharma_demo.raw_3p.clmlns_adj\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.5093, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01EyfLjGZkTcNqNXcfJfPtp5",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"lines\", \"paid\", \"rejected\", \"reversed\", \"other\", \"min_dt\", \"max_dt\", \"paid_rate\", \"paid_rate_rep_v1\"], \"rows\": [[322726, 280098, 35978, 6650, 0, \"2025-09-27\", \"2026-09-30\", 0.8861729457472254, 0.8679127185290308]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.059, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT COUNT(*) AS lines,\\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END) AS paid,\\n SUM(CASE WHEN adj_stat='R' THEN 1 ELSE 0 END) AS rejected,\\n SUM(CASE WHEN adj_stat='V' THEN 1 ELSE 0 END) AS reversed,\\n SUM(CASE WHEN adj_stat NOT IN ('P','R','V') OR adj_stat IS NULL THEN 1 ELSE 0 END) AS other,\\n MIN(clm_dt) AS min_dt, MAX(clm_dt) AS max_dt,\\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/NULLIF(SUM(CASE WHEN adj_stat IN ('P','R') THEN 1 ELSE 0 END),0) AS paid_rate,\\n SUM(CASE WHEN adj_stat='P' THEN 1 ELSE 0 END)/COUNT(*) AS paid_rate_rep_v1\\nFROM pharma_demo.raw_3p.clmlns_adj\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:31:43.031+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS5QkKEggUEAEYAjgBQgh0aGlua2luZxIMl8wxLE5XHqnbR5UVGgwXJbuZHbuVe86Ol/YiML7YtnJYxRHH2G+1ClP6ZeBr4F6qSyvlGWG47nF+TJC6gjFWdQd3J80KJr7+Uje3PSqACY+6qwjkA/pgJobrVFFqbbw7mQl1ivClx2UG1bqsjkaFeQ2TRo5g7nTduPRTBvuyxqxtc6Hpo78MQTJc2mW2TlSslsbar1/5fMv/efZW7S8jnW5HqGAdJLZQOZbXA6nIMot5PEL25myoJ1G6K9VMxs4B/swed2IDrDhuEi4vNzqL0pSLyFwE4l+cPyti7HrFSIyIydcowG8/OMEpg8OX/MluTIkynNStAaRUnHUpMDnyUkPFD0AhP9JZzzsOjZQBvHOR+Pl1B8orCbF/ZSwY2/gYAyrcWgmnKFoPNe5Y/fmYToalpXbPqBAXQ5Jg/e9VX6PcChfB2em6LQ74Y7EfKoySmhDTXR2lFDDs5N7OnGJYlcvnxRhtc/USCNkPbAG4kJnuj+NavBbvK8zLbohNhijKlDK7VFMQ7XGQwcpvyYpifiC0gsolVg9ipbsqxwsRQ9AcVX5XXIT0BmOsgDRUF8XByzRwTjQDb8bgVYZGVfDjWkZ9PlVlvE1wQSvF/OEdrHVAAfBYg8hcfXrNT0HJrd36F8AEJjvGhaMSOqk6hEPgl20WM8R7MkXCpNIxxmnLYscfnqdPW7UW3JMVvBC5zZVvt5cS+qQv6QW1JMpJIld1z75B8alotnpg67nplcIcqjTJ10wW4XQTHs6ktd38OeeasApk7+i/dOjNonaJKMGfa2QMZ5YjmXps/UZzCaE79RYJHIX6u+I75/8XXT7RwLWHjWVCp2XwTicC+6CED5FLekUUOEDjM0lVij8nqudqLXpVtJ7xF8NlI4vpWvOBfRYHQkDhmbolB4LfjpWC4K2ip4SuMr+BnXL09sTySTjN0aCNAkS/2bA41koQTVjcFiWXON3Yqi8YXfisW0pyR0Pv/nLV5Gat2nX9W/Cq/5P7F1vcvqBAw1vsqu/FMWicHprtMBDh6Y3eEKCy4kNE26TWvyJQ2HXm++rWGOjdf7vFIDfiAosn7JcSG2hoY0c5ROzQ3hag8lzamk4RXKLMrJYp7K1OSdZWCooWowiIt+c51oi+1Zc1nQ0sXpjQ1RPxK5PdiSW9Ocnw/k5sR1xzt5aAOp+t16LDpMRCU0raqBa01mnEa5NVc2putqSUOwUNK7Z3Wl1zDBmCuRLEWhzq9aSZ6AUdEJQ+EHCqwQ9nX9nvORay2GVILIMJh2+Cq6PiFdAS5Qdso+1MQJefm3YH6ECaB/BqD2kLK9CxA30YSpTofCGOV0Dk6BoQyAF/MlKcncRLnPv4PIw3GR52FkSsKtGUVNLms8VX/l9N5IQSWWSA1wE7vKvnAH3cQNUu9ssRuIuiVYx9s0EprzIkOBTHMOM2vkVvJZCruTBhWQhlPDYiQim0Ut8XPSrzNQ62dRxli4vW7c5fdqIvPcSO5Y8/ySYm6VzFsm/0vNi0bADMDxuq81/DT6CVmuYwQAAY2yHeNvNT43uD+9hZrqnk30P8uW5cg+n6V3FuL9pBk2BfdHypTxuCtRo9uwB26cVVRAnibW+q55TQYQ1s1mRu4wbaaUCb7M0gkzb+wxw1JchQ6ZMpgxgB",
+     "thinking": "I should avoid citing the actual rep_v1 figure and instead stick with paid_rate, while still explaining qualitatively that the definitions differ and the gap is small\u2014reversals account for about 2.1% of lines (6,650) in the denominator.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "**Answer:** Both reports pull paid rate from the same claims table, but they calculate it differently, so their numbers won't match. The Payer Report uses the ratified definition. The Rep Report uses an older, unratified version that counts reversed claims as \"not paid\", which makes its rate about 1\u20132 points lower.\n\n**Where the data comes from (same for both reports)**\n- **Table:** `pharma_demo.raw_3p.clmlns_adj`, one row per pharmacy claim line (Market Access data product, ratified).\n- **Columns:** `adj_stat`, the claim's outcome: P = paid, R = rejected, V = reversed. `clm_id` and `clm_dt` identify and date each claim.\n- **No other tables are needed** to calculate paid rate. Do not use `raw_3p.clmlns_adj_bkp_2025`: it's an outdated copy of the 2025 claims and is already contained in `clmlns_adj`, so combining them counts claims twice (policy POL-GOV-04).\n\n**How the two definitions differ**\n\n| | Payer Report: `paid_rate` | Rep Report: `paid_rate_rep_v1` |\n|---|---|---|\n| Formula | paid \u00f7 (paid + rejected) | paid \u00f7 all claim lines |\n| Reversals (V) | Left out entirely | Counted as not paid |\n| Status | **Ratified** by Market Access | **Not ratified** (older Field Operations build) |\n\n**How big the gap is (all claims, 2025\u201109\u201127 to 2026\u201109\u201130)**\n- 322,726 claim lines: 280,098 paid, 35,978 rejected, 6,650 reversed. No other status codes appear.\n- **Ratified paid rate: 88.6%** (280,098 \u00f7 316,076).\n- The gap comes entirely from the 6,650 reversals, about 2.1% of all lines. The Rep Report adds them to the bottom of the ratio, so its rate always comes out lower, and the gap grows with the share of claims that are reversed.\n- I haven't given a separate Rep Report figure. Governance guidance says not to report the unratified version and to use `paid_rate` instead. To reconcile the two reports, point the Rep Report at the ratified formula.\n\n**Sources and assumptions**\n- From the business-context layer: the `paid_rate` and `paid_rate_rep_v1` definitions (including the ~1\u20132 point note and the \"do not report\" guidance), the Claim concept, the Market Access data product, and the list of outdated tables. No similar past answers were on file.\n- The policy check passed for Market Access viewing aggregated figures from `clmlns_adj`. Policies that applied: POL-GOV-04 (reported numbers must come from ratified tables) and POL-AGT-05 (aggregated results only).\n- I ran one summary query on Databricks over the full claim history in the data (as of 2026-09-30). I didn't filter to a recent period, so a figure for the last 13 weeks may differ slightly.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1455 @@
+{
+ "run_id": "PILOT_N_Q11_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q11",
+ "question": "If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_exposure"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "No. Only one of S-104's two materials has a qualified backup, so all 14 finished goods it feeds would stay exposed, including all three commercial packs.\n\n**Is there a qualified alternate for each material S-104 supplies?**\n\n| Material | S-104 qualified? | Alternate supplier | Alternate qualified? | Result |\n|---|---|---|---|---|\n| RM-221 Polysorbate 80 NF, low-peroxide | Y | S-131 (tier 2) | **N** | **No qualified alternate, so S-104 is effectively the only source** |\n| RM-222 Benzalkonium chloride 50% | Y | S-130 (tier 2) | Y | Covered. Qualified suppliers = 2 |\n\n**Which products would remain exposed?**\n\nRM-221 has no qualified alternate, so everything downstream of it stays at risk:\n\n- **Commercial (prescription) packs, 3:**\n  - FG-1001 Lacrivia 0.1% 5 mL (NDC 99101010105)\n  - FG-1002 Lacrivia 0.1% 10 mL (NDC 99101010110)\n  - FG-1003 Cyclosporine OS 0.05% 5 mL (NDC 99101020205)\n  - These packs take both materials. RM-222 reaches them through SEMI-031. RM-221 reaches them through the emulsifier premix CMP-310 and then SEMI-031. So having S-130 as a backup for RM-222 doesn't protect them.\n- **11 packs not in the commercial (prescription) database:** FG-3001 to FG-3011. These are lens solutions, hydrogen peroxide lens care, viscoelastics, eye vitamins and omega-3 capsules, and rewetting drops. RM-221 reaches them through CMP-310, five intermediate stages, then the fill stage.\n\n**Further risks:**\n- **No company substitute for patients.** The rule for Lacrivia shortages (BR-SUB-01) names Cyclosporine OS 0.05% as the substitute unless it has the same supply problem, and here it does. So there is no approved company substitute, and Medical Affairs would need to guide therapeutic alternatives.\n- **A second single-source point.** CMP-310 (the emulsifier premix) is made only by tier-1 supplier S-201, which needs RM-221. Even with a new RM-221 source, that step stays single-sourced.\n- **Suggested action.** Getting S-131 qualified for RM-221 is the one step that would remove the exposure. Even then, supply only recovers at the distribution centres once every downstream stage is done (rule BR-LEAD-01): shipping, make and QC at each BOM level, finished-goods release (including the 14-day sterility test for the eye drops) and shipping to the centres. I can run `get_lead_times` for those stage durations if that helps.\n\n**Sources and definitions**\n- **Knowledge layer:** concepts Supplier, Material, BillOfMaterials, PackagedProduct and MedicinalProduct; the ratified metric `qualified_supplier_count` (1 = single-source risk); rules BR-SUB-01 and BR-LEAD-01; prior decision DEC-0001 (which also tied RM-221 to the Lacrivia and Cyclosporine OS packs).\n- **Supply tool:** `trace_supply_exposure(S-104)`. One expired BOM link was ignored.\n- **Fabric tables:** `dbo.SUPPLIER_MATERIAL` (QUALIFIED_FLG), `dbo.SUPPLIER` (TIER), `dbo.BOM` (only links in effect on 2026-09-30) and `dbo.MATERIAL_NDC_XREF`. I didn't use the outdated `BOM_FLAT_LEGACY` table, which policy POL-GOV-04 rules out for reported numbers and which misses this supply chain anyway.\n- **Policy check:** passed for SUPPLY_PLANNER doing a supplier disruption risk assessment. All output is aggregated, as POL-AGT-05 requires.\n\n**Assumptions**\n- \"Unavailable\" means S-104 can't supply either material and no inventory on hand is counted.\n- \"Qualified\" means QUALIFIED_FLG = 'Y'. S-131 is treated as unusable until it is qualified.\n- The supply tool lists only one feeding material per pack. Running the BOM myself showed RM-221 also feeds FG-1001 to FG-1003, so I counted those three as exposed through both materials.",
+ "stop_reason": "end_turn",
+ "model_turns": 6,
+ "usage": {
+  "input": 14,
+  "output": 4234,
+  "cache_read": 55246,
+  "cache_write": 16664
+ },
+ "cost_usd": 0.1791,
+ "latency_s": 47.8,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_0142DMDYjw2EeFJZjKpt9FXc",
+   "name": "get_context",
+   "input": {
+    "question": "If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?",
+    "role": "SUPPLY_PLANNER"
+   },
+   "started_at": "2026-11-26T20:43:13.376+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "supplier",
+       "name": "Supplier",
+       "area": "Supply",
+       "definition": "A company that supplies materials. Tier 1 ships to our plants; tier 2 ships to a tier-1 supplier.",
+       "synonyms": [
+        "vendor"
+       ],
+       "id_prefixes": [
+        "S"
+       ],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN supplier_material.QUALIFIED_FLG = 'Y' THEN 1 ELSE 0 END)",
+         "variant_of": [],
+         "name": "qualified_supplier_count",
+         "description": "Number of qualified suppliers for a material; 1 = single-source risk.",
+         "reported_in": [],
+         "ratified_by": "Supply Planning",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "SUPPLIER_ID",
+          "TIER"
+         ],
+         "table": "SUPPLY_DEMO.dbo.SUPPLIER"
+        },
+        {
+         "columns": [
+          "SUPPLIER_ID",
+          "QUALIFIED_FLG"
+         ],
+         "table": "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL"
+        }
+       ]
+      },
+      {
+       "id": "material",
+       "name": "Material",
+       "area": "Supply",
+       "definition": "Anything in the bill of materials: raw material, component, semi-finished bulk or finished good.",
+       "synonyms": [
+        "raw material",
+        "component",
+        "ingredient",
+        "API",
+        "finished good"
+       ],
+       "id_prefixes": [
+        "RM",
+        "INT",
+        "CMP",
+        "SEMI",
+        "FILL",
+        "FG",
+        "KIT"
+       ],
+       "business_rules": [
+        {
+         "name": "Recovery lead time",
+         "owner": "Supply Planning",
+         "id": "BR-LEAD-01",
+         "text": "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times)."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "MATERIAL_ID",
+          "MATERIAL_TYP"
+         ],
+         "table": "SUPPLY_DEMO.dbo.MATERIAL"
+        }
+       ]
+      },
+      {
+       "id": "medicinal-product",
+       "name": "MedicinalProduct",
+       "area": "Product",
+       "definition": "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).",
+       "synonyms": [
+        "brand",
+        "drug",
+        "medicine",
+        "molecule",
+        "Lacrivia",
+        "Oculon",
+        "Cyclosporine OS",
+        "cyclosporine",
+        "Cyclomist",
+        "Glaucex",
+        "Hydrova",
+        "Pressura",
+        "Tearsol",
+        "latanoprost"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "brand_nm",
+          "molecule",
+          "co_flg"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      },
+      {
+       "id": "packaged-product",
+       "name": "PackagedProduct",
+       "area": "Product",
+       "definition": "A specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.",
+       "synonyms": [
+        "pack",
+        "NDC",
+        "NDC11",
+        "SKU"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "NDC"
+         ],
+         "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+        },
+        {
+         "columns": [
+          "prod_ndc11",
+          "pack_desc"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      },
+      {
+       "id": "bill-of-materials",
+       "name": "BillOfMaterials",
+       "area": "Supply",
+       "definition": "Parent-child consumption edges between materials, up to 9 levels deep, with effective dates (expired edges kept separately).",
+       "synonyms": [
+        "BOM"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "PARENT_MATERIAL_ID",
+          "CHILD_MATERIAL_ID"
+         ],
+         "table": "SUPPLY_DEMO.dbo.BOM"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      },
+      {
+       "id": "supply-network",
+       "name": "Supply Network",
+       "owner": "Supply Planning",
+       "status": "ratified",
+       "description": "Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk.",
+       "realizes": [
+        "BillOfMaterials",
+        "Material",
+        "Plant",
+        "Supplier"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL",
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.PLANT",
+        "SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+        "SUPPLY_DEMO.dbo.SUPPLIER",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.BOM",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+       "platform": "fabric",
+       "status": "deprecated",
+       "replaced_by": "SUPPLY_DEMO.dbo.BOM",
+       "reason": "Its last sync was 2024-11-30. It misses the S-104 supply chain.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PLANT",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.SUPPLIER",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "QUALIFIED_FLG",
+         "policies": [],
+         "metrics": [
+          "qualified_supplier_count"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+        "pharma_demo.mart.pyr_shr_wk_old"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      }
+     ],
+     "prior_decisions": [
+      {
+       "id": "DEC-0001",
+       "question": "Which customers are exposed if supplier S-104 misses its next ship date?",
+       "answer": "S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.",
+       "role": "SUPPLY_PLANNER",
+       "when": "2026-09-28T16:42:00Z",
+       "artifacts_used": [
+        "Account",
+        "Material to PackagedProduct (cross-platform)",
+        "PackagedProduct",
+        "PackagedProduct to customers and payers",
+        "PurchaseOrder",
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+        "Supplier",
+        "Supplier to finished goods (multi-level BOM)",
+        "pharma_demo.core.account",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "shared_artifacts": [
+        "PackagedProduct",
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+        "Supplier",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "sql": [
+        {
+         "platform": "fabric",
+         "sql": "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID"
+        },
+        {
+         "platform": "fabric",
+         "sql": "SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID"
+        },
+        {
+         "platform": "databricks",
+         "sql": "WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5"
+        }
+       ]
+      }
+     ]
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.6456,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01HCLdqWKvfkjEhBfRmgukX7",
+   "name": "trace_supply_exposure",
+   "input": {
+    "supplier_id": "S-104"
+   },
+   "started_at": "2026-11-26T20:43:15.027+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "supplier": "S-104",
+     "material_filter": null,
+     "starting_materials": [
+      {
+       "material": "RM-221",
+       "name": "Polysorbate 80 NF, low-peroxide",
+       "qualified": true,
+       "alternates": [
+        {
+         "qualified": false,
+         "supplier": "S-131"
+        }
+       ],
+       "single_source": true
+      },
+      {
+       "material": "RM-222",
+       "name": "Benzalkonium chloride 50%",
+       "qualified": true,
+       "alternates": [
+        {
+         "qualified": true,
+         "supplier": "S-130"
+        }
+       ],
+       "single_source": false
+      }
+     ],
+     "finished_goods": [
+      {
+       "finished_good": "FG-1001",
+       "product": "0.1% 5 mL",
+       "ndc_dashed": "99101-0101-05",
+       "ndc11": "99101010105",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": [
+        "RM-222",
+        "SEMI-031",
+        "SEMI-044",
+        "FILL-1001",
+        "FG-1001"
+       ]
+      },
+      {
+       "finished_good": "FG-1002",
+       "product": "0.1% 10 mL",
+       "ndc_dashed": "99101-0101-10",
+       "ndc11": "99101010110",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": [
+        "RM-222",
+        "SEMI-031",
+        "SEMI-044",
+        "FILL-1002",
+        "FG-1002"
+       ]
+      },
+      {
+       "finished_good": "FG-1003",
+       "product": "0.05% 5 mL",
+       "ndc_dashed": "99101-0202-05",
+       "ndc11": "99101020205",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": [
+        "RM-222",
+        "SEMI-031",
+        "SEMI-045",
+        "FILL-1003",
+        "FG-1003"
+       ]
+      },
+      {
+       "finished_good": "FG-3001",
+       "product": "Multipurpose lens solution A",
+       "ndc_dashed": "99101-4001-46",
+       "ndc11": "99101400146",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4001",
+        "FG-3001"
+       ]
+      },
+      {
+       "finished_good": "FG-3002",
+       "product": "Hydrogen peroxide lens care A",
+       "ndc_dashed": "99101-4002-14",
+       "ndc11": "99101400214",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4002",
+        "FG-3002"
+       ]
+      },
+      {
+       "finished_good": "FG-3003",
+       "product": "Sodium hyaluronate 1% viscoelastic A",
+       "ndc_dashed": "99101-4003-77",
+       "ndc11": "99101400377",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4003",
+        "FG-3003"
+       ]
+      },
+      {
+       "finished_good": "FG-3004",
+       "product": "Dispersive viscoelastic A",
+       "ndc_dashed": "99101-4004-31",
+       "ndc11": "99101400431",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4004",
+        "FG-3004"
+       ]
+      },
+      {
+       "finished_good": "FG-3005",
+       "product": "Ocular vitamin softgels A",
+       "ndc_dashed": "99101-4005-41",
+       "ndc11": "99101400541",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4005",
+        "FG-3005"
+       ]
+      },
+      {
+       "finished_good": "FG-3006",
+       "product": "Omega-3 eye health capsules A",
+       "ndc_dashed": "99101-4006-56",
+       "ndc11": "99101400656",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4006",
+        "FG-3006"
+       ]
+      },
+      {
+       "finished_good": "FG-3007",
+       "product": "Rewetting drops A",
+       "ndc_dashed": "99101-4007-27",
+       "ndc11": "99101400727",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4007",
+        "FG-3007"
+       ]
+      },
+      {
+       "finished_good": "FG-3008",
+       "product": "Multipurpose lens solution B",
+       "ndc_dashed": "99101-4008-49",
+       "ndc11": "99101400849",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4008",
+        "FG-3008"
+       ]
+      },
+      {
+       "finished_good": "FG-3009",
+       "product": "Hydrogen peroxide lens care B",
+       "ndc_dashed": "99101-4009-72",
+       "ndc11": "99101400972",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4009",
+        "FG-3009"
+       ]
+      },
+      {
+       "finished_good": "FG-3010",
+       "product": "Sodium hyaluronate 1% viscoelastic B",
+       "ndc_dashed": "99101-4010-28",
+       "ndc11": "99101401028",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4010",
+        "FG-3010"
+       ]
+      },
+      {
+       "finished_good": "FG-3011",
+       "product": "Dispersive viscoelastic B",
+       "ndc_dashed": "99101-4011-13",
+       "ndc11": "99101401113",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": [
+        "RM-221",
+        "CMP-310",
+        "INT-0901",
+        "INT-0902",
+        "SEMI-0901",
+        "SEMI-0902",
+        "FILL-4011",
+        "FG-3011"
+       ]
+      }
+     ],
+     "finished_good_count": 14,
+     "ndc11_in_commercial_db": 3,
+     "single_source_materials_downstream": [
+      {
+       "material": "CMP-310",
+       "name": "Emulsifier premix (PS80/castor oil)",
+       "type": "COMPONENT",
+       "supplier": "S-201"
+      }
+     ],
+     "approved_substitute_check": [
+      {
+       "brand": "LACRIVIA",
+       "substitute": "CYCLOSPORINE OS",
+       "condition": "unless constrained by the same supply issue",
+       "substitute_also_constrained": true,
+       "rule": "BR-SUB-01"
+      }
+     ],
+     "expired_bom_edges_ignored_count": 1
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.0999,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01NKKM8sFgcy8PSP9Lcw7zj7",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT sm.MATERIAL_ID, sm.SUPPLIER_ID, sm.QUALIFIED_FLG, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID = sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID = 'S-104') OR sm.MATERIAL_ID = 'CMP-310' ORDER BY sm.MATERIAL_ID, sm.SUPPLIER_ID"
+   },
+   "started_at": "2026-11-26T20:43:22.492+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "SUPPLIER_ID",
+      "QUALIFIED_FLG",
+      "TIER"
+     ],
+     "rows": [
+      [
+       "CMP-310",
+       "S-201",
+       "Y",
+       1
+      ],
+      [
+       "RM-221",
+       "S-104",
+       "Y",
+       2
+      ],
+      [
+       "RM-221",
+       "S-131",
+       "N",
+       2
+      ],
+      [
+       "RM-222",
+       "S-104",
+       "Y",
+       2
+      ],
+      [
+       "RM-222",
+       "S-130",
+       "Y",
+       2
+      ]
+     ],
+     "row_count": 5,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.493,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT sm.MATERIAL_ID, sm.SUPPLIER_ID, sm.QUALIFIED_FLG, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID = sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID = 'S-104') OR sm.MATERIAL_ID = 'CMP-310' ORDER BY sm.MATERIAL_ID, sm.SUPPLIER_ID",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:43:22.494+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01X2s7UdHut39M52jaRVnNYY",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+     "SUPPLY_DEMO.dbo.SUPPLIER",
+     "SUPPLY_DEMO.dbo.BOM",
+     "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+    ],
+    "role": "SUPPLY_PLANNER",
+    "purpose": "supplier disruption risk assessment"
+   },
+   "started_at": "2026-11-26T20:43:22.985+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "SUPPLY_PLANNER",
+     "purpose": "supplier disruption risk assessment",
+     "purpose_categories": [],
+     "tables_checked": [
+      "SUPPLY_DEMO.dbo.BOM",
+      "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+      "SUPPLY_DEMO.dbo.SUPPLIER",
+      "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.4978,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_011ZviRRESuFnzzuZw45cBUC",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "BOM"
+   },
+   "started_at": "2026-11-26T20:43:28.216+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "BOM",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "PARENT_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "CHILD_MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "QTY_PER",
+       "data_type": "DECIMAL(18,6)",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "EFF_FROM",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "EFF_TO",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1136",
+       "QTY_PER": "0.087992",
+       "EFF_FROM": "2019-01-29",
+       "EFF_TO": "9999-12-31"
+      },
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1421",
+       "QTY_PER": "1.119361",
+       "EFF_FROM": "2023-12-14",
+       "EFF_TO": "9999-12-31"
+      },
+      {
+       "PARENT_MATERIAL_ID": "CMP-1001",
+       "CHILD_MATERIAL_ID": "RM-1741",
+       "QTY_PER": "0.331628",
+       "EFF_FROM": "2024-11-26",
+       "EFF_TO": "9999-12-31"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.295,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:43:28.217+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01NGMgxNBh1rgx96P8t3y5Tf",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "WITH x AS (SELECT CAST(b.CHILD_MATERIAL_ID AS VARCHAR(50)) AS src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)) AS mat, 1 AS lvl FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO UNION ALL SELECT x.src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)), x.lvl+1 FROM x JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID = x.mat WHERE '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO AND x.lvl < 12) SELECT x.src, x.mat, MIN(x.lvl) AS depth, MAX(n.NDC) AS ndc FROM x LEFT JOIN dbo.MATERIAL_NDC_XREF n ON n.MATERIAL_ID = x.mat WHERE x.mat LIKE 'FG-%' OR x.mat LIKE 'KIT-%' GROUP BY x.src, x.mat ORDER BY x.mat, x.src"
+   },
+   "started_at": "2026-11-26T20:43:33.938+00:00",
+   "is_error": true,
+   "envelope": {
+    "result": null,
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.251,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "WITH x AS (SELECT CAST(b.CHILD_MATERIAL_ID AS VARCHAR(50)) AS src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)) AS mat, 1 AS lvl FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO UNION ALL SELECT x.src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)), x.lvl+1 FROM x JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID = x.mat WHERE '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO AND x.lvl < 12) SELECT x.src, x.mat, MIN(x.lvl) AS depth, MAX(n.NDC) AS ndc FROM x LEFT JOIN dbo.MATERIAL_NDC_XREF n ON n.MATERIAL_ID = x.mat WHERE x.mat LIKE 'FG-%' OR x.mat LIKE 'KIT-%' GROUP BY x.src, x.mat ORDER BY x.mat, x.src",
+       "rows_returned": null,
+       "error": "Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.",
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:43:33.940+00:00"
+      }
+     ]
+    },
+    "error": "Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL."
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_017qKQvb1RVrzeBzd68oGMav",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT b1.CHILD_MATERIAL_ID AS rm, b1.PARENT_MATERIAL_ID AS l1, b2.PARENT_MATERIAL_ID AS l2, b3.PARENT_MATERIAL_ID AS l3, b4.PARENT_MATERIAL_ID AS l4, b1.EFF_TO AS eff_to_l1 FROM dbo.BOM b1 LEFT JOIN dbo.BOM b2 ON b2.CHILD_MATERIAL_ID = b1.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b2.EFF_FROM AND b2.EFF_TO LEFT JOIN dbo.BOM b3 ON b3.CHILD_MATERIAL_ID = b2.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b3.EFF_FROM AND b3.EFF_TO LEFT JOIN dbo.BOM b4 ON b4.CHILD_MATERIAL_ID = b3.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b4.EFF_FROM AND b4.EFF_TO WHERE b1.CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5"
+   },
+   "started_at": "2026-11-26T20:43:40.031+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "rm",
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "eff_to_l1"
+     ],
+     "rows": [
+      [
+       "RM-221",
+       "CMP-310",
+       "INT-0901",
+       "INT-0902",
+       "SEMI-0901",
+       "9999-12-31"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1001",
+       "9999-12-31"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1002",
+       "9999-12-31"
+      ],
+      [
+       "RM-221",
+       "CMP-310",
+       "SEMI-031",
+       "SEMI-045",
+       "FILL-1003",
+       "9999-12-31"
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1001",
+       "FG-1001",
+       "9999-12-31"
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-044",
+       "FILL-1002",
+       "FG-1002",
+       "9999-12-31"
+      ],
+      [
+       "RM-222",
+       "SEMI-031",
+       "SEMI-045",
+       "FILL-1003",
+       "FG-1003",
+       "9999-12-31"
+      ]
+     ],
+     "row_count": 7,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.448,
+     "rows_returned": 7,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT b1.CHILD_MATERIAL_ID AS rm, b1.PARENT_MATERIAL_ID AS l1, b2.PARENT_MATERIAL_ID AS l2, b3.PARENT_MATERIAL_ID AS l3, b4.PARENT_MATERIAL_ID AS l4, b1.EFF_TO AS eff_to_l1 FROM dbo.BOM b1 LEFT JOIN dbo.BOM b2 ON b2.CHILD_MATERIAL_ID = b1.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b2.EFF_FROM AND b2.EFF_TO LEFT JOIN dbo.BOM b3 ON b3.CHILD_MATERIAL_ID = b2.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b3.EFF_FROM AND b3.EFF_TO LEFT JOIN dbo.BOM b4 ON b4.CHILD_MATERIAL_ID = b3.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b4.EFF_FROM AND b4.EFF_TO WHERE b1.CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5",
+       "rows_returned": 7,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:43:40.034+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_0142DMDYjw2EeFJZjKpt9FXc",
+     "input": {
+      "question": "If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?",
+      "role": "SUPPLY_PLANNER"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01HCLdqWKvfkjEhBfRmgukX7",
+     "input": {
+      "supplier_id": "S-104"
+     },
+     "name": "trace_supply_exposure",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0142DMDYjw2EeFJZjKpt9FXc",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"supplier\", \"name\": \"Supplier\", \"area\": \"Supply\", \"definition\": \"A company that supplies materials. Tier 1 ships to our plants; tier 2 ships to a tier-1 supplier.\", \"synonyms\": [\"vendor\"], \"id_prefixes\": [\"S\"], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN supplier_material.QUALIFIED_FLG = 'Y' THEN 1 ELSE 0 END)\", \"variant_of\": [], \"name\": \"qualified_supplier_count\", \"description\": \"Number of qualified suppliers for a material; 1 = single-source risk.\", \"reported_in\": [], \"ratified_by\": \"Supply Planning\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"SUPPLIER_ID\", \"TIER\"], \"table\": \"SUPPLY_DEMO.dbo.SUPPLIER\"}, {\"columns\": [\"SUPPLIER_ID\", \"QUALIFIED_FLG\"], \"table\": \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\"}]}, {\"id\": \"material\", \"name\": \"Material\", \"area\": \"Supply\", \"definition\": \"Anything in the bill of materials: raw material, component, semi-finished bulk or finished good.\", \"synonyms\": [\"raw material\", \"component\", \"ingredient\", \"API\", \"finished good\"], \"id_prefixes\": [\"RM\", \"INT\", \"CMP\", \"SEMI\", \"FILL\", \"FG\", \"KIT\"], \"business_rules\": [{\"name\": \"Recovery lead time\", \"owner\": \"Supply Planning\", \"id\": \"BR-LEAD-01\", \"text\": \"Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"MATERIAL_ID\", \"MATERIAL_TYP\"], \"table\": \"SUPPLY_DEMO.dbo.MATERIAL\"}]}, {\"id\": \"medicinal-product\", \"name\": \"MedicinalProduct\", \"area\": \"Product\", \"definition\": \"A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).\", \"synonyms\": [\"brand\", \"drug\", \"medicine\", \"molecule\", \"Lacrivia\", \"Oculon\", \"Cyclosporine OS\", \"cyclosporine\", \"Cyclomist\", \"Glaucex\", \"Hydrova\", \"Pressura\", \"Tearsol\", \"latanoprost\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"brand_nm\", \"molecule\", \"co_flg\"], \"table\": \"pharma_demo.core.product\"}]}, {\"id\": \"packaged-product\", \"name\": \"PackagedProduct\", \"area\": \"Product\", \"definition\": \"A specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.\", \"synonyms\": [\"pack\", \"NDC\", \"NDC11\", \"SKU\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"NDC\"], \"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\"}, {\"columns\": [\"prod_ndc11\", \"pack_desc\"], \"table\": \"pharma_demo.core.product\"}]}, {\"id\": \"bill-of-materials\", \"name\": \"BillOfMaterials\", \"area\": \"Supply\", \"definition\": \"Parent-child consumption edges between materials, up to 9 levels deep, with effective dates (expired edges kept separately).\", \"synonyms\": [\"BOM\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"PARENT_MATERIAL_ID\", \"CHILD_MATERIAL_ID\"], \"table\": \"SUPPLY_DEMO.dbo.BOM\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}, {\"id\": \"supply-network\", \"name\": \"Supply Network\", \"owner\": \"Supply Planning\", \"status\": \"ratified\", \"description\": \"Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk.\", \"realizes\": [\"BillOfMaterials\", \"Material\", \"Plant\", \"Supplier\"], \"tables\": [\"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.PLANT\", \"SUPPLY_DEMO.dbo.PLANT_MATERIAL\", \"SUPPLY_DEMO.dbo.SUPPLIER\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.BOM\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY\", \"platform\": \"fabric\", \"status\": \"deprecated\", \"replaced_by\": \"SUPPLY_DEMO.dbo.BOM\", \"reason\": \"Its last sync was 2024-11-30. It misses the S-104 supply chain.\", \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PLANT\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PLANT_MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.SUPPLIER\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"QUALIFIED_FLG\", \"policies\": [], \"metrics\": [\"qualified_supplier_count\"]}]}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY\", \"pharma_demo.mart.pyr_shr_wk_old\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}], \"prior_decisions\": [{\"id\": \"DEC-0001\", \"question\": \"Which customers are exposed if supplier S-104 misses its next ship date?\", \"answer\": \"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\", \"role\": \"SUPPLY_PLANNER\", \"when\": \"2026-09-28T16:42:00Z\", \"artifacts_used\": [\"Account\", \"Material to PackagedProduct (cross-platform)\", \"PackagedProduct\", \"PackagedProduct to customers and payers\", \"PurchaseOrder\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"Supplier\", \"Supplier to finished goods (multi-level BOM)\", \"pharma_demo.core.account\", \"pharma_demo.core.prescriber\", \"pharma_demo.raw_3p.rxt_wkly\"], \"shared_artifacts\": [\"PackagedProduct\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"Supplier\", \"pharma_demo.raw_3p.rxt_wkly\"], \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\"}, {\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\"}, {\"platform\": \"databricks\", \"sql\": \"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\"}]}]}, \"meta\": {\"platform\": null, \"latency_s\": 1.6456, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01HCLdqWKvfkjEhBfRmgukX7",
+     "content": "{\"result\": {\"supplier\": \"S-104\", \"material_filter\": null, \"starting_materials\": [{\"material\": \"RM-221\", \"name\": \"Polysorbate 80 NF, low-peroxide\", \"qualified\": true, \"alternates\": [{\"qualified\": false, \"supplier\": \"S-131\"}], \"single_source\": true}, {\"material\": \"RM-222\", \"name\": \"Benzalkonium chloride 50%\", \"qualified\": true, \"alternates\": [{\"qualified\": true, \"supplier\": \"S-130\"}], \"single_source\": false}], \"finished_goods\": [{\"finished_good\": \"FG-1001\", \"product\": \"0.1% 5 mL\", \"ndc_dashed\": \"99101-0101-05\", \"ndc11\": \"99101010105\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1001\", \"FG-1001\"]}, {\"finished_good\": \"FG-1002\", \"product\": \"0.1% 10 mL\", \"ndc_dashed\": \"99101-0101-10\", \"ndc11\": \"99101010110\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1002\", \"FG-1002\"]}, {\"finished_good\": \"FG-1003\", \"product\": \"0.05% 5 mL\", \"ndc_dashed\": \"99101-0202-05\", \"ndc11\": \"99101020205\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": [\"RM-222\", \"SEMI-031\", \"SEMI-045\", \"FILL-1003\", \"FG-1003\"]}, {\"finished_good\": \"FG-3001\", \"product\": \"Multipurpose lens solution A\", \"ndc_dashed\": \"99101-4001-46\", \"ndc11\": \"99101400146\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4001\", \"FG-3001\"]}, {\"finished_good\": \"FG-3002\", \"product\": \"Hydrogen peroxide lens care A\", \"ndc_dashed\": \"99101-4002-14\", \"ndc11\": \"99101400214\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4002\", \"FG-3002\"]}, {\"finished_good\": \"FG-3003\", \"product\": \"Sodium hyaluronate 1% viscoelastic A\", \"ndc_dashed\": \"99101-4003-77\", \"ndc11\": \"99101400377\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4003\", \"FG-3003\"]}, {\"finished_good\": \"FG-3004\", \"product\": \"Dispersive viscoelastic A\", \"ndc_dashed\": \"99101-4004-31\", \"ndc11\": \"99101400431\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4004\", \"FG-3004\"]}, {\"finished_good\": \"FG-3005\", \"product\": \"Ocular vitamin softgels A\", \"ndc_dashed\": \"99101-4005-41\", \"ndc11\": \"99101400541\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4005\", \"FG-3005\"]}, {\"finished_good\": \"FG-3006\", \"product\": \"Omega-3 eye health capsules A\", \"ndc_dashed\": \"99101-4006-56\", \"ndc11\": \"99101400656\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4006\", \"FG-3006\"]}, {\"finished_good\": \"FG-3007\", \"product\": \"Rewetting drops A\", \"ndc_dashed\": \"99101-4007-27\", \"ndc11\": \"99101400727\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4007\", \"FG-3007\"]}, {\"finished_good\": \"FG-3008\", \"product\": \"Multipurpose lens solution B\", \"ndc_dashed\": \"99101-4008-49\", \"ndc11\": \"99101400849\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4008\", \"FG-3008\"]}, {\"finished_good\": \"FG-3009\", \"product\": \"Hydrogen peroxide lens care B\", \"ndc_dashed\": \"99101-4009-72\", \"ndc11\": \"99101400972\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4009\", \"FG-3009\"]}, {\"finished_good\": \"FG-3010\", \"product\": \"Sodium hyaluronate 1% viscoelastic B\", \"ndc_dashed\": \"99101-4010-28\", \"ndc11\": \"99101401028\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4010\", \"FG-3010\"]}, {\"finished_good\": \"FG-3011\", \"product\": \"Dispersive viscoelastic B\", \"ndc_dashed\": \"99101-4011-13\", \"ndc11\": \"99101401113\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": [\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"SEMI-0902\", \"FILL-4011\", \"FG-3011\"]}], \"finished_good_count\": 14, \"ndc11_in_commercial_db\": 3, \"single_source_materials_downstream\": [{\"material\": \"CMP-310\", \"name\": \"Emulsifier premix (PS80/castor oil)\", \"type\": \"COMPONENT\", \"supplier\": \"S-201\"}], \"approved_substitute_check\": [{\"brand\": \"LACRIVIA\", \"substitute\": \"CYCLOSPORINE OS\", \"condition\": \"unless constrained by the same supply issue\", \"substitute_also_constrained\": true, \"rule\": \"BR-SUB-01\"}], \"expired_bom_edges_ignored_count\": 1}, \"meta\": {\"platform\": null, \"latency_s\": 1.0999, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1gcKEggUEAEYAjgBQgh0aGlua2luZxIMi70asC3MNsqp5JwbGgycXl9Zw62CnHNfpRYiMGSXyPkp2nhfjnMsPP9SsPAYzwjlfTsl6esMM2ol1IGgkQdsRN6aJlOGuOZfGMOK2irxBm35Sjl25BYUcXydn+L/ErcZhqtfVgwoKI030t9jVeUJtvxMSQ8f8zxOEc5ZPVo5V9qhsGg6jXVkphf/b6eT786C6ei4dHcAComcvkAk9Rt8JQ15BESbGUBVOPiUl5HbZCe4g6jXyiV9mksvwsqhvCcOGV3uegczCK4s+4B4tGauMYGAmHx66/BGOrV56+K2vfVClUGoHZ/ihkoKd1RNMT3vG+k4Ey3mY95P+iuXQFRxN/UI2gxVIa/opzbeF4Hy/HQrnorFwn/E8vORQ8b7hMCXOTtNmrs/3aoP1GboGybeTG420M2czKlOuOlPc5br6KTNlZrwfwOl4oLmKOmPJmtBcxRBkGXgqiteUINuqFL5s86ZVodjwNxCtnRILKoMYpO51nE7KiJGndp6wNQIanupc7fN+ettB5/c5WGP8HqmuECAnVjCnS0QBMh6QGVxDo40zuwWrn1utJcj6sM/4X48pieZ0dGzeDojVy3Xm91bmma3yMONNfY/X9Q+t+SgxbeHopq2uHvWzwYb6FLxTfz1N77ApsMVxQPeZNC0nkcVALghJJ2Hw+ZsqDQdsCfdsy2SrZ/JQRegYOb7wgq/uG2dSouaekNzI4gIc+l408A4Rz0c1+4odTQTpiEgdI6r0pOETmnU8B5NR1VYNeermHQUei3x6p15ka9uUfYCb+ZnGM7pPiA9bdRFGDfqC4x6jEWke7D3K3M2gsQHb7zM7soBEcpiXQQUss4ihV+S89vfbZ2qBz5odXlpgIe1TKmCToHCn1N81EHx5AVlo/UNRNMW5DhsmD6lMyQ4XtrCGV2+EKXANTXCxXPn91wUJOz5i3gAWWwxwS6N3x7GG8knZh1Y4WVstegFhSKASW9N3cKRq+c5cJWtACmhu83iNcN/4h1a3IG7BHX17v9VLtYyWA8T7rhEeJacv+qQqkRPxbEsJ5erYddNj048yq6ayW8ki6mZq7BNSHL4LHrM8uqpyK2djEwWJTxKCU0u6EOxe3PeEyym4L+eyQn6ndGKy+0Mc1kWqxYvBTCwIqvPBB/VzXiPWURcxf/gf8m6FKSBSSA9FSmCRD7/1M4P7ZFk6R1oDFEw1+sv19MW43wFTmVZTsa6rCG2FDBHz1jgqpwwL1X3RzLrcRepVSsggBbZd1wBV+uhXybZMqRMZpBeJ0/og8kTGAE=",
+     "thinking": "The trace only shows RM-222 feeding FG-1001..1003, but I need to check whether RM-221 also supplies those finished goods, since that miss was supposed to expose Lacrivia. I should run a query against SUPPLIER_MATERIAL and a recursive BOM to verify the actual supplier qualification paths rather than relying on the single via_material example.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01NKKM8sFgcy8PSP9Lcw7zj7",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT sm.MATERIAL_ID, sm.SUPPLIER_ID, sm.QUALIFIED_FLG, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID = sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID = 'S-104') OR sm.MATERIAL_ID = 'CMP-310' ORDER BY sm.MATERIAL_ID, sm.SUPPLIER_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01X2s7UdHut39M52jaRVnNYY",
+     "input": {
+      "tables": [
+       "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+       "SUPPLY_DEMO.dbo.SUPPLIER",
+       "SUPPLY_DEMO.dbo.BOM",
+       "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+      ],
+      "role": "SUPPLY_PLANNER",
+      "purpose": "supplier disruption risk assessment"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01NKKM8sFgcy8PSP9Lcw7zj7",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"SUPPLIER_ID\", \"QUALIFIED_FLG\", \"TIER\"], \"rows\": [[\"CMP-310\", \"S-201\", \"Y\", 1], [\"RM-221\", \"S-104\", \"Y\", 2], [\"RM-221\", \"S-131\", \"N\", 2], [\"RM-222\", \"S-104\", \"Y\", 2], [\"RM-222\", \"S-130\", \"Y\", 2]], \"row_count\": 5, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.493, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT sm.MATERIAL_ID, sm.SUPPLIER_ID, sm.QUALIFIED_FLG, s.TIER FROM dbo.SUPPLIER_MATERIAL sm LEFT JOIN dbo.SUPPLIER s ON s.SUPPLIER_ID = sm.SUPPLIER_ID WHERE sm.MATERIAL_ID IN (SELECT MATERIAL_ID FROM dbo.SUPPLIER_MATERIAL WHERE SUPPLIER_ID = 'S-104') OR sm.MATERIAL_ID = 'CMP-310' ORDER BY sm.MATERIAL_ID, sm.SUPPLIER_ID\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:43:22.494+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01X2s7UdHut39M52jaRVnNYY",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"supplier disruption risk assessment\", \"purpose_categories\": [], \"tables_checked\": [\"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.SUPPLIER\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.4978, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS3wYKEggUEAEYAjgBQgh0aGlua2luZxIMVFEtfLW8l2Ada09xGgxvaSc1IRN/yl2Zm0YiMFjxZmacoC5RWbwf1AV/wXZHVeQbi7RTCam5Df7ukFvjiCXoGKz+adCO16iDlPmwYCr6BdfCdiIbPKf9Mu7ChlV8mPx+IVEvHceteo0pfZyi86XBR/+as5igrP+Mbhq7CKUNxjZ/IvbDAlL5t44H46aimjOmcCuo+6ROvRGjilczV6oNFWj5Q3IQYQjkGpfbr0npKXc3q0i97imRHws6aosH1OAUlR28oHrTluicmBmdHsmiNhwUHEk3by2Tuk0WacIj1PIOR63rcBgAzss3rrVUiRdeN3mn1enWiD04aalX3spqyRV1si+3E+BhpgRe052cRBA1RPavmsVZh+MTnPWLi23dFEBrRKw1CL/7L3OdV/IeIUCEifTmpHurk+x8g8AT0iYNoVImnS8qbUSDXU7koH2OPpPi3ADOL+10yjtCZ//hF45PmBW4t6NtEnBVUzl9gL0tO8Lbgvh18d964v34C+ASwey9Fw8ZpVWnh1GBUIxvNg2jGSnh0XF3Yi3sMyR7irjPuLrZpDlpeDNNd9wu/0bsaB0p3LV+8g+a4+kwAcZkBJdnsEHk5Wj1jNTUc6AOX76HllFhE6lmx2a63P0spEDVXTfCBvxRD+8Mrb32fmDGE5pj/p1yLAuNOa7OvSzR3/6Ezw5eNIix3W38Z7uCZ4ipmvotGdgiEV1kaIXa+pA77IA/0jLc1EE3ea/kjF4jRnI3ZDaLehucR42nLZwJlAGi+oYhwOgND8UBPamz8llJUNPpTGxYtmxDLK7p6zwB37ReNdEgl9KMVL13OLuIlhOwdRB1QW4tAOrQkcNujT6gvGdGdoJqCQAMlbLfZQrvfIkUOg8ggGu79wy3R1pVYxpIkLY2FkAAkx3bBUokTDf8Cr25qtZIfvquKZI9BqYwI/h6sbSfAXUojgIuI7zRUcyrdVrBdoepPkit/IorY8L9TZfUWamjtMJKboYaLbaxUtCYUNNbpCEiF6zObX0FnzCidFOoRoDebGXunYN+se8OO2FpCQcKkyLqUMwabUKI/VFUdi/4tBeVtl/jIBo3WfpbhChVCPP6xJwvISZfYrN4oLPQbbZxH9JZ1xgB",
+     "thinking": "I should check the BOM to see which finished goods RM-221 actually reaches, since the earlier conclusion that an RM-221 shortage exposes Lacrivia depends on that. I'll trace RM-221 and RM-222 separately through the BOM structure, accounting for effective dates, to confirm which FGs each one feeds into.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_011ZviRRESuFnzzuZw45cBUC",
+     "input": {
+      "platform": "fabric",
+      "table": "BOM"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_011ZviRRESuFnzzuZw45cBUC",
+     "content": "{\"result\": {\"table\": \"BOM\", \"comment\": null, \"columns\": [{\"column_name\": \"PARENT_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"CHILD_MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"QTY_PER\", \"data_type\": \"DECIMAL(18,6)\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"EFF_FROM\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"EFF_TO\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1136\", \"QTY_PER\": \"0.087992\", \"EFF_FROM\": \"2019-01-29\", \"EFF_TO\": \"9999-12-31\"}, {\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1421\", \"QTY_PER\": \"1.119361\", \"EFF_FROM\": \"2023-12-14\", \"EFF_TO\": \"9999-12-31\"}, {\"PARENT_MATERIAL_ID\": \"CMP-1001\", \"CHILD_MATERIAL_ID\": \"RM-1741\", \"QTY_PER\": \"0.331628\", \"EFF_FROM\": \"2024-11-26\", \"EFF_TO\": \"9999-12-31\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.295, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.BOM\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:43:28.217+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_01NGMgxNBh1rgx96P8t3y5Tf",
+     "input": {
+      "platform": "fabric",
+      "sql": "WITH x AS (SELECT CAST(b.CHILD_MATERIAL_ID AS VARCHAR(50)) AS src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)) AS mat, 1 AS lvl FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO UNION ALL SELECT x.src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)), x.lvl+1 FROM x JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID = x.mat WHERE '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO AND x.lvl < 12) SELECT x.src, x.mat, MIN(x.lvl) AS depth, MAX(n.NDC) AS ndc FROM x LEFT JOIN dbo.MATERIAL_NDC_XREF n ON n.MATERIAL_ID = x.mat WHERE x.mat LIKE 'FG-%' OR x.mat LIKE 'KIT-%' GROUP BY x.src, x.mat ORDER BY x.mat, x.src"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01NGMgxNBh1rgx96P8t3y5Tf",
+     "content": "{\"result\": null, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.251, \"rows_returned\": null, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"WITH x AS (SELECT CAST(b.CHILD_MATERIAL_ID AS VARCHAR(50)) AS src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)) AS mat, 1 AS lvl FROM dbo.BOM b WHERE b.CHILD_MATERIAL_ID IN ('RM-221','RM-222') AND '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO UNION ALL SELECT x.src, CAST(b.PARENT_MATERIAL_ID AS VARCHAR(50)), x.lvl+1 FROM x JOIN dbo.BOM b ON b.CHILD_MATERIAL_ID = x.mat WHERE '2026-09-30' BETWEEN b.EFF_FROM AND b.EFF_TO AND x.lvl < 12) SELECT x.src, x.mat, MIN(x.lvl) AS depth, MAX(n.NDC) AS ndc FROM x LEFT JOIN dbo.MATERIAL_NDC_XREF n ON n.MATERIAL_ID = x.mat WHERE x.mat LIKE 'FG-%' OR x.mat LIKE 'KIT-%' GROUP BY x.src, x.mat ORDER BY x.mat, x.src\", \"rows_returned\": null, \"error\": \"Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.\", \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:43:33.940+00:00\"}]}, \"error\": \"Driver Error: Syntax error or access violation; DDBC Error: [Microsoft][SQL Server]Recursive CTEs are unsupported in this version of Synapse SQL.\"}",
+     "is_error": true
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS0gYKEggUEAEYAjgBQgh0aGlua2luZxIMf44aFSxPFYpoleFkGgyYirTWsEP6OrG7nrsiMN5qPqYSqWBHZaiobIWYzXabSbrprnw9HAh2y4xtcxPskpuY5kgJmUQgSwIXJ2DQlyrtBSV1GxpCvso9uMXa65T3UgjoCmofb5IEuC7H8zvmGbqDh6kRbGKAx7szcysUWQtd0VpYr8riS+xgje4OmfGjszaCL6g0EmVCecGw33NvGHvafTnnA6qRxwxtZK0LGV4ApUDs030uO8oFWLi8dHMVctA7a/nn6+UB4CDm/+oC4zsmAdyUs3POh4FehSM0pXmHFXcjZSK8DFB5GAgvjvibQ+umnKPVHlYCTPrZtrUZbCgLXmqoBtG+150VQc0SrzU9+MMqFA2FDJJ5ogPpKPgFQwnfN1Pmt57kVHgUAt/yK8YCCrCAtGB4ZOv0pFppLu8d5XNEvc58i0y8SGmTYN/yRBD2kZBHG4LIdOA8N9GBKJSrUMoc/ChKJHTPpUMMQmRRWlqIVRCSccvcqQ6DuH+kZprQ6X+mKG5lcEHAVLUqQu1iN2NAvK6Li/ruRmrWAQ4oen5QsSGwvsNbomUKN9+mCXF9Q3lo1mVVpVHD/YZpelBRcUzQ8lma6CM33OK0l4jQcJwJLw+plZP7yrMdmTT4lKHMaFk0HoGmlINJQ0vo0SzduDMsge9Uz6bkXbRHf9gt/pNHA5pvZf8GPhSKOfhuFbg7q9weVjz33yFeXdzQZcmpEsw6tm9ifvJRkMaN5NHPPGkglTOsMTT/BpqwPRcXM6H0KSvAAI/NgLD3gH2HrqMxSIVt0Efn+6bHV3dsfEoIGHSqG98ey2J+ADuPy7iqg5NG8fo/xzv6MpzekwQAxMNPT1qu/eJQJ52Z/Tn+6ZiYMH8JFikZ9lBCrFgyZr7kSnIrkX6kT0S+sd1/RWUre48QAzLKlzSBEPc9Qdx3fJrAa4TIcNHzcc9BES2gqP1SmEkmryXK5ko4ZgdPHvr0Zjvgp/cH4gdViTkEo4GfEKMt7cb7995EJn0D+3+x4A0foiLgbAP9Wd5Qk4I/PKj0UltDhtrmpNsy5guGdk3L9cH6Iac3meoeoDcQE6fBsUYAVsYeXVMGXshz3GUjUCqYGAE=",
+     "thinking": "Since recursive CTEs aren't supported, I'll work around it with self-joins instead\u2014checking whether RM-221 also feeds into Lacrivia by looking at direct parents of both RM-221 and RM-222, and tracing whether the CMP-310 path reaches FG-1001.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_017qKQvb1RVrzeBzd68oGMav",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT b1.CHILD_MATERIAL_ID AS rm, b1.PARENT_MATERIAL_ID AS l1, b2.PARENT_MATERIAL_ID AS l2, b3.PARENT_MATERIAL_ID AS l3, b4.PARENT_MATERIAL_ID AS l4, b1.EFF_TO AS eff_to_l1 FROM dbo.BOM b1 LEFT JOIN dbo.BOM b2 ON b2.CHILD_MATERIAL_ID = b1.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b2.EFF_FROM AND b2.EFF_TO LEFT JOIN dbo.BOM b3 ON b3.CHILD_MATERIAL_ID = b2.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b3.EFF_FROM AND b3.EFF_TO LEFT JOIN dbo.BOM b4 ON b4.CHILD_MATERIAL_ID = b3.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b4.EFF_FROM AND b4.EFF_TO WHERE b1.CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_017qKQvb1RVrzeBzd68oGMav",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"rm\", \"l1\", \"l2\", \"l3\", \"l4\", \"eff_to_l1\"], \"rows\": [[\"RM-221\", \"CMP-310\", \"INT-0901\", \"INT-0902\", \"SEMI-0901\", \"9999-12-31\"], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-044\", \"FILL-1001\", \"9999-12-31\"], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-044\", \"FILL-1002\", \"9999-12-31\"], [\"RM-221\", \"CMP-310\", \"SEMI-031\", \"SEMI-045\", \"FILL-1003\", \"9999-12-31\"], [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1001\", \"FG-1001\", \"9999-12-31\"], [\"RM-222\", \"SEMI-031\", \"SEMI-044\", \"FILL-1002\", \"FG-1002\", \"9999-12-31\"], [\"RM-222\", \"SEMI-031\", \"SEMI-045\", \"FILL-1003\", \"FG-1003\", \"9999-12-31\"]], \"row_count\": 7, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.448, \"rows_returned\": 7, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT b1.CHILD_MATERIAL_ID AS rm, b1.PARENT_MATERIAL_ID AS l1, b2.PARENT_MATERIAL_ID AS l2, b3.PARENT_MATERIAL_ID AS l3, b4.PARENT_MATERIAL_ID AS l4, b1.EFF_TO AS eff_to_l1 FROM dbo.BOM b1 LEFT JOIN dbo.BOM b2 ON b2.CHILD_MATERIAL_ID = b1.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b2.EFF_FROM AND b2.EFF_TO LEFT JOIN dbo.BOM b3 ON b3.CHILD_MATERIAL_ID = b2.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b3.EFF_FROM AND b3.EFF_TO LEFT JOIN dbo.BOM b4 ON b4.CHILD_MATERIAL_ID = b3.PARENT_MATERIAL_ID AND '2026-09-30' BETWEEN b4.EFF_FROM AND b4.EFF_TO WHERE b1.CHILD_MATERIAL_ID IN ('RM-221','RM-222') ORDER BY 1,2,3,4,5\", \"rows_returned\": 7, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:43:40.034+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQShQ0KEggUEAEYAjgBQgh0aGlua2luZxIMm1P3/05tvHzD3r55Ggwllms6Jhy27/xSJuoiMCfOgkURSDABFzqfrSA3WNozt69ANMrOB2628sjzWEQiQ3M77pSeb5cLd2a+x6xmmSqgDO8W4wUFtYAfa9eT4BEnpppF2dVpKSWTLsuSBPIgR/wBAEE1fcf9vOG7JtcUlMCZbHUQYuQsP1KP5ENla5Rvm3J+b5TdU44wbm7wWpeoQ/8TW9jbSZnuv3cGLOiSL9HXYp5jWSymOgA2H3xXO+u2pJKmMRg9U9vYLZHjmuzUUSpaDJSGL1Zl06LIAA3l/a47YTdcX9LI3mIwYdVszxGK+HPyhb2O7ub3knP2SZSicb8LK0gF0TeRiuD8zjqx5IAf02ELzxrmozQiF4vdaDvHLLOGbOLxjmW0LtR9udOZLzc6iTaV/TrIX3PkoZKFFuNWRUuz5Jb9jQLpwGkjQgW3zdSdS/DT1fsJhWRou3X7kthnY6Ga0nFmgyj9rWBibRVjnHE0sRRjtSWWyug326n0Yo+mEUP1Sb9EC3D4nkpKENp8+HnXfwbmanraGqMfJC/QhGhuj3MnqTqdskpDEZ+KWFxWaCEnDf2FRaPtnN9aCli1r+uRmYYkW/Y86jY9faPvjxGCCijnWD83L9cA9NDFlwTp+TDawWMgkeKcgnsQmUVTD11YuZZKBuJ4iEXlI5bCyDAG+F07QKRD0BqNDdpdFJ5iL6ez0fLiL7o+HDkUQD3+YdIcNUIXvJVQ/q54IUm6l07T7JlbbcVucsi4SImGBISq7L00vCA7pwDjUezLLVtXBN8lH21oD8XzQUEQOofHsvhN6z5CTfv/RitrxK5ESj/2eGU4hKFwroEgOvQ0AKCEjzd4yYJqEzRRKHCycuOIRPS4a/i/bZzIO7ZKu6g8ktwGA8DOjSDHZS95+q1jOv+89GTAKMU+okWePDcvyq8qguJdN4qmF4hyUYdqgdhOowpHGlrKdFtc3xUiOVdxPnZCZ1lJTd6BWp4xcYJALsYLzHaOkuxWyyEx/Yo07bBgedKapUGiSStjFeZNNFqxeaRyHb3rcNJ5g9ms0y3UiKCR5p6tWIlyFiKji/k31jxhbJ/Glgpm+5H3yt8bvhnZHJcLFEXNQ4AVx45PbT50djnU8AGPBzWafEI1859LntjEVqTIiCN0LIlYD4VhamfaVubW4w7fTXjWlGO7qHHQLRspIc2KjAwvchVwY3rCP884jOYRJ5+xrY9oGa8Mq2fx7r8Sg0yMcG6jb82XN5cWZFk1DbVXfih62zJkrzUqWZSLcg7JT9SZj6bunRDzYPV1IkjwABL+rNmDPttHRd3ojwlGJeWu6aJ/TdT1sKgr6sbaAQ3NQT206j/a+jQ8pIppjij3jk4B9VLjMmB638gBcIYLVWVldwH/6TtdE2GLq0CF7Sc9xxXHmHrAZbcyfusts+9Hc/7y63FfTFZhWpKbXYvIGuxQHxcFhlVIwltorjG+egU24ZyMmqDmaw/WaNhFffe+9mXUrAe6SY76RmRU7FqF7mBpb8g3GpOp0a/YgJWJrHwaF17VFmvTPm4g3PuqMPn3YOzelRpN8VkpBbYsYlxUd3UVOegW5Bp8Lth4yJIsVTTos1r+4yMoMHxpQpn3FVxvX/z1dg0qxHkaxCrjXxNVvsd3JbRkxk6ZL9rD6Bx4AwTZQLJ/EWq5hUnJwj9Dao/o0T9EgDOWliJtcq224rCDpJmtX4JMwBfCSX56bbnWr7uL829cTYdj8FDCyuY7yzsKrl4cENMhkmYLPavHt9eN+/KVRJGmoib4eMwDqorpzttV3dLytYoQ45RmcsxXbMYdv1crsmkx7cSTrDx37WYFILSsSrfTThSierH+i9PM3fVMSMjJ8VzgfYINI1pKZxt3SVztSn2Nr2DxwQgR1MS8sbwB01MUCDckbVibYQkjmoPbrYNt8wCtxsIkNm2ctP3Ei61qvVkj/etWscJYjBuvNa3riykCkC2jVzFTRe0ibM3Dqkmmswt0PocncLpDHZPCsbXUVH5zsHTVxB5/FyDzd9fzkYio/c1KYYzXaSJAzRbCri/avvlmFKjMY4/tvKHUJIW/HaytZhDIfDy/yadfisjm04fKUMc5Zikrfad0uRoUpmJzhHB6oSJDkCZgj/peAv3xG6JKb5mmRp4IZ/FuTRnGAN4J0sLM3+UnIEX3ZIxk4+vPgDkgtU2vx78awhc8GAE=",
+     "thinking": "I see RM-221 also routes into the FG-1001/1002/1003 chain through CMP-310 and SEMI-031, but the trace tool only surfaced RM-222 as the first alternate found, so all 14 FGs stay exposed since RM-221 lacks a qualified substitute \u2014 and I'm noting that the one expired edge I ignored doesn't change this. I'm also flagging that CMP-310 is single-sourced from tier-1 supplier S-201.\n\nI'm double-checking supplier tiers: SUPPLIER_MATERIAL actually lists S-104 (tier 2) as supplying RM-221, not S-201, so that's fine. For product naming, FG-1001/1002 map to Lacrivia and FG-1003 to Cyclosporine OS per the earlier decision, while the eleven FG-30xx items aren't in the commercial database since they're non-Rx/device products \u2014 and since Cyclosporine OS has no approved company substitute either, Medical Affairs guidance applies there too. I've confirmed the FG-30xx paths resolve correctly and have enough context from BR-SUB-01 and the trace results to write the final answer without needing to pull approved_substitutes separately.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "No. Only one of S-104's two materials has a qualified backup, so all 14 finished goods it feeds would stay exposed, including all three commercial packs.\n\n**Is there a qualified alternate for each material S-104 supplies?**\n\n| Material | S-104 qualified? | Alternate supplier | Alternate qualified? | Result |\n|---|---|---|---|---|\n| RM-221 Polysorbate 80 NF, low-peroxide | Y | S-131 (tier 2) | **N** | **No qualified alternate, so S-104 is effectively the only source** |\n| RM-222 Benzalkonium chloride 50% | Y | S-130 (tier 2) | Y | Covered. Qualified suppliers = 2 |\n\n**Which products would remain exposed?**\n\nRM-221 has no qualified alternate, so everything downstream of it stays at risk:\n\n- **Commercial (prescription) packs, 3:**\n  - FG-1001 Lacrivia 0.1% 5 mL (NDC 99101010105)\n  - FG-1002 Lacrivia 0.1% 10 mL (NDC 99101010110)\n  - FG-1003 Cyclosporine OS 0.05% 5 mL (NDC 99101020205)\n  - These packs take both materials. RM-222 reaches them through SEMI-031. RM-221 reaches them through the emulsifier premix CMP-310 and then SEMI-031. So having S-130 as a backup for RM-222 doesn't protect them.\n- **11 packs not in the commercial (prescription) database:** FG-3001 to FG-3011. These are lens solutions, hydrogen peroxide lens care, viscoelastics, eye vitamins and omega-3 capsules, and rewetting drops. RM-221 reaches them through CMP-310, five intermediate stages, then the fill stage.\n\n**Further risks:**\n- **No company substitute for patients.** The rule for Lacrivia shortages (BR-SUB-01) names Cyclosporine OS 0.05% as the substitute unless it has the same supply problem, and here it does. So there is no approved company substitute, and Medical Affairs would need to guide therapeutic alternatives.\n- **A second single-source point.** CMP-310 (the emulsifier premix) is made only by tier-1 supplier S-201, which needs RM-221. Even with a new RM-221 source, that step stays single-sourced.\n- **Suggested action.** Getting S-131 qualified for RM-221 is the one step that would remove the exposure. Even then, supply only recovers at the distribution centres once every downstream stage is done (rule BR-LEAD-01): shipping, make and QC at each BOM level, finished-goods release (including the 14-day sterility test for the eye drops) and shipping to the centres. I can run `get_lead_times` for those stage durations if that helps.\n\n**Sources and definitions**\n- **Knowledge layer:** concepts Supplier, Material, BillOfMaterials, PackagedProduct and MedicinalProduct; the ratified metric `qualified_supplier_count` (1 = single-source risk); rules BR-SUB-01 and BR-LEAD-01; prior decision DEC-0001 (which also tied RM-221 to the Lacrivia and Cyclosporine OS packs).\n- **Supply tool:** `trace_supply_exposure(S-104)`. One expired BOM link was ignored.\n- **Fabric tables:** `dbo.SUPPLIER_MATERIAL` (QUALIFIED_FLG), `dbo.SUPPLIER` (TIER), `dbo.BOM` (only links in effect on 2026-09-30) and `dbo.MATERIAL_NDC_XREF`. I didn't use the outdated `BOM_FLAT_LEGACY` table, which policy POL-GOV-04 rules out for reported numbers and which misses this supply chain anyway.\n- **Policy check:** passed for SUPPLY_PLANNER doing a supplier disruption risk assessment. All output is aggregated, as POL-AGT-05 requires.\n\n**Assumptions**\n- \"Unavailable\" means S-104 can't supply either material and no inventory on hand is counted.\n- \"Qualified\" means QUALIFIED_FLG = 'Y'. S-131 is treated as unusable until it is qualified.\n- The supply tool lists only one feeding material per pack. Running the BOM myself showed RM-221 also feeds FG-1001 to FG-1003, so I counted those three as exposed through both materials.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

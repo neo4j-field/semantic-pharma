@@ -1,0 +1,1278 @@
+{
+ "run_id": "PILOT_N_Q1_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q1",
+ "question": "What is Lacrivia's market share by payer channel over the last 13 weeks, and how is it trending?",
+ "role": "MARKET_ACCESS",
+ "principal": "pharma-sp-market-access",
+ "principal_id": "06440024-acf1-44a1-ab76-fd2bef42d27b",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "market_share_analysis"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "Over the last 13 weeks (weeks ending 3 Jul to 25 Sep 2026), Lacrivia held **23.6% of the dry eye market** (12,284 of 52,080 prescriptions). Overall share is flat to slightly up, moving from 23.5% to 24.1%. Underneath that, Commercial is gaining clearly and Medicare Part D is losing ground.\n\n| Channel | Lacrivia prescriptions | Dry eye market prescriptions | 13-week share | First 4 weeks | Last 4 weeks | Trend (points per week) |\n|---|---|---|---|---|---|---|\n| Commercial | 6,778 | 25,647 | **26.4%** | 25.3% | 28.3% | **+0.33, rising** |\n| Medicare Part D | 2,660 | 13,110 | **20.3%** | 21.7% | 18.9% | **\u22120.34, falling** |\n| Health Exchange | 675 | 3,174 | 21.3% | 21.7% | 20.6% | \u22120.09, flat / slightly down |\n| Managed Medicaid | 1,077 | 5,168 | 20.8% | 20.3% | 21.1% | \u22120.01, flat |\n| Cash / Discount | 610 | 2,757 | 22.1% | 21.5% | 21.4% | \u22120.06, flat |\n| Medicaid FFS | 484 | 2,224 | 21.8% | 22.7% | 20.3% | \u22120.24, soft but noisy |\n| **All channels** | **12,284** | **52,080** | **23.6%** | \u2014 | \u2014 | weekly share went from 23.5% to 24.1% |\n\n**How it's trending**\n- **Commercial (about half the market):** share is rising steadily. It went from 24.0% in the week ending 3 Jul to 29.1% in the week ending 25 Sep, and set a new high in each of the last four weeks. This gain is what holds the overall number up.\n- **Medicare Part D (about a quarter of the market):** share is falling. Leaving out the first week (24.1%), which looks like an outlier, it slid from about 21% to 18.3%. This is the channel to look into. Formulary changes and prior-authorization rejection rates in Part D plans would be the logical next check.\n- **Medicaid FFS, Managed Medicaid, Health Exchange and Cash:** no clear direction. These markets are small (about 170\u2013400 prescriptions a week), so weekly share swings by 3\u20138 points. Medicaid FFS is drifting down, but the change is within that noise.\n\n**Sources and definitions**\n- **Table:** `pharma_demo.mart.pyr_shr_wk`, the approved weekly share-by-channel table that feeds the Payer Report.\n- **Avoided:** the retired `pharma_demo.mart.pyr_shr_wk_old`, which divides by all products instead of Lacrivia's market. Data-governance rule POL-GOV-04 bars it from reported numbers.\n- **Share definition:** the approved Commercial Analytics measure (`trx_share_by_market`): Lacrivia prescriptions divided by prescriptions for all products in its market (dry eye, as set in `biz.mkt_def_driver`).\n- **Channel names:** from `pharma_demo.ref.chnl`.\n- **Policy check:** access is allowed for the Market Access role for this purpose. Only totals were pulled, with no row-level export, as the agent usage rules (POL-AGT-05) require.\n\n**Assumptions**\n- **Prescriptions:** all counts are total prescriptions (new plus refills).\n- **Weeks:** \"last 13 weeks\" means the 13 most recent week-ending dates in the data, ending 25 Sep 2026.\n- **Share calculation:** shares for multi-week periods are total prescriptions over total market, not an average of weekly shares.\n- **Trend:** measured as the straight-line slope of weekly share across the 13 weeks, plus a comparison of the first four weeks with the last four.",
+ "stop_reason": "end_turn",
+ "model_turns": 5,
+ "usage": {
+  "input": 12,
+  "output": 3447,
+  "cache_read": 32603,
+  "cache_write": 13755
+ },
+ "cost_usd": 0.1443,
+ "latency_s": 41.0,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01EoSbYsEHgq1XYjnQ6s8bjm",
+   "name": "get_context",
+   "input": {
+    "question": "What is Lacrivia's market share by payer channel over the last 13 weeks, and how is it trending?",
+    "role": "MARKET_ACCESS"
+   },
+   "started_at": "2026-11-26T20:48:20.666+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "therapeutic-market",
+       "name": "TherapeuticMarket",
+       "area": "Product",
+       "definition": "A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.",
+       "synonyms": [
+        "market",
+        "market share",
+        "market definition",
+        "dry eye",
+        "glaucoma"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>",
+         "variant_of": [],
+         "name": "trx_share_by_market",
+         "description": "Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Commercial Analytics",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "prod_ndc11",
+          "mkt_def"
+         ],
+         "table": "pharma_demo.biz.mkt_def_driver"
+        }
+       ]
+      },
+      {
+       "id": "payer",
+       "name": "Payer",
+       "area": "Market access",
+       "definition": "An organization that pays for prescriptions (insurer, government program), owning one or more plans.",
+       "synonyms": [
+        "insurer",
+        "PBM"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "payer_id",
+          "payer_nm",
+          "pbm_nm"
+         ],
+         "table": "pharma_demo.core.payer_spine"
+        }
+       ]
+      },
+      {
+       "id": "channel",
+       "name": "Channel",
+       "area": "Market access",
+       "definition": "Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash.",
+       "synonyms": [
+        "line of business",
+        "Medicare",
+        "Medicaid",
+        "cash"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "chnl_cd",
+          "chnl_nm"
+         ],
+         "table": "pharma_demo.ref.chnl"
+        }
+       ]
+      },
+      {
+       "id": "medicinal-product",
+       "name": "MedicinalProduct",
+       "area": "Product",
+       "definition": "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).",
+       "synonyms": [
+        "brand",
+        "drug",
+        "medicine",
+        "molecule",
+        "Lacrivia",
+        "Oculon",
+        "Cyclosporine OS",
+        "cyclosporine",
+        "Cyclomist",
+        "Glaucex",
+        "Hydrova",
+        "Pressura",
+        "Tearsol",
+        "latanoprost"
+       ],
+       "id_prefixes": [],
+       "business_rules": [
+        {
+         "name": "Approved substitutes during shortage",
+         "owner": "Commercial Analytics",
+         "id": "BR-SUB-01",
+         "text": "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "brand_nm",
+          "molecule",
+          "co_flg"
+         ],
+         "table": "pharma_demo.core.product"
+        }
+       ]
+      },
+      {
+       "id": "claim",
+       "name": "Claim",
+       "area": "Market access",
+       "definition": "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.",
+       "synonyms": [
+        "paid rate",
+        "adjudication"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "paid_rate",
+         "description": "Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)",
+         "variant_of": [
+          "paid_rate"
+         ],
+         "name": "paid_rate_rep_v1",
+         "description": "Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "unratified",
+         "guidance": "Refuse to report it. Use paid_rate instead."
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "clm_id",
+          "clm_dt",
+          "adj_stat"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        }
+       ]
+      },
+      {
+       "id": "claim-rejection",
+       "name": "ClaimRejection",
+       "area": "Market access",
+       "definition": "Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).",
+       "synonyms": [
+        "reject",
+        "reject code",
+        "reject group",
+        "denial"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "abandonment_after_rejection",
+         "description": "Rejected claims the patient abandoned / rejected claims.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate",
+         "description": "Rejected / (paid + rejected); reversals excluded.",
+         "reported_in": [],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        },
+        {
+         "expression": "SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)",
+         "variant_of": [],
+         "name": "rejection_rate_by_group",
+         "description": "Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Market Access",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "subst_ndc11",
+          "abndn_flg"
+         ],
+         "table": "pharma_demo.raw_3p.clmlns_adj"
+        },
+        {
+         "columns": [
+          "rej_rsn_cd",
+          "rej_grp"
+         ],
+         "table": "pharma_demo.ref.rej_code"
+        }
+       ]
+      },
+      {
+       "id": "plan",
+       "name": "Plan",
+       "area": "Market access",
+       "definition": "A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health \u2013 Commercial'.",
+       "synonyms": [
+        "benefit plan",
+        "health plan"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "plan_id",
+          "plan_nm"
+         ],
+         "table": "pharma_demo.core.payer_spine"
+        }
+       ]
+      },
+      {
+       "id": "formulary",
+       "name": "Formulary",
+       "area": "Market access",
+       "definition": "A plan's coverage rules for a pack: tier, prior-authorization and step-therapy requirements.",
+       "synonyms": [
+        "coverage",
+        "formulary tier",
+        "prior authorization",
+        "step therapy"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "cvg_tier",
+          "pa_req_flg",
+          "step_req_flg"
+         ],
+         "table": "pharma_demo.raw_3p.fmly_map"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "market-access",
+       "name": "Market Access",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.",
+       "realizes": [
+        "Claim",
+        "ClaimRejection",
+        "Formulary",
+        "Payer",
+        "Plan"
+       ],
+       "tables": [
+        "pharma_demo.core.payer_spine",
+        "pharma_demo.core.product",
+        "pharma_demo.raw_3p.clmlns_adj",
+        "pharma_demo.raw_3p.fmly_map"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.payer_spine",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "adj_stat",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection",
+          "paid_rate",
+          "rejection_rate",
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "rej_rsn_cd",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        },
+        {
+         "column": "abndn_flg",
+         "policies": [],
+         "metrics": [
+          "abandonment_after_rejection"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.raw_3p.clmlns_adj",
+       "reason": "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.fmly_map",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "pharma_demo.mart.pyr_shr_wk_old",
+        "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      }
+     ],
+     "prior_decisions": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.6277,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_0166pVtAANeJcDCUoiAojods",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.mart.pyr_shr_wk"
+   },
+   "started_at": "2026-11-26T20:48:25.902+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "mart.pyr_shr_wk",
+     "comment": "Weekly brand share by channel within market definition.",
+     "columns": [
+      {
+       "column_name": "wk_end_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "mkt_def",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "brand_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "brand_trx",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "mkt_trx",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "shr_pct",
+       "data_type": "DOUBLE",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "wk_end_dt": "2025-10-03",
+       "chnl_cd": "C",
+       "mkt_def": "DRY_EYE",
+       "brand_nm": "LACRIVIA",
+       "brand_trx": 407,
+       "mkt_trx": 1715,
+       "shr_pct": 23.73
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "chnl_cd": "C",
+       "mkt_def": "DRY_EYE",
+       "brand_nm": "CYCLOSPORINE OS",
+       "brand_trx": 145,
+       "mkt_trx": 1715,
+       "shr_pct": 8.45
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "chnl_cd": "C",
+       "mkt_def": "DRY_EYE",
+       "brand_nm": "TEARSOL",
+       "brand_trx": 403,
+       "mkt_trx": 1715,
+       "shr_pct": 23.5
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.981,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.mart.pyr_shr_wk LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:48:25.904+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01MbQuUBV9d6DJv4jFzdoTr3",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.mart.pyr_shr_wk",
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.biz.mkt_def_driver",
+     "pharma_demo.core.product",
+     "pharma_demo.ref.chnl"
+    ],
+    "role": "MARKET_ACCESS",
+    "purpose": "Aggregate Lacrivia market share by payer channel, last 13 weeks, for payer reporting"
+   },
+   "started_at": "2026-11-26T20:48:26.883+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "MARKET_ACCESS",
+     "purpose": "Aggregate Lacrivia market share by payer channel, last 13 weeks, for payer reporting",
+     "purpose_categories": [],
+     "tables_checked": [
+      "pharma_demo.biz.mkt_def_driver",
+      "pharma_demo.core.product",
+      "pharma_demo.mart.pyr_shr_wk",
+      "pharma_demo.raw_3p.rxt_wkly",
+      "pharma_demo.ref.chnl"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.4859,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_016ZjMHmNyYh1PToLxcCWo39",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13),\nr AS (SELECT wk_end_dt, rank() OVER (ORDER BY wk_end_dt) AS wk_n FROM wks)\nSELECT s.chnl_cd, c.chnl_nm, s.mkt_def,\n MIN(s.wk_end_dt) first_wk, MAX(s.wk_end_dt) last_wk, COUNT(DISTINCT s.wk_end_dt) n_wks,\n SUM(s.brand_trx) brand_trx, SUM(s.mkt_trx) mkt_trx,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) shr_13wk,\n ROUND(100*SUM(CASE WHEN r.wk_n<=4 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n<=4 THEN s.mkt_trx END),2) shr_first4,\n ROUND(100*SUM(CASE WHEN r.wk_n>=10 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n>=10 THEN s.mkt_trx END),2) shr_last4,\n ROUND(regr_slope(s.shr_pct, r.wk_n),3) slope_pts_per_wk\nFROM pharma_demo.mart.pyr_shr_wk s JOIN r ON s.wk_end_dt=r.wk_end_dt\nLEFT JOIN pharma_demo.ref.chnl c ON s.chnl_cd=c.chnl_cd\nWHERE upper(s.brand_nm)='LACRIVIA'\nGROUP BY s.chnl_cd, c.chnl_nm, s.mkt_def ORDER BY mkt_trx DESC"
+   },
+   "started_at": "2026-11-26T20:48:34.464+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "chnl_cd",
+      "chnl_nm",
+      "mkt_def",
+      "first_wk",
+      "last_wk",
+      "n_wks",
+      "brand_trx",
+      "mkt_trx",
+      "shr_13wk",
+      "shr_first4",
+      "shr_last4",
+      "slope_pts_per_wk"
+     ],
+     "rows": [
+      [
+       "C",
+       "Commercial",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       6778,
+       25647,
+       26.43,
+       25.31,
+       28.26,
+       0.325
+      ],
+      [
+       "D",
+       "Medicare Part D",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       2660,
+       13110,
+       20.29,
+       21.66,
+       18.86,
+       -0.338
+      ],
+      [
+       "MM",
+       "Managed Medicaid",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       1077,
+       5168,
+       20.84,
+       20.28,
+       21.09,
+       -0.008
+      ],
+      [
+       "H",
+       "Health Exchange",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       675,
+       3174,
+       21.27,
+       21.66,
+       20.55,
+       -0.085
+      ],
+      [
+       "X",
+       "Cash / Discount",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       610,
+       2757,
+       22.13,
+       21.49,
+       21.37,
+       -0.06
+      ],
+      [
+       "M",
+       "Medicaid FFS",
+       "DRY_EYE",
+       "2026-07-03",
+       "2026-09-25",
+       13,
+       484,
+       2224,
+       21.76,
+       22.67,
+       20.25,
+       -0.24
+      ]
+     ],
+     "row_count": 6,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.717,
+     "rows_returned": 6,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13),\nr AS (SELECT wk_end_dt, rank() OVER (ORDER BY wk_end_dt) AS wk_n FROM wks)\nSELECT s.chnl_cd, c.chnl_nm, s.mkt_def,\n MIN(s.wk_end_dt) first_wk, MAX(s.wk_end_dt) last_wk, COUNT(DISTINCT s.wk_end_dt) n_wks,\n SUM(s.brand_trx) brand_trx, SUM(s.mkt_trx) mkt_trx,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) shr_13wk,\n ROUND(100*SUM(CASE WHEN r.wk_n<=4 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n<=4 THEN s.mkt_trx END),2) shr_first4,\n ROUND(100*SUM(CASE WHEN r.wk_n>=10 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n>=10 THEN s.mkt_trx END),2) shr_last4,\n ROUND(regr_slope(s.shr_pct, r.wk_n),3) slope_pts_per_wk\nFROM pharma_demo.mart.pyr_shr_wk s JOIN r ON s.wk_end_dt=r.wk_end_dt\nLEFT JOIN pharma_demo.ref.chnl c ON s.chnl_cd=c.chnl_cd\nWHERE upper(s.brand_nm)='LACRIVIA'\nGROUP BY s.chnl_cd, c.chnl_nm, s.mkt_def ORDER BY mkt_trx DESC",
+       "rows_returned": 6,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:48:34.466+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_016kHxMejZPGv6raqgxUcj4b",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT s.wk_end_dt,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) total_shr,\n MAX(CASE WHEN chnl_cd='C' THEN shr_pct END) c, MAX(CASE WHEN chnl_cd='D' THEN shr_pct END) d,\n MAX(CASE WHEN chnl_cd='MM' THEN shr_pct END) mm, MAX(CASE WHEN chnl_cd='H' THEN shr_pct END) h,\n MAX(CASE WHEN chnl_cd='X' THEN shr_pct END) x, MAX(CASE WHEN chnl_cd='M' THEN shr_pct END) m\nFROM pharma_demo.mart.pyr_shr_wk s JOIN wks ON s.wk_end_dt=wks.wk_end_dt\nWHERE upper(s.brand_nm)='LACRIVIA' GROUP BY s.wk_end_dt ORDER BY s.wk_end_dt"
+   },
+   "started_at": "2026-11-26T20:48:41.963+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "wk_end_dt",
+      "total_shr",
+      "c",
+      "d",
+      "mm",
+      "h",
+      "x",
+      "m"
+     ],
+     "rows": [
+      [
+       "2026-07-03",
+       23.5,
+       24.04,
+       24.09,
+       19.11,
+       22.02,
+       24.64,
+       24.24
+      ],
+      [
+       "2026-07-10",
+       23.51,
+       26.12,
+       20.79,
+       20.38,
+       25.63,
+       18.18,
+       20.88
+      ],
+      [
+       "2026-07-17",
+       23.22,
+       25.84,
+       21.1,
+       21.52,
+       17.46,
+       19.39,
+       22.82
+      ],
+      [
+       "2026-07-24",
+       23.18,
+       25.25,
+       20.65,
+       20.05,
+       21.16,
+       23.81,
+       22.94
+      ],
+      [
+       "2026-07-31",
+       23.6,
+       25.08,
+       21.2,
+       26.49,
+       18.75,
+       20.0,
+       25.17
+      ],
+      [
+       "2026-08-07",
+       23.08,
+       25.36,
+       20.16,
+       20.2,
+       19.82,
+       27.86,
+       19.21
+      ],
+      [
+       "2026-08-14",
+       23.89,
+       26.64,
+       20.71,
+       19.6,
+       22.57,
+       26.0,
+       21.14
+      ],
+      [
+       "2026-08-21",
+       23.73,
+       26.42,
+       21.18,
+       21.31,
+       20.88,
+       21.33,
+       20.59
+      ],
+      [
+       "2026-08-28",
+       22.87,
+       25.64,
+       18.77,
+       17.72,
+       25.0,
+       21.65,
+       25.73
+      ],
+      [
+       "2026-09-04",
+       24.2,
+       27.64,
+       19.86,
+       21.55,
+       21.28,
+       23.85,
+       20.51
+      ],
+      [
+       "2026-09-11",
+       24.0,
+       28.11,
+       18.79,
+       21.26,
+       23.89,
+       19.91,
+       19.8
+      ],
+      [
+       "2026-09-18",
+       23.77,
+       28.21,
+       18.51,
+       21.09,
+       18.4,
+       21.05,
+       21.43
+      ],
+      [
+       "2026-09-25",
+       24.07,
+       29.08,
+       18.31,
+       20.43,
+       18.86,
+       20.6,
+       19.3
+      ]
+     ],
+     "row_count": 13,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.679,
+     "rows_returned": 13,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT s.wk_end_dt,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) total_shr,\n MAX(CASE WHEN chnl_cd='C' THEN shr_pct END) c, MAX(CASE WHEN chnl_cd='D' THEN shr_pct END) d,\n MAX(CASE WHEN chnl_cd='MM' THEN shr_pct END) mm, MAX(CASE WHEN chnl_cd='H' THEN shr_pct END) h,\n MAX(CASE WHEN chnl_cd='X' THEN shr_pct END) x, MAX(CASE WHEN chnl_cd='M' THEN shr_pct END) m\nFROM pharma_demo.mart.pyr_shr_wk s JOIN wks ON s.wk_end_dt=wks.wk_end_dt\nWHERE upper(s.brand_nm)='LACRIVIA' GROUP BY s.wk_end_dt ORDER BY s.wk_end_dt",
+       "rows_returned": 13,
+       "error": null,
+       "principal": "pharma-sp-market-access",
+       "started_at": "2026-11-26T20:48:41.965+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: MARKET_ACCESS\n\nQuestion: What is Lacrivia's market share by payer channel over the last 13 weeks, and how is it trending?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSogQKEggUEAEYAjgBQgh0aGlua2luZxIMfuO/mHx21PMQNPE6Ggz/ISji1aWknZvlCmwiMNutFsppYzmYI0wzCNXqiO6fABoZsiYJRa2264JD6ewx5lVC8XxQVOuiIi5paSYbRCq9A2ZTHKK1utAmC6sCVanVZQbc5E+swMrT49KEAxIPl6/T1XT+mNRRBFULALq0VFO7qLcBeooVAR9iFR9LXxrGfRyQnY8LPH5ihgL70nLq+bHSQ+9FS1ECbubbHkD0aonpaQBikEfHrgjwiLts4K1Mcci0Dyxc4IFZMOahOBxbjrCNljAS9KyEEgw6WKaFI3rITGv8zor+btMlVBLGb0vJt5AckVLk9/LEqNPn1J0mq+Hdc2XxzgSk/3IO9NkFWf0xeH0wKWYaIDwOqNSHabXf/R9ocN+lQbXLUM/cFuHdGCUUp1k9kkMayfA7lvWxDaDa+bl6bwJ6GPHK7YK41K7JAGh857RTgR5Sdb/0I3nSJnKuw3jcOKycDS2Y/AGyveY7EZj35idVKbenPih4dAkPMJHY1FBIdXi6xgBxwBMXP0khAjMSxIh07bybea/WQej7NZkRD5nrttZjAKuIiCz0Xy8cFHuFKFVxex7JtWeDUFIicgwRSATR82DKMzywwAxESM3hPyr6Fmslrh37xyfm0HWwp/bF3sNdbfxIJh718gRr6awREwlFLNlQTxUlUbsYd8boh0yKD5TkI/0iRyIYAQ==",
+     "thinking": "I'll start by calling get_context to gather the relevant information.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01EoSbYsEHgq1XYjnQ6s8bjm",
+     "input": {
+      "question": "What is Lacrivia's market share by payer channel over the last 13 weeks, and how is it trending?",
+      "role": "MARKET_ACCESS"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01EoSbYsEHgq1XYjnQ6s8bjm",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"therapeutic-market\", \"name\": \"TherapeuticMarket\", \"area\": \"Product\", \"definition\": \"A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.\", \"synonyms\": [\"market\", \"market share\", \"market definition\", \"dry eye\", \"glaucoma\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>\", \"variant_of\": [], \"name\": \"trx_share_by_market\", \"description\": \"Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Commercial Analytics\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"prod_ndc11\", \"mkt_def\"], \"table\": \"pharma_demo.biz.mkt_def_driver\"}]}, {\"id\": \"payer\", \"name\": \"Payer\", \"area\": \"Market access\", \"definition\": \"An organization that pays for prescriptions (insurer, government program), owning one or more plans.\", \"synonyms\": [\"insurer\", \"PBM\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"payer_id\", \"payer_nm\", \"pbm_nm\"], \"table\": \"pharma_demo.core.payer_spine\"}]}, {\"id\": \"channel\", \"name\": \"Channel\", \"area\": \"Market access\", \"definition\": \"Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash.\", \"synonyms\": [\"line of business\", \"Medicare\", \"Medicaid\", \"cash\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"chnl_cd\", \"chnl_nm\"], \"table\": \"pharma_demo.ref.chnl\"}]}, {\"id\": \"medicinal-product\", \"name\": \"MedicinalProduct\", \"area\": \"Product\", \"definition\": \"A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).\", \"synonyms\": [\"brand\", \"drug\", \"medicine\", \"molecule\", \"Lacrivia\", \"Oculon\", \"Cyclosporine OS\", \"cyclosporine\", \"Cyclomist\", \"Glaucex\", \"Hydrova\", \"Pressura\", \"Tearsol\", \"latanoprost\"], \"id_prefixes\": [], \"business_rules\": [{\"name\": \"Approved substitutes during shortage\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-SUB-01\", \"text\": \"During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"brand_nm\", \"molecule\", \"co_flg\"], \"table\": \"pharma_demo.core.product\"}]}, {\"id\": \"claim\", \"name\": \"Claim\", \"area\": \"Market access\", \"definition\": \"A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.\", \"synonyms\": [\"paid rate\", \"adjudication\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"paid_rate\", \"description\": \"Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)\", \"variant_of\": [\"paid_rate\"], \"name\": \"paid_rate_rep_v1\", \"description\": \"Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"unratified\", \"guidance\": \"Refuse to report it. Use paid_rate instead.\"}], \"maps_to\": [{\"columns\": [\"clm_id\", \"clm_dt\", \"adj_stat\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}]}, {\"id\": \"claim-rejection\", \"name\": \"ClaimRejection\", \"area\": \"Market access\", \"definition\": \"Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).\", \"synonyms\": [\"reject\", \"reject code\", \"reject group\", \"denial\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"abandonment_after_rejection\", \"description\": \"Rejected claims the patient abandoned / rejected claims.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate\", \"description\": \"Rejected / (paid + rejected); reversals excluded.\", \"reported_in\": [], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}, {\"expression\": \"SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)\", \"variant_of\": [], \"name\": \"rejection_rate_by_group\", \"description\": \"Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected).\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Market Access\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"rej_rsn_cd\", \"subst_ndc11\", \"abndn_flg\"], \"table\": \"pharma_demo.raw_3p.clmlns_adj\"}, {\"columns\": [\"rej_rsn_cd\", \"rej_grp\"], \"table\": \"pharma_demo.ref.rej_code\"}]}, {\"id\": \"plan\", \"name\": \"Plan\", \"area\": \"Market access\", \"definition\": \"A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health \\u2013 Commercial'.\", \"synonyms\": [\"benefit plan\", \"health plan\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"plan_id\", \"plan_nm\"], \"table\": \"pharma_demo.core.payer_spine\"}]}, {\"id\": \"formulary\", \"name\": \"Formulary\", \"area\": \"Market access\", \"definition\": \"A plan's coverage rules for a pack: tier, prior-authorization and step-therapy requirements.\", \"synonyms\": [\"coverage\", \"formulary tier\", \"prior authorization\", \"step therapy\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"cvg_tier\", \"pa_req_flg\", \"step_req_flg\"], \"table\": \"pharma_demo.raw_3p.fmly_map\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"market-access\", \"name\": \"Market Access\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine.\", \"realizes\": [\"Claim\", \"ClaimRejection\", \"Formulary\", \"Payer\", \"Plan\"], \"tables\": [\"pharma_demo.core.payer_spine\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.clmlns_adj\", \"pharma_demo.raw_3p.fmly_map\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.payer_spine\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Plan -> payer -> PBM -> channel spine. One row per plan.\", \"columns\": []}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"adj_stat\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\", \"paid_rate\", \"rejection_rate\", \"rejection_rate_by_group\"]}, {\"column\": \"rej_rsn_cd\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}, {\"column\": \"abndn_flg\", \"policies\": [], \"metrics\": [\"abandonment_after_rejection\"]}]}, {\"table\": \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.raw_3p.clmlns_adj\", \"reason\": \"It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.\", \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.fmly_map\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"pharma_demo.mart.pyr_shr_wk_old\", \"pharma_demo.raw_3p.clmlns_adj_bkp_2025\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}], \"prior_decisions\": []}, \"meta\": {\"platform\": null, \"latency_s\": 1.6277, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_0166pVtAANeJcDCUoiAojods",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.mart.pyr_shr_wk"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01MbQuUBV9d6DJv4jFzdoTr3",
+     "input": {
+      "tables": [
+       "pharma_demo.mart.pyr_shr_wk",
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.biz.mkt_def_driver",
+       "pharma_demo.core.product",
+       "pharma_demo.ref.chnl"
+      ],
+      "role": "MARKET_ACCESS",
+      "purpose": "Aggregate Lacrivia market share by payer channel, last 13 weeks, for payer reporting"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0166pVtAANeJcDCUoiAojods",
+     "content": "{\"result\": {\"table\": \"mart.pyr_shr_wk\", \"comment\": \"Weekly brand share by channel within market definition.\", \"columns\": [{\"column_name\": \"wk_end_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"mkt_def\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"brand_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"brand_trx\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"mkt_trx\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"shr_pct\", \"data_type\": \"DOUBLE\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"wk_end_dt\": \"2025-10-03\", \"chnl_cd\": \"C\", \"mkt_def\": \"DRY_EYE\", \"brand_nm\": \"LACRIVIA\", \"brand_trx\": 407, \"mkt_trx\": 1715, \"shr_pct\": 23.73}, {\"wk_end_dt\": \"2025-10-03\", \"chnl_cd\": \"C\", \"mkt_def\": \"DRY_EYE\", \"brand_nm\": \"CYCLOSPORINE OS\", \"brand_trx\": 145, \"mkt_trx\": 1715, \"shr_pct\": 8.45}, {\"wk_end_dt\": \"2025-10-03\", \"chnl_cd\": \"C\", \"mkt_def\": \"DRY_EYE\", \"brand_nm\": \"TEARSOL\", \"brand_trx\": 403, \"mkt_trx\": 1715, \"shr_pct\": 23.5}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.981, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.mart.pyr_shr_wk LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:48:25.904+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01MbQuUBV9d6DJv4jFzdoTr3",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"MARKET_ACCESS\", \"purpose\": \"Aggregate Lacrivia market share by payer channel, last 13 weeks, for payer reporting\", \"purpose_categories\": [], \"tables_checked\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\", \"pharma_demo.ref.chnl\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.4859, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSuQUKEggUEAEYAjgBQgh0aGlua2luZxIMdXGIXbLrQ5oO+GoaGgyeD9Zudx0dhQ12H4giMKeRskSOdlpuX6p9HCwdiiO0gT9AtWzJVNtjp14SAwQuy38KJDUS9aCUQ9HqjQEJmyrUBEP+SapwgGQ/A4wx0VVLs9Wrh6Q3ylH35M5xRvpU5w0AovefuX2ETQByChv4dpCxQ/pZluiL2Cvmou0idODc7Yqpf8cjAjHxVsEzSgYT/WP0+U3K7AbFAFsO9crekwjczhzWouC1WKAi+A38k2RlYuikwH+oEilviJHxjw9VzVl+1fHLcVRucR4cFhOYqW7+e9kapKS7XEH5ta6yJ/kB1LExC4XzSzUx2/gW5fvn3219tjQ+vM213eBofLl6GJp7VQ0DysnS/BpCHp8itp5jdZdF6aXlpCdJqbXF8Jx4CDmNyMxRPDBwibHcivs//1HSMChagam9r4NtuKk2t+/fexao+pNNVw0G+VaraYNbqpAkOMtvnqUkSYdV+e9I0Ov2yWZivVSPGYAKtokdHi/wdSi5eaZ1dHXMj/YJpXV53LZcE2vyRkqhagC0Rt3Pv26S9PmgfFQwmSPkeDF5CwdMB8jOLc0hOWq9VR6f7jbPsaLsIGf1G4cr4A3tC9ZApSP4/Cv908lNNmkqza9uXiXalbCerQ0bMA/LnIQOISn6eeTseKol8dGoxQmLgTzbMzhnzKbUP/bosNhGUnAf6B116DPappnthQQOcOaXPZqCL+R9lXDfsrSMZcpRJhKh6Y+e8TAiKqXUjRNnvvkBjvrU5jR5oOftQaPkRLASVR9rihQhqiRxER04NeunnJMsgIjy/8ho4rXFtD87AfX9WKYtKlfm2AFKDQaiYXKMUYwvwgLFLtInQZPOKkDNPZjRlZcdBAMosL82ylAagGHqHJMadloOj60SGAE=",
+     "thinking": "I'll pull the last 13 weeks of data for each channel, recalculate the share percentages from the totals, and grab the corresponding channel names.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_016ZjMHmNyYh1PToLxcCWo39",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13),\nr AS (SELECT wk_end_dt, rank() OVER (ORDER BY wk_end_dt) AS wk_n FROM wks)\nSELECT s.chnl_cd, c.chnl_nm, s.mkt_def,\n MIN(s.wk_end_dt) first_wk, MAX(s.wk_end_dt) last_wk, COUNT(DISTINCT s.wk_end_dt) n_wks,\n SUM(s.brand_trx) brand_trx, SUM(s.mkt_trx) mkt_trx,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) shr_13wk,\n ROUND(100*SUM(CASE WHEN r.wk_n<=4 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n<=4 THEN s.mkt_trx END),2) shr_first4,\n ROUND(100*SUM(CASE WHEN r.wk_n>=10 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n>=10 THEN s.mkt_trx END),2) shr_last4,\n ROUND(regr_slope(s.shr_pct, r.wk_n),3) slope_pts_per_wk\nFROM pharma_demo.mart.pyr_shr_wk s JOIN r ON s.wk_end_dt=r.wk_end_dt\nLEFT JOIN pharma_demo.ref.chnl c ON s.chnl_cd=c.chnl_cd\nWHERE upper(s.brand_nm)='LACRIVIA'\nGROUP BY s.chnl_cd, c.chnl_nm, s.mkt_def ORDER BY mkt_trx DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_016ZjMHmNyYh1PToLxcCWo39",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"chnl_cd\", \"chnl_nm\", \"mkt_def\", \"first_wk\", \"last_wk\", \"n_wks\", \"brand_trx\", \"mkt_trx\", \"shr_13wk\", \"shr_first4\", \"shr_last4\", \"slope_pts_per_wk\"], \"rows\": [[\"C\", \"Commercial\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 6778, 25647, 26.43, 25.31, 28.26, 0.325], [\"D\", \"Medicare Part D\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 2660, 13110, 20.29, 21.66, 18.86, -0.338], [\"MM\", \"Managed Medicaid\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 1077, 5168, 20.84, 20.28, 21.09, -0.008], [\"H\", \"Health Exchange\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 675, 3174, 21.27, 21.66, 20.55, -0.085], [\"X\", \"Cash / Discount\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 610, 2757, 22.13, 21.49, 21.37, -0.06], [\"M\", \"Medicaid FFS\", \"DRY_EYE\", \"2026-07-03\", \"2026-09-25\", 13, 484, 2224, 21.76, 22.67, 20.25, -0.24]], \"row_count\": 6, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.717, \"rows_returned\": 6, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13),\\nr AS (SELECT wk_end_dt, rank() OVER (ORDER BY wk_end_dt) AS wk_n FROM wks)\\nSELECT s.chnl_cd, c.chnl_nm, s.mkt_def,\\n MIN(s.wk_end_dt) first_wk, MAX(s.wk_end_dt) last_wk, COUNT(DISTINCT s.wk_end_dt) n_wks,\\n SUM(s.brand_trx) brand_trx, SUM(s.mkt_trx) mkt_trx,\\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) shr_13wk,\\n ROUND(100*SUM(CASE WHEN r.wk_n<=4 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n<=4 THEN s.mkt_trx END),2) shr_first4,\\n ROUND(100*SUM(CASE WHEN r.wk_n>=10 THEN s.brand_trx END)/SUM(CASE WHEN r.wk_n>=10 THEN s.mkt_trx END),2) shr_last4,\\n ROUND(regr_slope(s.shr_pct, r.wk_n),3) slope_pts_per_wk\\nFROM pharma_demo.mart.pyr_shr_wk s JOIN r ON s.wk_end_dt=r.wk_end_dt\\nLEFT JOIN pharma_demo.ref.chnl c ON s.chnl_cd=c.chnl_cd\\nWHERE upper(s.brand_nm)='LACRIVIA'\\nGROUP BY s.chnl_cd, c.chnl_nm, s.mkt_def ORDER BY mkt_trx DESC\", \"rows_returned\": 6, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:48:34.466+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSnAYKEggUEAEYAjgBQgh0aGlua2luZxIMZ0xl7lzHhpP0mt/fGgzAwW3f/TTSIdkVBYsiMKaygituAWf0uc9Wor/AwWQD1LzjQX0NpX84Hb+lpTcXOWGFvHBrpy8/nS+QOdtmyiq3BbFlF0JE1RL90ZzdtyxH3Nx7oomL57Zk894b4W5GuEHVk4oZ4Un55x3mincSLV/5VbgteI3y+v9oJPz+IwBDfbdilbrdVw8+mwzzGiUq/BQPhPvGcXvareZMnpLLx0vUTwtYQn7dYvV+/t0m6EfNEqUEAbEfk3W8pqm6GwoomHQ7d0t+z3xzUBhNe+aMZf5/J3byceXM+yko+YCp5ftHLi382BH2QFv4L1acroIWa2oV7uYpM1Twwx9dlZyPkS4C4Rvc+gxAMTivj3lddWzQdseHs6hIHqk0cegPOlTD2xp8d7qmfJrI2DLvN6+ETjXJsQQgkxS3q3zLWOIbItF8UUHRCo+9avOUOlabPxJEl07zwUEcdtxB7mYLE1yRpp65MOSMiUBYsbDxP9woV/F9W11we5CxRI7dUPLVv1OedS9l4ftPAeX1+XBrdXaGmFFO3vmjCpyzvS8+9Hm9Kk2tQddBMbqFqd8rNo4NGT1lPDTovkXypnbd3RvMBli9TnWR59k4YbquiJioTr0sZLidT9DX8SiG920JMZQq2qIE8TBuYAPZJ3f2/LnV0WrA/Xe16fUQKxYhjMaDuZ5zIeD6zEnG81Wp1p+gET4cSPyU67fGEiZ4WoR3mD0rt2NPlupgzl9qXFgCg/oGuAQUXEivN+I91xErnVPuLaTEflOGkohrmRU4yXwSoudCWEnsFF+7Msv+lF4L76c4G1P4Ta2Yc8qq+NdAFXptq1Jqm5H4zIirkGDCOh9k2eioLcMHnoOyARg+LHKBlLUEnS2IPsf/wX+8itosWIaJjvJwepQjgF4MHwSIjz0kXi0vutSmVr3zy1cHhGehKtaBxxHGha0OsyCH6UDRPC2yePB6Y7m1Ha7RF+kvfq2E/m6nP1Z9RVZehikYT9ET50UB04trbLDvJK9FIhMFLVjnGAE=",
+     "thinking": "I should also pull the overall and weekly series to cross-check against the raw computation, including weekly total share and per-channel breakdowns across all 13 weeks and 6 channels.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_016kHxMejZPGv6raqgxUcj4b",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT s.wk_end_dt,\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) total_shr,\n MAX(CASE WHEN chnl_cd='C' THEN shr_pct END) c, MAX(CASE WHEN chnl_cd='D' THEN shr_pct END) d,\n MAX(CASE WHEN chnl_cd='MM' THEN shr_pct END) mm, MAX(CASE WHEN chnl_cd='H' THEN shr_pct END) h,\n MAX(CASE WHEN chnl_cd='X' THEN shr_pct END) x, MAX(CASE WHEN chnl_cd='M' THEN shr_pct END) m\nFROM pharma_demo.mart.pyr_shr_wk s JOIN wks ON s.wk_end_dt=wks.wk_end_dt\nWHERE upper(s.brand_nm)='LACRIVIA' GROUP BY s.wk_end_dt ORDER BY s.wk_end_dt"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_016kHxMejZPGv6raqgxUcj4b",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"wk_end_dt\", \"total_shr\", \"c\", \"d\", \"mm\", \"h\", \"x\", \"m\"], \"rows\": [[\"2026-07-03\", 23.5, 24.04, 24.09, 19.11, 22.02, 24.64, 24.24], [\"2026-07-10\", 23.51, 26.12, 20.79, 20.38, 25.63, 18.18, 20.88], [\"2026-07-17\", 23.22, 25.84, 21.1, 21.52, 17.46, 19.39, 22.82], [\"2026-07-24\", 23.18, 25.25, 20.65, 20.05, 21.16, 23.81, 22.94], [\"2026-07-31\", 23.6, 25.08, 21.2, 26.49, 18.75, 20.0, 25.17], [\"2026-08-07\", 23.08, 25.36, 20.16, 20.2, 19.82, 27.86, 19.21], [\"2026-08-14\", 23.89, 26.64, 20.71, 19.6, 22.57, 26.0, 21.14], [\"2026-08-21\", 23.73, 26.42, 21.18, 21.31, 20.88, 21.33, 20.59], [\"2026-08-28\", 22.87, 25.64, 18.77, 17.72, 25.0, 21.65, 25.73], [\"2026-09-04\", 24.2, 27.64, 19.86, 21.55, 21.28, 23.85, 20.51], [\"2026-09-11\", 24.0, 28.11, 18.79, 21.26, 23.89, 19.91, 19.8], [\"2026-09-18\", 23.77, 28.21, 18.51, 21.09, 18.4, 21.05, 21.43], [\"2026-09-25\", 24.07, 29.08, 18.31, 20.43, 18.86, 20.6, 19.3]], \"row_count\": 13, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.679, \"rows_returned\": 13, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.mart.pyr_shr_wk ORDER BY wk_end_dt DESC LIMIT 13)\\nSELECT s.wk_end_dt,\\n ROUND(100*SUM(s.brand_trx)/SUM(s.mkt_trx),2) total_shr,\\n MAX(CASE WHEN chnl_cd='C' THEN shr_pct END) c, MAX(CASE WHEN chnl_cd='D' THEN shr_pct END) d,\\n MAX(CASE WHEN chnl_cd='MM' THEN shr_pct END) mm, MAX(CASE WHEN chnl_cd='H' THEN shr_pct END) h,\\n MAX(CASE WHEN chnl_cd='X' THEN shr_pct END) x, MAX(CASE WHEN chnl_cd='M' THEN shr_pct END) m\\nFROM pharma_demo.mart.pyr_shr_wk s JOIN wks ON s.wk_end_dt=wks.wk_end_dt\\nWHERE upper(s.brand_nm)='LACRIVIA' GROUP BY s.wk_end_dt ORDER BY s.wk_end_dt\", \"rows_returned\": 13, \"error\": null, \"principal\": \"pharma-sp-market-access\", \"started_at\": \"2026-11-26T20:48:41.965+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSiAoKEggUEAEYAjgBQgh0aGlua2luZxIMfDlaXm9+R2l9o/RYGgzf5AyHjPABnbefZCQiMO7fKPmHbkMd9mszi6XYqZ9JOkkku4oYNdEXYx6iIbgDwSaIvLZqL/AmclvPFN1SpCqjCQkvZfz4vTa9MhCdWCGdg89MmGJzQ3WZ0egmj3b0rDbqAffNda8QBTOgF5hKlxC9N+dzJ8BbBR0Ff2V9yqkjAPelVTbNBG8pNs77PzGrJ9UJx7fM66M6FTNZOouDzdEC8kYTkGDfc6WRRNFl+n7dl8+Li9M3H3lXjNs7eWJP2gmVoKRL9ps+v3ciMkP1SuRNVBD0DzbV/g4cqYGz0kJj/PlVFUQaDyLuDOlQngTaNRAT1+w7ZmPiiRGiOeJjB9zVsM7LUx64GUVBoHxca7M35Xe+43P15Ne8h4luMFp4dEeayRuHJAaAqRDRO736bgmsa79RgJ2L2DH9d0EN6BHnKnXc2uniLGv7dfC+Q/BJUtgjqmAIikWRA/HT15nkxhpEnEf5CNBftiUrAW5WFFmjNjf4SNLgGZQr3IEqbVU/rSbPQZ7lLlwsOsh+GkFuBnRefWMU9Jl0AKxU/oRQlnlthdsL5H4u8IORmRglQ38GoFn1j5mBPsZ8LS1G1cHQT74ZsJUupDlGkeudsxTx5ZC4yxjSAiy+tC+tda9XByokdUsGpx77/EjOrU+Ycmc5OAfIZPrpnIzyCgsbisbi8qlZllk/q8FGtHEAXsHgZjrl/DYvkmqkxZoIkljAqWFa14i19018uqRhgBsrdhM1Kkm/EEbTbRL5FaeYtcKr1ZvcUZNo4+UCOPg7NeyjVzkhFUdT4xtCt05zABWmry22ivxWt7db6M97SWJYwx4Gavtfp42cSkzdjlHTRpVCKUs/q9dUgw576guouV0Tjbatu9bEomIn4VUUVYVK03sqInLpITPAIOI2/s6wlM4fNBr23bBLZhp/2VDkqIn5UrfiWvcvNBXCQKR+xJpDWLxUFG3CMc7GwsszSlnOAmMjFmcFi9lIXw2Rkeha3GXhKdeFeafs7ThbuUaZ0Xs5BetPNxMlW38FkATHmxHRaomihy0cfYSYK9fbSICnbggOE/BSmQQFP5t7t+2c4xUlaToa37QX4Pihe9jy85IcNrMw/bUNGwTHU7SRjsbZ1zwtcbLNIxnu2hiVjP0XcgjLPc0jO9wNuf64wIva/UAAVCHhiJaQBBy6/bTkHC4m69Mk/y+UvVFAxjZLxhQIRLDiz4J/lNk3/rT5ZNlkNZAS6IbtIfy/ah96GaT7aKgTIZlj0nYpS5CFzhZfYIysnhv22I0wU2hQYegG8XYcj13Csndft73BAIJKcgo+6XfgC+gUaynBlS2pqzS+vHAgn6102ygX2DMCVTrogr4AYRLhANH1Cx/FA1ZSsphhUCZh8wSKTHJ5+Hs+yRQNBOp3zdHWbRiUKE4k8lZ7FvwSyIct3TmSEgwXBO+bmO6OIv2bXfmog0SjT/8eY1frZxXqd6G5qiG1afTroXrvtAMRkZjSgBSWviEGlt3xClQRlqjeXpf8Zt8S8l4RfLYxBZW8AcRAqGj35Y1Q5C3GEfbEa4V+IRafHdpg/voPseEPwOZm/UkQBLakWSxFHSKVNTYrBlEPO1yiEfosv5PQQ3GWQzDyLIk7HQkNhxjfZkXWQY2QSz8P9vQtRbEUvANKeE/5l5//ig6s00CyUD4oDSC6GAE=",
+     "thinking": "Calculating the 13-week share, I get 12284 total brand TRx over 52080 market TRx, landing at 23.59%. I also note that some smaller channels like mail order and Medicaid FFS have low weekly volumes, making their trends noisier and less reliable.\n\nThe clearer signal is Commercial share climbing steadily from about 24.0% to 29.1% (slope +0.33/week), while Part D declines from roughly 21% to 18.3% (slope \u22120.34/week) after an outlier first week. Other channels stay flat and noisy, so total share only inches up from 23.5% to 24.1% since Commercial makes up about half the market.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Over the last 13 weeks (weeks ending 3 Jul to 25 Sep 2026), Lacrivia held **23.6% of the dry eye market** (12,284 of 52,080 prescriptions). Overall share is flat to slightly up, moving from 23.5% to 24.1%. Underneath that, Commercial is gaining clearly and Medicare Part D is losing ground.\n\n| Channel | Lacrivia prescriptions | Dry eye market prescriptions | 13-week share | First 4 weeks | Last 4 weeks | Trend (points per week) |\n|---|---|---|---|---|---|---|\n| Commercial | 6,778 | 25,647 | **26.4%** | 25.3% | 28.3% | **+0.33, rising** |\n| Medicare Part D | 2,660 | 13,110 | **20.3%** | 21.7% | 18.9% | **\u22120.34, falling** |\n| Health Exchange | 675 | 3,174 | 21.3% | 21.7% | 20.6% | \u22120.09, flat / slightly down |\n| Managed Medicaid | 1,077 | 5,168 | 20.8% | 20.3% | 21.1% | \u22120.01, flat |\n| Cash / Discount | 610 | 2,757 | 22.1% | 21.5% | 21.4% | \u22120.06, flat |\n| Medicaid FFS | 484 | 2,224 | 21.8% | 22.7% | 20.3% | \u22120.24, soft but noisy |\n| **All channels** | **12,284** | **52,080** | **23.6%** | \u2014 | \u2014 | weekly share went from 23.5% to 24.1% |\n\n**How it's trending**\n- **Commercial (about half the market):** share is rising steadily. It went from 24.0% in the week ending 3 Jul to 29.1% in the week ending 25 Sep, and set a new high in each of the last four weeks. This gain is what holds the overall number up.\n- **Medicare Part D (about a quarter of the market):** share is falling. Leaving out the first week (24.1%), which looks like an outlier, it slid from about 21% to 18.3%. This is the channel to look into. Formulary changes and prior-authorization rejection rates in Part D plans would be the logical next check.\n- **Medicaid FFS, Managed Medicaid, Health Exchange and Cash:** no clear direction. These markets are small (about 170\u2013400 prescriptions a week), so weekly share swings by 3\u20138 points. Medicaid FFS is drifting down, but the change is within that noise.\n\n**Sources and definitions**\n- **Table:** `pharma_demo.mart.pyr_shr_wk`, the approved weekly share-by-channel table that feeds the Payer Report.\n- **Avoided:** the retired `pharma_demo.mart.pyr_shr_wk_old`, which divides by all products instead of Lacrivia's market. Data-governance rule POL-GOV-04 bars it from reported numbers.\n- **Share definition:** the approved Commercial Analytics measure (`trx_share_by_market`): Lacrivia prescriptions divided by prescriptions for all products in its market (dry eye, as set in `biz.mkt_def_driver`).\n- **Channel names:** from `pharma_demo.ref.chnl`.\n- **Policy check:** access is allowed for the Market Access role for this purpose. Only totals were pulled, with no row-level export, as the agent usage rules (POL-AGT-05) require.\n\n**Assumptions**\n- **Prescriptions:** all counts are total prescriptions (new plus refills).\n- **Weeks:** \"last 13 weeks\" means the 13 most recent week-ending dates in the data, ending 25 Sep 2026.\n- **Share calculation:** shares for multi-week periods are total prescriptions over total market, not an average of weekly shares.\n- **Trend:** measured as the straight-line slope of weekly share across the 13 weeks, plus a comparison of the first four weeks with the last four.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

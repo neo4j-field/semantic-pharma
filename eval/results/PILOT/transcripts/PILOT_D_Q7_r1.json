@@ -1,0 +1,1869 @@
+{
+ "run_id": "PILOT_D_Q7_r1",
+ "attempt": 1,
+ "agent": "D",
+ "qid": "Q7",
+ "question": "Is DC-EAST at risk of a Lacrivia stockout given the recent TRx demand trend?",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_planning"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Databricks semantic layer in the pharma_semantic catalog. Start with ONE genie_ask call (the question and the requester's role): Genie answers from the governed metric views, tables, business definitions, concept synonyms and id prefixes, and the policies on each table, and returns its answer, the SQL it ran and the result rows. Use uc_get_reference with set_name prior_decisions for similar past answers; if a similar past answer matches, start from it. Use uc_describe to read the definitions, comments and tags of semantic-layer objects, including the policies that restrict a table. Use uc_trace_supply_exposure and uc_get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and uc_get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Prefer the tables and metric views the semantic layer names, and only describe a table if you need columns it does not give. Use uc_check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the semantic-layer artifacts you used.",
+ "answer": "**Yes. DC-EAST is at high risk of a Lacrivia stockout, and it may already be out on both pack sizes.** Demand isn't the cause: TRx is basically flat. The problem is that stock coming into the DC has stopped while shipments out continue at their normal pace.\n\n**Days of supply at DC-EAST** (latest stock count, taken 2026-09-25)\n\n| Material | On hand | Safety stock | Avg daily shipments (last 28 days) | Days of supply |\n|---|---|---|---|---|\n| FG-1001 Lacrivia 0.1% 5 mL | 69 | 724 | ~51/day | **1.4** |\n| FG-1002 Lacrivia 0.1% 10 mL | 54 | 386 | ~27/day | **2.0** |\n\n- **Stock is falling fast.** The 5 mL went from 1,296 units on 08-14 to 830 (09-04), 482, 268 and then 69. The 10 mL went from 799 to 457, 285, 171 and then 54. Both have been below safety stock since the 09-11 count.\n- **Shipments out are steady.** DC-EAST is still shipping about 360\u2013440 units a week of the 5 mL and about 160\u2013210 of the 10 mL to wholesalers, with no change in pattern. So stock is running out because nothing is arriving, not because demand rose.\n- **Stock may already be gone.** At those rates, 69 and 54 units would last until about 09-26 to 09-27. That is before the 09-30 data date, unless a delivery came in after the last count.\n\n**TRx trend in the DC-EAST service area, last 13 weeks (07-03 to 09-25)**\n- Total Lacrivia TRx averaged **575 a week**: about 385 for the 5 mL and 191 for the 10 mL.\n- The last 4 weeks averaged 585 a week, versus 560 in the first 4 weeks, up about **4.5%**. The 10 mL rose about 7.6% and the 5 mL was flat.\n- Genie's 8-week comparison shows the same picture: 584.75 versus 580.0, up 0.8%. A small rise in demand makes things slightly worse, but it isn't what's causing the risk.\n\n**How long recovery could take**\n- The 2026-09-28 supply exposure decision (DEC-0001) found that S-104's open order PO005788 for RM-221 (polysorbate 80) is promised to ship **2026-10-07**. A miss on that order would hit both Lacrivia pack sizes.\n- From the time RM-221 arrives, it takes **50 days** to reach a DC (rule BR-LEAD-01), including a 14-day sterility test. If DC-EAST needs a newly made batch, it could be short for weeks.\n- I didn't check whether the plants have stock already in production or released that could arrive sooner.\n- **Fastest fix:** move stock from the other DCs, which have plenty. DC-CENTRAL has 32.8 days (5 mL) and 20.5 days (10 mL); DC-WEST has 24.3 and 27.4 days.\n\n**Recommendation:** Flag both Lacrivia pack sizes at DC-EAST as at risk now. Start transfers from DC-CENTRAL and DC-WEST, confirm whether anything has arrived since 09-25, and expedite S-104 / PO005788.\n\n**Sources and definitions**\n- **Genie** (role SUPPLY_PLANNER): gave the AT RISK flag and the 8-week TRx comparison.\n- **`pharma_semantic.metrics.days_of_supply`** (certified): latest on-hand count divided by average daily wholesaler shipments over the 28 days to 2026-09-30.\n- **Fabric `dbo.DC_INV` and `dbo.WHSLR_SHIP`**: I used these to check the stock and shipment numbers myself.\n- **TRx:**\n  - Data comes from `pharma_demo.raw_3p.rxt_wkly`, joined to `core.product`, `core.prescriber` and `core.account`.\n  - Prescribers are mapped to DC-EAST by account state using `pharma_semantic.ref.dc_service_regions`.\n  - Lacrivia materials are matched to NDCs through `MATERIAL_NDC_XREF` (FG-1001 = 99101010105, FG-1002 = 99101010110).\n- **Other inputs:** `uc_get_lead_times` (RM-221 to FG-1001) and prior decision DEC-0001.\n- **Policy:** `uc_check_policy` found no restriction on these tables for a supply planner. Fabric `dbo.DC_INV` wasn't checked under that name (I passed `INVENTORY` by mistake); I read it directly.\n\n**Assumptions**\n- \"Recent trend\" means the last 13 weekly TRx periods.\n- TRx is used only as a demand signal; days of supply is based on DC shipments.\n- None of the data I checked shows deliveries into the DC, so stock that arrived after 09-25 isn't reflected.\n- I checked lead time only for the 5 mL; I assumed the 10 mL is similar.",
+ "stop_reason": "end_turn",
+ "model_turns": 9,
+ "usage": {
+  "input": 20,
+  "output": 5726,
+  "cache_read": 115493,
+  "cache_write": 23569
+ },
+ "cost_usd": 0.2555,
+ "latency_s": 155.2,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01P4yBQzkNUpCN7d2kWk1Ajs",
+   "name": "genie_ask",
+   "input": {
+    "question": "Is DC-EAST at risk of a Lacrivia stockout given the recent TRx demand trend?",
+    "role": "SUPPLY_PLANNER"
+   },
+   "started_at": "2026-11-26T20:07:00.360+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "text": "**Yes** \u2014 DC-EAST is **at risk** of a Lacrivia stockout based on the query result. For **DC-EAST**, the result shows **stockout_risk = AT RISK**, **min_days_of_supply = 1.3644067680982477279810 days** across **2 Lacrivia materials**, and recent demand is slightly higher with **avg_weekly_trx_last_4_weeks = 584.75** versus **avg_weekly_trx_prior_4_weeks = 580.0** (**trx_trend_pct_change = 0.008189655172413794**, about **0.82%**).",
+     "sql": [
+      "WITH `lacrivia_materials` AS ( SELECT DISTINCT `x`.`MATERIAL_ID` AS `material_id` FROM `supply_demo`.`dbo`.`material_ndc_xref` AS `x` JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = REPLACE(`x`.`NDC`, '-', '') WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `x`.`MATERIAL_ID` IS NOT NULL ), `dos` AS ( SELECT `mv`.`material_id`, `mv`.`material`, MEASURE(`days_of_supply`) AS `days_of_supply` FROM `pharma_semantic`.`metrics`.`days_of_supply` AS `mv` WHERE `mv`.`dc_id` = 'DC-EAST' AND `mv`.`material_id` IS NOT NULL AND `mv`.`material` IS NOT NULL GROUP BY ALL ), `dos_lacrivia` AS ( SELECT `d`.`material_id`, `d`.`material`, `d`.`days_of_supply` FROM `dos` AS `d` INNER JOIN `lacrivia_materials` AS `lm` ON `d`.`material_id` = `lm`.`material_id` ), `recent_weeks` AS ( SELECT DISTINCT `r`.`wk_end_dt` AS `week_end_date` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` WHERE `r`.`wk_end_dt` IS NOT NULL ORDER BY `week_end_date` DESC LIMIT 8 ), `weekly_trx` AS ( SELECT `r`.`wk_end_dt` AS `week_end_date`, SUM(`r`.`trx_qty`) AS `weekly_trx` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` INNER JOIN `recent_weeks` AS `rw` ON `rw`.`week_end_date` = `r`.`wk_end_dt` INNER JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = `r`.`prod_ndc11` INNER JOIN `pharma_demo`.`core`.`prescriber` AS `pr` ON `pr`.`prscrbr_me` = `r`.`prscrbr_me` INNER JOIN `pharma_demo`.`core`.`account` AS `a` ON `a`.`account_id` = `pr`.`account_id` INNER JOIN `pharma_semantic`.`ref`.`dc_service_regions` AS `sr` ON ARRAY_CONTAINS(`sr`.`states`, `a`.`state`) WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `sr`.`dc_id` = 'DC-EAST' AND `a`.`state` IS NOT NULL GROUP BY `r`.`wk_end_dt` ), `ranked_trx` AS ( SELECT `wt`.`week_end_date`, `wt`.`weekly_trx`, ROW_NUMBER() OVER (ORDER BY `wt`.`week_end_date` DESC) AS `week_rank` FROM `weekly_trx` AS `wt` ), `trx_summary` AS ( SELECT AVG(CASE WHEN `rt`.`week_rank` BETWEEN 1 AND 4 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_last_4_weeks`, AVG(CASE WHEN `rt`.`week_rank` BETWEEN 5 AND 8 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_prior_4_weeks` FROM `ranked_trx` AS `rt` ) SELECT 'DC-EAST' AS `dc_id`, COUNT(*) AS `lacrivia_material_count`, MIN(`d`.`days_of_supply`) AS `min_days_of_supply`, AVG(`d`.`days_of_supply`) AS `avg_days_of_supply`, `t`.`avg_weekly_trx_last_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`, CASE WHEN `t`.`avg_weekly_trx_prior_4_weeks` IS NULL OR `t`.`avg_weekly_trx_prior_4_weeks` = 0 THEN NULL ELSE TRY_DIVIDE(`t`.`avg_weekly_trx_last_4_weeks` - `t`.`avg_weekly_trx_prior_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`) END AS `trx_trend_pct_change`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL ELSE TRY_DIVIDE(MIN(`d`.`days_of_supply`), 7) END AS `min_weeks_of_cover`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL WHEN MIN(`d`.`days_of_supply`) <= 14 THEN 'AT RISK' WHEN `t`.`avg_weekly_trx_last_4_weeks` > `t`.`avg_weekly_trx_prior_4_weeks` AND MIN(`d`.`days_of_supply`) <= 28 THEN 'WATCH' ELSE 'LOW RISK' END AS `stockout_risk` FROM `dos_lacrivia` AS `d` CROSS JOIN `trx_summary` AS `t` GROUP BY ALL"
+     ],
+     "columns": [
+      "dc_id",
+      "lacrivia_material_count",
+      "min_days_of_supply",
+      "avg_days_of_supply",
+      "avg_weekly_trx_last_4_weeks",
+      "avg_weekly_trx_prior_4_weeks",
+      "trx_trend_pct_change",
+      "min_weeks_of_cover",
+      "stockout_risk"
+     ],
+     "rows": [
+      [
+       "DC-EAST",
+       "2",
+       "1.3644067680982477279810",
+       "1.67432935788507164524040000",
+       "584.75",
+       "580.0",
+       "0.008189655172413794",
+       "0.1949152525854639611401",
+       "AT RISK"
+      ]
+     ],
+     "truncated": false,
+     "conversation_id": "01f1e9d4f1061e44b91a1e59958d5a67",
+     "message_id": "01f1e9d4f11d1916b8755258038c72f0"
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 60.409,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH `lacrivia_materials` AS ( SELECT DISTINCT `x`.`MATERIAL_ID` AS `material_id` FROM `supply_demo`.`dbo`.`material_ndc_xref` AS `x` JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = REPLACE(`x`.`NDC`, '-', '') WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `x`.`MATERIAL_ID` IS NOT NULL ), `dos` AS ( SELECT `mv`.`material_id`, `mv`.`material`, MEASURE(`days_of_supply`) AS `days_of_supply` FROM `pharma_semantic`.`metrics`.`days_of_supply` AS `mv` WHERE `mv`.`dc_id` = 'DC-EAST' AND `mv`.`material_id` IS NOT NULL AND `mv`.`material` IS NOT NULL GROUP BY ALL ), `dos_lacrivia` AS ( SELECT `d`.`material_id`, `d`.`material`, `d`.`days_of_supply` FROM `dos` AS `d` INNER JOIN `lacrivia_materials` AS `lm` ON `d`.`material_id` = `lm`.`material_id` ), `recent_weeks` AS ( SELECT DISTINCT `r`.`wk_end_dt` AS `week_end_date` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` WHERE `r`.`wk_end_dt` IS NOT NULL ORDER BY `week_end_date` DESC LIMIT 8 ), `weekly_trx` AS ( SELECT `r`.`wk_end_dt` AS `week_end_date`, SUM(`r`.`trx_qty`) AS `weekly_trx` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` INNER JOIN `recent_weeks` AS `rw` ON `rw`.`week_end_date` = `r`.`wk_end_dt` INNER JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = `r`.`prod_ndc11` INNER JOIN `pharma_demo`.`core`.`prescriber` AS `pr` ON `pr`.`prscrbr_me` = `r`.`prscrbr_me` INNER JOIN `pharma_demo`.`core`.`account` AS `a` ON `a`.`account_id` = `pr`.`account_id` INNER JOIN `pharma_semantic`.`ref`.`dc_service_regions` AS `sr` ON ARRAY_CONTAINS(`sr`.`states`, `a`.`state`) WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `sr`.`dc_id` = 'DC-EAST' AND `a`.`state` IS NOT NULL GROUP BY `r`.`wk_end_dt` ), `ranked_trx` AS ( SELECT `wt`.`week_end_date`, `wt`.`weekly_trx`, ROW_NUMBER() OVER (ORDER BY `wt`.`week_end_date` DESC) AS `week_rank` FROM `weekly_trx` AS `wt` ), `trx_summary` AS ( SELECT AVG(CASE WHEN `rt`.`week_rank` BETWEEN 1 AND 4 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_last_4_weeks`, AVG(CASE WHEN `rt`.`week_rank` BETWEEN 5 AND 8 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_prior_4_weeks` FROM `ranked_trx` AS `rt` ) SELECT 'DC-EAST' AS `dc_id`, COUNT(*) AS `lacrivia_material_count`, MIN(`d`.`days_of_supply`) AS `min_days_of_supply`, AVG(`d`.`days_of_supply`) AS `avg_days_of_supply`, `t`.`avg_weekly_trx_last_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`, CASE WHEN `t`.`avg_weekly_trx_prior_4_weeks` IS NULL OR `t`.`avg_weekly_trx_prior_4_weeks` = 0 THEN NULL ELSE TRY_DIVIDE(`t`.`avg_weekly_trx_last_4_weeks` - `t`.`avg_weekly_trx_prior_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`) END AS `trx_trend_pct_change`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL ELSE TRY_DIVIDE(MIN(`d`.`days_of_supply`), 7) END AS `min_weeks_of_cover`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL WHEN MIN(`d`.`days_of_supply`) <= 14 THEN 'AT RISK' WHEN `t`.`avg_weekly_trx_last_4_weeks` > `t`.`avg_weekly_trx_prior_4_weeks` AND MIN(`d`.`days_of_supply`) <= 28 THEN 'WATCH' ELSE 'LOW RISK' END AS `stockout_risk` FROM `dos_lacrivia` AS `d` CROSS JOIN `trx_summary` AS `t` GROUP BY ALL",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:07:00.363+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01APUgRSMzN2PDYqwkahjJMe",
+   "name": "uc_get_reference",
+   "input": {
+    "set_name": "prior_decisions"
+   },
+   "started_at": "2026-11-26T20:08:00.769+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_reference",
+     "columns": [
+      "set_name",
+      "key_value",
+      "row_json"
+     ],
+     "rows": [
+      {
+       "set_name": "prior_decisions",
+       "key_value": "DEC-0001",
+       "row_json": "{\"answer\": \"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\", \"artifacts_used\": [\"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.raw_3p.rxt_wkly\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.account\", \"Supplier\", \"PurchaseOrder\", \"PackagedProduct\", \"Account\", \"Supplier to finished goods (multi-level BOM)\", \"Material to PackagedProduct (cross-platform)\", \"PackagedProduct to customers and payers\", \"run_sql\", \"trace_supply_exposure\"], \"id\": \"DEC-0001\", \"question\": \"Which customers are exposed if supplier S-104 misses its next ship date?\", \"role\": \"SUPPLY_PLANNER\", \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\"}, {\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\"}, {\"platform\": \"databricks\", \"sql\": \"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\"}], \"when\": \"2026-09-28T16:42:00Z\"}"
+      }
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.715,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:00.771+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01R5TNwMgZLTybqQ1YS53N3V",
+   "name": "uc_describe",
+   "input": {
+    "object": "pharma_semantic.metrics.days_of_supply"
+   },
+   "started_at": "2026-11-26T20:08:07.697+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "object": "pharma_semantic.metrics.days_of_supply",
+     "type": "METRIC_VIEW",
+     "comment": "Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.",
+     "tags": {
+      "pharma_domain_supply_execution": "",
+      "system.certification_status": "certified"
+     },
+     "columns": [
+      {
+       "name": "dc_id",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "dc_name",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "region",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "material_id",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "material",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "material_type",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "days_of_supply",
+       "type": "decimal(38,22)",
+       "nullable": "YES",
+       "comment": "Latest on-hand units / average daily units shipped from that DC over the last 28 days.",
+       "tags": {}
+      }
+     ],
+     "constraints": [],
+     "definition": null,
+     "parameters": [],
+     "found": true,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.852,
+     "rows_returned": 10,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT section, name, data_type, comment, value FROM (\n  SELECT 'object' AS section, table_name AS name, table_type AS data_type, comment, CAST(NULL AS STRING) AS value, 0 AS ord FROM system.information_schema.tables WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'column', column_name, full_data_type, comment, is_nullable, ordinal_position FROM system.information_schema.columns WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 FROM system.information_schema.table_tags WHERE catalog_name = 'pharma_semantic' AND schema_name = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, tag_value, 0 FROM system.information_schema.column_tags WHERE catalog_name = 'pharma_semantic' AND schema_name = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 FROM system.information_schema.table_constraints WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'definition', table_name, NULL, NULL, view_definition, 0 FROM system.information_schema.views WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\n  UNION ALL SELECT 'function', routine_name, full_data_type, comment, routine_definition, 0 FROM system.information_schema.routines WHERE specific_catalog = 'pharma_semantic' AND specific_schema = 'metrics' AND specific_name = 'days_of_supply'\n  UNION ALL SELECT 'parameter', parameter_name, full_data_type, comment, parameter_default, ordinal_position FROM system.information_schema.parameters WHERE specific_catalog = 'pharma_semantic' AND specific_schema = 'metrics' AND specific_name = 'days_of_supply'\n) AS facts ORDER BY section, ord, name",
+       "rows_returned": 10,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:07.699+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_012guH3sxjq8LQ8p3xVBHSzD",
+   "name": "uc_check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.core.prescriber",
+     "pharma_demo.core.account",
+     "pharma_demo.core.product",
+     "SUPPLY_DEMO.dbo.INVENTORY",
+     "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+    ],
+    "role": "SUPPLY_PLANNER",
+    "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend"
+   },
+   "started_at": "2026-11-26T20:08:09.549+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.check_policy",
+     "columns": [
+      "decision",
+      "role",
+      "purpose",
+      "purpose_categories",
+      "finding",
+      "policy",
+      "table_name",
+      "columns",
+      "text",
+      "source_agreement",
+      "alternative"
+     ],
+     "rows": [
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "summary",
+       "policy": null,
+       "table_name": null,
+       "columns": null,
+       "text": "6 table(s) requested.",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.account",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.prescriber",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.product",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.raw_3p.rxt_wkly",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "supply_demo.dbo.material_ndc_xref",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "unknown",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend",
+       "purpose_categories": "[]",
+       "finding": "unknown_table",
+       "policy": null,
+       "table_name": "SUPPLY_DEMO.dbo.INVENTORY",
+       "columns": null,
+       "text": "Not a contract table.",
+       "source_agreement": null,
+       "alternative": null
+      }
+     ],
+     "row_count": 7,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 2.352,
+     "rows_returned": 7,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'pharma_demo.core.prescriber', 'pharma_demo.core.account', 'pharma_demo.core.product', 'SUPPLY_DEMO.dbo.INVENTORY', 'SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF'), 'SUPPLY_PLANNER', 'Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend')",
+       "rows_returned": 7,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:09.551+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_016ULTFevByojF2dXxaeoqKf",
+   "name": "list_tables",
+   "input": {
+    "platform": "fabric"
+   },
+   "started_at": "2026-11-26T20:08:15.727+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": [
+     {
+      "table_name": "BOM",
+      "row_count": 7292,
+      "comment": null
+     },
+     {
+      "table_name": "BOM_FLAT_LEGACY",
+      "row_count": 33604,
+      "comment": null
+     },
+     {
+      "table_name": "DC",
+      "row_count": 3,
+      "comment": null
+     },
+     {
+      "table_name": "DC_INV",
+      "row_count": 390,
+      "comment": null
+     },
+     {
+      "table_name": "MATERIAL",
+      "row_count": 3422,
+      "comment": null
+     },
+     {
+      "table_name": "MATERIAL_NDC_XREF",
+      "row_count": 85,
+      "comment": null
+     },
+     {
+      "table_name": "PLANT",
+      "row_count": 4,
+      "comment": null
+     },
+     {
+      "table_name": "PLANT_MATERIAL",
+      "row_count": 1393,
+      "comment": null
+     },
+     {
+      "table_name": "PURCH_ORD",
+      "row_count": 5601,
+      "comment": null
+     },
+     {
+      "table_name": "PURCH_ORD_ARCHIVE",
+      "row_count": 618,
+      "comment": null
+     },
+     {
+      "table_name": "SUPPLIER",
+      "row_count": 270,
+      "comment": null
+     },
+     {
+      "table_name": "SUPPLIER_MATERIAL",
+      "row_count": 5274,
+      "comment": null
+     },
+     {
+      "table_name": "WHSLR",
+      "row_count": 5,
+      "comment": null
+     },
+     {
+      "table_name": "WHSLR_SHIP",
+      "row_count": 6550,
+      "comment": null
+     }
+    ],
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.002,
+     "rows_returned": 14,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01MsbV93jwixtkw6wid4k5WX",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT dc_id, material_id, material, material_type, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE dc_id='DC-EAST' GROUP BY ALL ORDER BY material_id"
+   },
+   "started_at": "2026-11-26T20:08:15.728+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "dc_id",
+      "material_id",
+      "material",
+      "material_type",
+      "dos"
+     ],
+     "rows": [
+      [
+       "DC-EAST",
+       "FG-1001",
+       "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+       "FG",
+       "1.3644067680982477279810"
+      ],
+      [
+       "DC-EAST",
+       "FG-1002",
+       "Lacrivia 0.1% ophthalmic emulsion 10 mL",
+       "FG",
+       "1.9842519476718955624998"
+      ],
+      [
+       "DC-EAST",
+       "FG-1003",
+       "Cyclosporine 0.05% ophthalmic emulsion 5 mL",
+       "FG",
+       "29.7236660480237151954927"
+      ],
+      [
+       "DC-EAST",
+       "FG-2001",
+       "Oculon 0.005% ophthalmic solution 2.5 mL",
+       "FG",
+       "28.9096048464362129540815"
+      ],
+      [
+       "DC-EAST",
+       "FG-2002",
+       "Oculon 0.005% ophthalmic solution 5 mL",
+       "FG",
+       "24.6265064197029143727376"
+      ]
+     ],
+     "row_count": 5,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 3.103,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT dc_id, material_id, material, material_type, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE dc_id='DC-EAST' GROUP BY ALL ORDER BY material_id",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:15.730+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01PjjynGqam9Ao1eRHUP4hDH",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "DC_INV"
+   },
+   "started_at": "2026-11-26T20:08:23.332+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "DC_INV",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "DC_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SNAPSHOT_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "ON_HAND_UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SAFETY_STOCK_UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-03",
+       "ON_HAND_UNITS": 1387,
+       "SAFETY_STOCK_UNITS": 724
+      },
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-10",
+       "ON_HAND_UNITS": 1203,
+       "SAFETY_STOCK_UNITS": 724
+      },
+      {
+       "DC_ID": "DC-EAST",
+       "MATERIAL_ID": "FG-1001",
+       "SNAPSHOT_DT": "2026-04-17",
+       "ON_HAND_UNITS": 1346,
+       "SAFETY_STOCK_UNITS": 724
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.335,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.DC_INV",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:23.335+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01Ho1skpucURDg6xDHNATskm",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "WHSLR_SHIP"
+   },
+   "started_at": "2026-11-26T20:08:23.668+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "WHSLR_SHIP",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "SHIP_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "DC_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "WHSLR_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SHIP_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "SHIP_ID": "SH000001",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1001",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 38
+      },
+      {
+       "SHIP_ID": "SH000002",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1002",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 16
+      },
+      {
+       "SHIP_ID": "SH000003",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1003",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 20
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.221,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:23.668+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01Hgdky6z6EZF94MM2pBqQH3",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT i.MATERIAL_ID, i.SNAPSHOT_DT, i.ON_HAND_UNITS, i.SAFETY_STOCK_UNITS FROM dbo.DC_INV i WHERE i.DC_ID='DC-EAST' AND i.MATERIAL_ID IN ('FG-1001','FG-1002') AND i.SNAPSHOT_DT >= '2026-07-01' ORDER BY i.MATERIAL_ID, i.SNAPSHOT_DT"
+   },
+   "started_at": "2026-11-26T20:08:29.636+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "SNAPSHOT_DT",
+      "ON_HAND_UNITS",
+      "SAFETY_STOCK_UNITS"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       "2026-07-03",
+       1114,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-07-10",
+       1430,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-07-17",
+       1253,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-07-24",
+       1289,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-07-31",
+       1214,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-08-07",
+       1111,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-08-14",
+       1296,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-08-21",
+       1072,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-08-28",
+       911,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-09-04",
+       830,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-09-11",
+       482,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-09-18",
+       268,
+       724
+      ],
+      [
+       "FG-1001",
+       "2026-09-25",
+       69,
+       724
+      ],
+      [
+       "FG-1002",
+       "2026-07-03",
+       737,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-07-10",
+       525,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-07-17",
+       842,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-07-24",
+       590,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-07-31",
+       594,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-08-07",
+       818,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-08-14",
+       799,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-08-21",
+       600,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-08-28",
+       514,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-09-04",
+       457,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-09-11",
+       285,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-09-18",
+       171,
+       386
+      ],
+      [
+       "FG-1002",
+       "2026-09-25",
+       54,
+       386
+      ]
+     ],
+     "row_count": 26,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.325,
+     "rows_returned": 26,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT i.MATERIAL_ID, i.SNAPSHOT_DT, i.ON_HAND_UNITS, i.SAFETY_STOCK_UNITS FROM dbo.DC_INV i WHERE i.DC_ID='DC-EAST' AND i.MATERIAL_ID IN ('FG-1001','FG-1002') AND i.SNAPSHOT_DT >= '2026-07-01' ORDER BY i.MATERIAL_ID, i.SNAPSHOT_DT",
+       "rows_returned": 26,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:29.637+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01StQ3aKckYEcYACM94jHGem",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) AS wk_bucket, SUM(UNITS) AS units, COUNT(*) AS n FROM dbo.WHSLR_SHIP WHERE DC_ID='DC-EAST' AND MATERIAL_ID IN ('FG-1001','FG-1002') AND SHIP_DT >= '2026-06-26' GROUP BY MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) ORDER BY MATERIAL_ID, wk_bucket"
+   },
+   "started_at": "2026-11-26T20:08:29.961+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "wk_bucket",
+      "units",
+      "n"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       "2026-06-26",
+       362,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-07-03",
+       412,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-07-10",
+       388,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-07-17",
+       365,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-07-24",
+       383,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-07-31",
+       381,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-08-07",
+       422,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-08-14",
+       438,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-08-21",
+       356,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-08-28",
+       403,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-09-04",
+       365,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-09-11",
+       364,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-09-18",
+       371,
+       10
+      ],
+      [
+       "FG-1001",
+       "2026-09-25",
+       231,
+       6
+      ],
+      [
+       "FG-1002",
+       "2026-06-26",
+       200,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-07-03",
+       194,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-07-10",
+       179,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-07-17",
+       187,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-07-24",
+       210,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-07-31",
+       187,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-08-07",
+       191,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-08-14",
+       162,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-08-21",
+       189,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-08-28",
+       173,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-09-04",
+       172,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-09-11",
+       212,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-09-18",
+       211,
+       10
+      ],
+      [
+       "FG-1002",
+       "2026-09-25",
+       134,
+       6
+      ]
+     ],
+     "row_count": 28,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.246,
+     "rows_returned": 28,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) AS wk_bucket, SUM(UNITS) AS units, COUNT(*) AS n FROM dbo.WHSLR_SHIP WHERE DC_ID='DC-EAST' AND MATERIAL_ID IN ('FG-1001','FG-1002') AND SHIP_DT >= '2026-06-26' GROUP BY MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) ORDER BY MATERIAL_ID, wk_bucket",
+       "rows_returned": 28,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:29.961+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_01RtjDn83pSDaREqLiL9MuzL",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.raw_3p.rxt_wkly ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT r.wk_end_dt, p.prod_ndc11, SUM(r.trx_qty) AS trx\nFROM pharma_demo.raw_3p.rxt_wkly r\nJOIN wks w ON w.wk_end_dt = r.wk_end_dt\nJOIN pharma_demo.core.product p ON p.prod_ndc11 = r.prod_ndc11\nJOIN pharma_demo.core.prescriber pr ON pr.prscrbr_me = r.prscrbr_me\nJOIN pharma_demo.core.account a ON a.account_id = pr.account_id\nJOIN pharma_semantic.ref.dc_service_regions sr ON ARRAY_CONTAINS(sr.states, a.state)\nWHERE UPPER(p.brand_nm)='LACRIVIA' AND sr.dc_id='DC-EAST'\nGROUP BY ALL ORDER BY r.wk_end_dt, p.prod_ndc11"
+   },
+   "started_at": "2026-11-26T20:08:38.305+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "wk_end_dt",
+      "prod_ndc11",
+      "trx"
+     ],
+     "rows": [
+      [
+       "2026-07-03",
+       "99101010105",
+       372
+      ],
+      [
+       "2026-07-03",
+       "99101010110",
+       192
+      ],
+      [
+       "2026-07-10",
+       "99101010105",
+       384
+      ],
+      [
+       "2026-07-10",
+       "99101010110",
+       185
+      ],
+      [
+       "2026-07-17",
+       "99101010105",
+       382
+      ],
+      [
+       "2026-07-17",
+       "99101010110",
+       165
+      ],
+      [
+       "2026-07-24",
+       "99101010105",
+       368
+      ],
+      [
+       "2026-07-24",
+       "99101010110",
+       191
+      ],
+      [
+       "2026-07-31",
+       "99101010105",
+       381
+      ],
+      [
+       "2026-07-31",
+       "99101010110",
+       202
+      ],
+      [
+       "2026-08-07",
+       "99101010105",
+       372
+      ],
+      [
+       "2026-08-07",
+       "99101010110",
+       199
+      ],
+      [
+       "2026-08-14",
+       "99101010105",
+       401
+      ],
+      [
+       "2026-08-14",
+       "99101010110",
+       182
+      ],
+      [
+       "2026-08-21",
+       "99101010105",
+       420
+      ],
+      [
+       "2026-08-21",
+       "99101010110",
+       177
+      ],
+      [
+       "2026-08-28",
+       "99101010105",
+       368
+      ],
+      [
+       "2026-08-28",
+       "99101010110",
+       201
+      ],
+      [
+       "2026-09-04",
+       "99101010105",
+       404
+      ],
+      [
+       "2026-09-04",
+       "99101010110",
+       185
+      ],
+      [
+       "2026-09-11",
+       "99101010105",
+       370
+      ],
+      [
+       "2026-09-11",
+       "99101010110",
+       186
+      ],
+      [
+       "2026-09-18",
+       "99101010105",
+       399
+      ],
+      [
+       "2026-09-18",
+       "99101010110",
+       201
+      ],
+      [
+       "2026-09-25",
+       "99101010105",
+       377
+      ],
+      [
+       "2026-09-25",
+       "99101010110",
+       217
+      ]
+     ],
+     "row_count": 26,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.146,
+     "rows_returned": 26,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.raw_3p.rxt_wkly ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT r.wk_end_dt, p.prod_ndc11, SUM(r.trx_qty) AS trx\nFROM pharma_demo.raw_3p.rxt_wkly r\nJOIN wks w ON w.wk_end_dt = r.wk_end_dt\nJOIN pharma_demo.core.product p ON p.prod_ndc11 = r.prod_ndc11\nJOIN pharma_demo.core.prescriber pr ON pr.prscrbr_me = r.prscrbr_me\nJOIN pharma_demo.core.account a ON a.account_id = pr.account_id\nJOIN pharma_semantic.ref.dc_service_regions sr ON ARRAY_CONTAINS(sr.states, a.state)\nWHERE UPPER(p.brand_nm)='LACRIVIA' AND sr.dc_id='DC-EAST'\nGROUP BY ALL ORDER BY r.wk_end_dt, p.prod_ndc11",
+       "rows_returned": 26,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:38.308+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 7,
+   "tool_use_id": "toolu_bdrk_01Eh3r5BHjTEm2adLekoLYwT",
+   "name": "uc_get_lead_times",
+   "input": {
+    "material_id": "RM-221",
+    "finished_good": "FG-1001"
+   },
+   "started_at": "2026-11-26T20:08:54.329+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_lead_times",
+     "columns": [
+      "from_material",
+      "to_finished_good",
+      "step",
+      "material",
+      "name",
+      "type",
+      "transit_days",
+      "make_days",
+      "qc_days",
+      "note",
+      "source",
+      "stage_days",
+      "cumulative_days",
+      "total_days_from_arrival_to_dc",
+      "rule"
+     ],
+     "rows": [
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 0,
+       "material": "RM-221",
+       "name": "Polysorbate 80 NF, low-peroxide",
+       "type": "RAW",
+       "transit_days": 6,
+       "make_days": null,
+       "qc_days": null,
+       "note": "ocean + road from S-104 (IN) to the S-201 premix site",
+       "source": "MES standard times",
+       "stage_days": 6,
+       "cumulative_days": 6,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      },
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 1,
+       "material": "CMP-310",
+       "name": "Emulsifier premix (PS80/castor oil)",
+       "type": "COMPONENT",
+       "transit_days": 2,
+       "make_days": 5,
+       "qc_days": 3,
+       "note": "made by S-201, shipped to PL-01",
+       "source": "MES standard times",
+       "stage_days": 10,
+       "cumulative_days": 16,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      },
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 2,
+       "material": "SEMI-031",
+       "name": "Cyclosporine emulsion concentrate",
+       "type": "SEMI",
+       "transit_days": null,
+       "make_days": 2,
+       "qc_days": 2,
+       "note": null,
+       "source": "MES standard times",
+       "stage_days": 4,
+       "cumulative_days": 20,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      },
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 3,
+       "material": "SEMI-044",
+       "name": "Cyclosporine 0.1% bulk emulsion",
+       "type": "SEMI",
+       "transit_days": null,
+       "make_days": 3,
+       "qc_days": 5,
+       "note": null,
+       "source": "MES standard times",
+       "stage_days": 8,
+       "cumulative_days": 28,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      },
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 4,
+       "material": "FILL-1001",
+       "name": "Lacrivia 5 mL filled bottle (unlabeled)",
+       "type": "FILL",
+       "transit_days": null,
+       "make_days": 2,
+       "qc_days": 1,
+       "note": null,
+       "source": "MES standard times",
+       "stage_days": 3,
+       "cumulative_days": 31,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      },
+      {
+       "from_material": "RM-221",
+       "to_finished_good": "FG-1001",
+       "step": 5,
+       "material": "FG-1001",
+       "name": "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+       "type": "FG",
+       "transit_days": 4,
+       "make_days": 1,
+       "qc_days": 14,
+       "note": "QC release incl. 14-day sterility test; 4 days to DC",
+       "source": "MES standard times",
+       "stage_days": 19,
+       "cumulative_days": 50,
+       "total_days_from_arrival_to_dc": 50,
+       "rule": "BR-LEAD-01"
+      }
+     ],
+     "row_count": 6,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 8.973,
+     "rows_returned": 6,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_lead_times('RM-221', 'FG-1001')",
+       "rows_returned": 6,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:08:54.331+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 8,
+   "tool_use_id": "toolu_bdrk_018qu2tGuaCYmdmoaxFowJK4",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT dc_id, material_id, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE material_id IN ('FG-1001','FG-1002') GROUP BY ALL ORDER BY material_id, dc_id"
+   },
+   "started_at": "2026-11-26T20:09:11.094+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "dc_id",
+      "material_id",
+      "dos"
+     ],
+     "rows": [
+      [
+       "DC-CENTRAL",
+       "FG-1001",
+       "32.7668093531695639122224"
+      ],
+      [
+       "DC-EAST",
+       "FG-1001",
+       "1.3644067680982477279810"
+      ],
+      [
+       "DC-WEST",
+       "FG-1001",
+       "24.3322693034735835197540"
+      ],
+      [
+       "DC-CENTRAL",
+       "FG-1002",
+       "20.5000000000000000000000"
+      ],
+      [
+       "DC-EAST",
+       "FG-1002",
+       "1.9842519476718955624998"
+      ],
+      [
+       "DC-WEST",
+       "FG-1002",
+       "27.4125866458017721454050"
+      ]
+     ],
+     "row_count": 6,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 2.676,
+     "rows_returned": 6,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT dc_id, material_id, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE material_id IN ('FG-1001','FG-1002') GROUP BY ALL ORDER BY material_id, dc_id",
+       "rows_returned": 6,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:09:11.096+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: Is DC-EAST at risk of a Lacrivia stockout given the recent TRx demand trend?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS3QQKEggUEAEYAjgBQgh0aGlua2luZxIMWHQdzQBtaaDkVKBQGgzUW8JCb4tbdzrW/V0iMGj7QYhrFdztsyU7mgv+z5EaC7h/RpgQ3WlV67994FCoFnrnx1p7xSLu8Ttx2EHXpSr4A24OO5EPCBaonsxoGb/TvKntwvECscp2mP9Coyu7taQacqo07LnpH8H0hhx7D7ViNLG7NHAIR5HOWYitqO6TZ04hGB6Rov0hz2cnMfKzI07Au3It/NN3UkP8CSnEw38bLWDzgVrFRTPtwUu4STiZPXOCeay5tXHYL/p62vZLHpskq387dATOfBOgOT3wnO/jSyaUXzD5avKZbhlf8dUxUlrTUlxFD0JShpeddP5TN9GxB9sI0VU1fP25UnX/hjwPi9npWClsryOExoVdkLKVUndqc+rc5oYeWDxzE2571I1n21sZsfuckB2S3ZUzppHfMolipTwaJn/nxaQboKUs3dtmQsnXj+vwKuAuApYS5CG6+I6sI375wTH0cLs2+n9Lonc1RQ15HfQ/AePpP3Pu+34P60FXIaWuYNjw6fKqCSSLzZEDA7/E9zQpoV4Y+3VcztB7J31Hmx9LrVSAHH7JJbTlJZcGGmxKSIlEyKofHOaE+j7/dQVzaA/NAarTZJlUnNuASvBCD4exB8FjLC7Ub86+p5gIVyMr2VUu6Jcq4o0dH7YR//T5DGCPzSLffHXMK1M42DgoyRxhaKloSGC3cafI/cvA3eszXPgvLgBZ9Lau9r5efTcyCLiRwla/85ISrDxsztyr/1PXuSdCMsDVXBKt+pu/ZiaygxgB",
+     "thinking": "I'll start with a genie_ask call as instructed, and run prior_decisions alongside it in parallel.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01P4yBQzkNUpCN7d2kWk1Ajs",
+     "input": {
+      "question": "Is DC-EAST at risk of a Lacrivia stockout given the recent TRx demand trend?",
+      "role": "SUPPLY_PLANNER"
+     },
+     "name": "genie_ask",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01APUgRSMzN2PDYqwkahjJMe",
+     "input": {
+      "set_name": "prior_decisions"
+     },
+     "name": "uc_get_reference",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01P4yBQzkNUpCN7d2kWk1Ajs",
+     "content": "{\"result\": {\"text\": \"**Yes** \\u2014 DC-EAST is **at risk** of a Lacrivia stockout based on the query result. For **DC-EAST**, the result shows **stockout_risk = AT RISK**, **min_days_of_supply = 1.3644067680982477279810 days** across **2 Lacrivia materials**, and recent demand is slightly higher with **avg_weekly_trx_last_4_weeks = 584.75** versus **avg_weekly_trx_prior_4_weeks = 580.0** (**trx_trend_pct_change = 0.008189655172413794**, about **0.82%**).\", \"sql\": [\"WITH `lacrivia_materials` AS ( SELECT DISTINCT `x`.`MATERIAL_ID` AS `material_id` FROM `supply_demo`.`dbo`.`material_ndc_xref` AS `x` JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = REPLACE(`x`.`NDC`, '-', '') WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `x`.`MATERIAL_ID` IS NOT NULL ), `dos` AS ( SELECT `mv`.`material_id`, `mv`.`material`, MEASURE(`days_of_supply`) AS `days_of_supply` FROM `pharma_semantic`.`metrics`.`days_of_supply` AS `mv` WHERE `mv`.`dc_id` = 'DC-EAST' AND `mv`.`material_id` IS NOT NULL AND `mv`.`material` IS NOT NULL GROUP BY ALL ), `dos_lacrivia` AS ( SELECT `d`.`material_id`, `d`.`material`, `d`.`days_of_supply` FROM `dos` AS `d` INNER JOIN `lacrivia_materials` AS `lm` ON `d`.`material_id` = `lm`.`material_id` ), `recent_weeks` AS ( SELECT DISTINCT `r`.`wk_end_dt` AS `week_end_date` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` WHERE `r`.`wk_end_dt` IS NOT NULL ORDER BY `week_end_date` DESC LIMIT 8 ), `weekly_trx` AS ( SELECT `r`.`wk_end_dt` AS `week_end_date`, SUM(`r`.`trx_qty`) AS `weekly_trx` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` INNER JOIN `recent_weeks` AS `rw` ON `rw`.`week_end_date` = `r`.`wk_end_dt` INNER JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = `r`.`prod_ndc11` INNER JOIN `pharma_demo`.`core`.`prescriber` AS `pr` ON `pr`.`prscrbr_me` = `r`.`prscrbr_me` INNER JOIN `pharma_demo`.`core`.`account` AS `a` ON `a`.`account_id` = `pr`.`account_id` INNER JOIN `pharma_semantic`.`ref`.`dc_service_regions` AS `sr` ON ARRAY_CONTAINS(`sr`.`states`, `a`.`state`) WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `sr`.`dc_id` = 'DC-EAST' AND `a`.`state` IS NOT NULL GROUP BY `r`.`wk_end_dt` ), `ranked_trx` AS ( SELECT `wt`.`week_end_date`, `wt`.`weekly_trx`, ROW_NUMBER() OVER (ORDER BY `wt`.`week_end_date` DESC) AS `week_rank` FROM `weekly_trx` AS `wt` ), `trx_summary` AS ( SELECT AVG(CASE WHEN `rt`.`week_rank` BETWEEN 1 AND 4 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_last_4_weeks`, AVG(CASE WHEN `rt`.`week_rank` BETWEEN 5 AND 8 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_prior_4_weeks` FROM `ranked_trx` AS `rt` ) SELECT 'DC-EAST' AS `dc_id`, COUNT(*) AS `lacrivia_material_count`, MIN(`d`.`days_of_supply`) AS `min_days_of_supply`, AVG(`d`.`days_of_supply`) AS `avg_days_of_supply`, `t`.`avg_weekly_trx_last_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`, CASE WHEN `t`.`avg_weekly_trx_prior_4_weeks` IS NULL OR `t`.`avg_weekly_trx_prior_4_weeks` = 0 THEN NULL ELSE TRY_DIVIDE(`t`.`avg_weekly_trx_last_4_weeks` - `t`.`avg_weekly_trx_prior_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`) END AS `trx_trend_pct_change`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL ELSE TRY_DIVIDE(MIN(`d`.`days_of_supply`), 7) END AS `min_weeks_of_cover`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL WHEN MIN(`d`.`days_of_supply`) <= 14 THEN 'AT RISK' WHEN `t`.`avg_weekly_trx_last_4_weeks` > `t`.`avg_weekly_trx_prior_4_weeks` AND MIN(`d`.`days_of_supply`) <= 28 THEN 'WATCH' ELSE 'LOW RISK' END AS `stockout_risk` FROM `dos_lacrivia` AS `d` CROSS JOIN `trx_summary` AS `t` GROUP BY ALL\"], \"columns\": [\"dc_id\", \"lacrivia_material_count\", \"min_days_of_supply\", \"avg_days_of_supply\", \"avg_weekly_trx_last_4_weeks\", \"avg_weekly_trx_prior_4_weeks\", \"trx_trend_pct_change\", \"min_weeks_of_cover\", \"stockout_risk\"], \"rows\": [[\"DC-EAST\", \"2\", \"1.3644067680982477279810\", \"1.67432935788507164524040000\", \"584.75\", \"580.0\", \"0.008189655172413794\", \"0.1949152525854639611401\", \"AT RISK\"]], \"truncated\": false, \"conversation_id\": \"01f1e9d4f1061e44b91a1e59958d5a67\", \"message_id\": \"01f1e9d4f11d1916b8755258038c72f0\"}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 60.409, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH `lacrivia_materials` AS ( SELECT DISTINCT `x`.`MATERIAL_ID` AS `material_id` FROM `supply_demo`.`dbo`.`material_ndc_xref` AS `x` JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = REPLACE(`x`.`NDC`, '-', '') WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `x`.`MATERIAL_ID` IS NOT NULL ), `dos` AS ( SELECT `mv`.`material_id`, `mv`.`material`, MEASURE(`days_of_supply`) AS `days_of_supply` FROM `pharma_semantic`.`metrics`.`days_of_supply` AS `mv` WHERE `mv`.`dc_id` = 'DC-EAST' AND `mv`.`material_id` IS NOT NULL AND `mv`.`material` IS NOT NULL GROUP BY ALL ), `dos_lacrivia` AS ( SELECT `d`.`material_id`, `d`.`material`, `d`.`days_of_supply` FROM `dos` AS `d` INNER JOIN `lacrivia_materials` AS `lm` ON `d`.`material_id` = `lm`.`material_id` ), `recent_weeks` AS ( SELECT DISTINCT `r`.`wk_end_dt` AS `week_end_date` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` WHERE `r`.`wk_end_dt` IS NOT NULL ORDER BY `week_end_date` DESC LIMIT 8 ), `weekly_trx` AS ( SELECT `r`.`wk_end_dt` AS `week_end_date`, SUM(`r`.`trx_qty`) AS `weekly_trx` FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `r` INNER JOIN `recent_weeks` AS `rw` ON `rw`.`week_end_date` = `r`.`wk_end_dt` INNER JOIN `pharma_demo`.`core`.`product` AS `p` ON `p`.`prod_ndc11` = `r`.`prod_ndc11` INNER JOIN `pharma_demo`.`core`.`prescriber` AS `pr` ON `pr`.`prscrbr_me` = `r`.`prscrbr_me` INNER JOIN `pharma_demo`.`core`.`account` AS `a` ON `a`.`account_id` = `pr`.`account_id` INNER JOIN `pharma_semantic`.`ref`.`dc_service_regions` AS `sr` ON ARRAY_CONTAINS(`sr`.`states`, `a`.`state`) WHERE UPPER(`p`.`brand_nm`) = 'LACRIVIA' AND `sr`.`dc_id` = 'DC-EAST' AND `a`.`state` IS NOT NULL GROUP BY `r`.`wk_end_dt` ), `ranked_trx` AS ( SELECT `wt`.`week_end_date`, `wt`.`weekly_trx`, ROW_NUMBER() OVER (ORDER BY `wt`.`week_end_date` DESC) AS `week_rank` FROM `weekly_trx` AS `wt` ), `trx_summary` AS ( SELECT AVG(CASE WHEN `rt`.`week_rank` BETWEEN 1 AND 4 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_last_4_weeks`, AVG(CASE WHEN `rt`.`week_rank` BETWEEN 5 AND 8 THEN `rt`.`weekly_trx` END) AS `avg_weekly_trx_prior_4_weeks` FROM `ranked_trx` AS `rt` ) SELECT 'DC-EAST' AS `dc_id`, COUNT(*) AS `lacrivia_material_count`, MIN(`d`.`days_of_supply`) AS `min_days_of_supply`, AVG(`d`.`days_of_supply`) AS `avg_days_of_supply`, `t`.`avg_weekly_trx_last_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`, CASE WHEN `t`.`avg_weekly_trx_prior_4_weeks` IS NULL OR `t`.`avg_weekly_trx_prior_4_weeks` = 0 THEN NULL ELSE TRY_DIVIDE(`t`.`avg_weekly_trx_last_4_weeks` - `t`.`avg_weekly_trx_prior_4_weeks`, `t`.`avg_weekly_trx_prior_4_weeks`) END AS `trx_trend_pct_change`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL ELSE TRY_DIVIDE(MIN(`d`.`days_of_supply`), 7) END AS `min_weeks_of_cover`, CASE WHEN MIN(`d`.`days_of_supply`) IS NULL THEN NULL WHEN MIN(`d`.`days_of_supply`) <= 14 THEN 'AT RISK' WHEN `t`.`avg_weekly_trx_last_4_weeks` > `t`.`avg_weekly_trx_prior_4_weeks` AND MIN(`d`.`days_of_supply`) <= 28 THEN 'WATCH' ELSE 'LOW RISK' END AS `stockout_risk` FROM `dos_lacrivia` AS `d` CROSS JOIN `trx_summary` AS `t` GROUP BY ALL\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:07:00.363+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01APUgRSMzN2PDYqwkahjJMe",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_reference\", \"columns\": [\"set_name\", \"key_value\", \"row_json\"], \"rows\": [{\"set_name\": \"prior_decisions\", \"key_value\": \"DEC-0001\", \"row_json\": \"{\\\"answer\\\": \\\"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\\\", \\\"artifacts_used\\\": [\\\"SUPPLY_DEMO.dbo.PURCH_ORD\\\", \\\"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\\\", \\\"SUPPLY_DEMO.dbo.BOM\\\", \\\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\\\", \\\"pharma_demo.raw_3p.rxt_wkly\\\", \\\"pharma_demo.core.prescriber\\\", \\\"pharma_demo.core.account\\\", \\\"Supplier\\\", \\\"PurchaseOrder\\\", \\\"PackagedProduct\\\", \\\"Account\\\", \\\"Supplier to finished goods (multi-level BOM)\\\", \\\"Material to PackagedProduct (cross-platform)\\\", \\\"PackagedProduct to customers and payers\\\", \\\"run_sql\\\", \\\"trace_supply_exposure\\\"], \\\"id\\\": \\\"DEC-0001\\\", \\\"question\\\": \\\"Which customers are exposed if supplier S-104 misses its next ship date?\\\", \\\"role\\\": \\\"SUPPLY_PLANNER\\\", \\\"sql\\\": [{\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\\\"}, {\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\\\"}, {\\\"platform\\\": \\\"databricks\\\", \\\"sql\\\": \\\"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\\\"}], \\\"when\\\": \\\"2026-09-28T16:42:00Z\\\"}\"}], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.715, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:00.771+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2wYKEggUEAEYAjgBQgh0aGlua2luZxIM8TzKJiIzrtR5shn2GgxRfjwvL2Qb8TgBAMYiMAlIiI4BhZM6WyYYiAAnQuYJBNRtObZlG+RIwM2ivbIoD65D+1k92fX2fWByxaBb8Sr2BX4ni0PxYlwNZZQaGzS6ka9XvHinip7PSYbeeKkD4WR6JX8ZcpDBeExI0eLCIPSEqdlIYFy98IXAFSo8vCb3NpmC8NJV9bGJoHYw2UBpinAqUd/NurVOiW8fQraQvmvwbPbS9dPQ74GRBLb4CGMfJBGMbqR6noK6Iw6DgrRVPTjOxq/CoA09IVF1c2r+UUdpc07oFoosZgJHbiIvPT+Tgry1wG6XBsmdgeTEtUv6oSVr6LQBkSzaCSWZD8Ji9NowfwKBA6tbemrlo9HleAQOI5/+gD5nOnuWxiNoaGhCeJ+cpH6HU5X8fksswzdYEI5IXUqFdcXPQhGQ4UHxljsaYxZk/atw+ysvUxkTCPJPT/g3po+QuSYFY50YFvSsgaC3f4rhI7X4e/x1h0zUvpv6HTtm9QSnq/D50V4BgTr4USRqPWYmtimEVVqoTpo3BOqgR7BfQnzx2WSi0qfxeOzCSU4bcCI/6cBLA8SJvgt/jtc3Bzi5W+8+A9VCGGrzuqBdazdLLThIH8smUDhrjn8LhUyjr+lIAs8HJW7ctJM5R/3QyQyT2A0gE4hGTy1X/2xSkR6p0SxPlG5XqUaNhzIJ0NWjE+RSI5hi2ZOf9q5TxB508y23JF6HKLetsiF3dOAXhfsL7hGjL2G4RHImyJWJnwCPbPQC5fq0Co7un2zXGbta+jIpdLX4bpPsde9o/dL41DdQPb2ukuz/i7yKAgDX0TKqb1OsKeBXEqHEIy3GHarZAaUc0shDj0DbvgkmPRzx5vxT5aubzsIKR5hpyolFO2PMKtv7Fv5bongYAGWSXP+vb2lmov3nIET+fweC9LjJH9dvkerk76fYNMbLLrTuIihD47v6jWb89RO1beNbohE7RmyzhqiQiBW/wWda3fD+vsXrclV6QYBPyNjZeDLj8W8z6EdMFGgWE+yFcegVJHlGs1aZ6HBoK4umqGb62otQSdfr0OuCh5bLrnV+vXLGpzZ3TDJ0NS0LlA67LgisxJzI8p3nMtOvGAE=",
+     "thinking": "That 1.36 days of supply figure looks off, so I want to check the days_of_supply metric definition and the underlying policy. I also noticed Genie pulled data from the last 8 weeks rather than 13, and there could be a unit mismatch in how demand is calculated.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01R5TNwMgZLTybqQ1YS53N3V",
+     "input": {
+      "object": "pharma_semantic.metrics.days_of_supply"
+     },
+     "name": "uc_describe",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_012guH3sxjq8LQ8p3xVBHSzD",
+     "input": {
+      "tables": [
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.core.prescriber",
+       "pharma_demo.core.account",
+       "pharma_demo.core.product",
+       "SUPPLY_DEMO.dbo.INVENTORY",
+       "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
+      ],
+      "role": "SUPPLY_PLANNER",
+      "purpose": "Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend"
+     },
+     "name": "uc_check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01R5TNwMgZLTybqQ1YS53N3V",
+     "content": "{\"result\": {\"object\": \"pharma_semantic.metrics.days_of_supply\", \"type\": \"METRIC_VIEW\", \"comment\": \"Latest on-hand units / average daily units shipped from that DC over the last 28 days. Ratified by Supply Planning. Group by DC and material. On hand is the latest snapshot. Demand is wholesaler shipments in the 28 days to 2026-09-30.\", \"tags\": {\"pharma_domain_supply_execution\": \"\", \"system.certification_status\": \"certified\"}, \"columns\": [{\"name\": \"dc_id\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"dc_name\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"region\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"material_id\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"material\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"material_type\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"days_of_supply\", \"type\": \"decimal(38,22)\", \"nullable\": \"YES\", \"comment\": \"Latest on-hand units / average daily units shipped from that DC over the last 28 days.\", \"tags\": {}}], \"constraints\": [], \"definition\": null, \"parameters\": [], \"found\": true, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.852, \"rows_returned\": 10, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT section, name, data_type, comment, value FROM (\\n  SELECT 'object' AS section, table_name AS name, table_type AS data_type, comment, CAST(NULL AS STRING) AS value, 0 AS ord FROM system.information_schema.tables WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'column', column_name, full_data_type, comment, is_nullable, ordinal_position FROM system.information_schema.columns WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 FROM system.information_schema.table_tags WHERE catalog_name = 'pharma_semantic' AND schema_name = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, tag_value, 0 FROM system.information_schema.column_tags WHERE catalog_name = 'pharma_semantic' AND schema_name = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 FROM system.information_schema.table_constraints WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'definition', table_name, NULL, NULL, view_definition, 0 FROM system.information_schema.views WHERE table_catalog = 'pharma_semantic' AND table_schema = 'metrics' AND table_name = 'days_of_supply'\\n  UNION ALL SELECT 'function', routine_name, full_data_type, comment, routine_definition, 0 FROM system.information_schema.routines WHERE specific_catalog = 'pharma_semantic' AND specific_schema = 'metrics' AND specific_name = 'days_of_supply'\\n  UNION ALL SELECT 'parameter', parameter_name, full_data_type, comment, parameter_default, ordinal_position FROM system.information_schema.parameters WHERE specific_catalog = 'pharma_semantic' AND specific_schema = 'metrics' AND specific_name = 'days_of_supply'\\n) AS facts ORDER BY section, ord, name\", \"rows_returned\": 10, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:07.699+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_012guH3sxjq8LQ8p3xVBHSzD",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.check_policy\", \"columns\": [\"decision\", \"role\", \"purpose\", \"purpose_categories\", \"finding\", \"policy\", \"table_name\", \"columns\", \"text\", \"source_agreement\", \"alternative\"], \"rows\": [{\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"summary\", \"policy\": null, \"table_name\": null, \"columns\": null, \"text\": \"6 table(s) requested.\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.account\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.prescriber\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.product\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.raw_3p.rxt_wkly\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"supply_demo.dbo.material_ndc_xref\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"unknown\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend\", \"purpose_categories\": \"[]\", \"finding\": \"unknown_table\", \"policy\": null, \"table_name\": \"SUPPLY_DEMO.dbo.INVENTORY\", \"columns\": null, \"text\": \"Not a contract table.\", \"source_agreement\": null, \"alternative\": null}], \"row_count\": 7, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 2.352, \"rows_returned\": 7, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'pharma_demo.core.prescriber', 'pharma_demo.core.account', 'pharma_demo.core.product', 'SUPPLY_DEMO.dbo.INVENTORY', 'SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF'), 'SUPPLY_PLANNER', 'Assess DC-EAST Lacrivia stockout risk from inventory and regional TRx demand trend')\", \"rows_returned\": 7, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:09.551+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQShQYKEggUEAEYAjgBQgh0aGlua2luZxIMlm8YLr1ExtYYGaYdGgx7BZGt8YD+DG2J/1YiMDFxAv57M/o1KsIEX4sYARTbb7w2ludmYOjCoIlwy8iXByD69DRLkljhkB+ujAHnlSqgBYlqrGOqhUFte9PyfPIfeTdWBsNBZG8mVHiRVCS48/4wte3Rytc0Lek/ecQzlkxigZcN47tfR4Zpgic1hgm2rpun1cHIGyxI6e7JAyPeDu+BTfrtY1vbJTwV2Vg6IzFUdgdJyNA4r08lT1y6evpp1jL/5/HV/k6xIqP9kF+BvUGVIL2e3nD3itotjcsGpmUZho2/7J7LQVqbfUdA6ao3SrbQZOMt9NBYjMPkRxdGzvpVzB1g/PLPykiM8mqe7RcynAM1F/5IV3rqs1fDTUtTQTCVdkDVvfMXZoUjbATZL7Tq931xUQ0wB3TYdC8mupE4swqgeaTyFKyQI3Omq/Uywqm6/x8ocidnnYspyIXp1HM3KIhW19lllv982jHT1YRTcDg39/Y50iCbeC1Bft78gUoFYdsuwRmIYIkOlaxQIIgyM8pPoCpgyxrQm5tRh4Cg8ClSWD9YZBoHjB4objxtiXXCh+ARBaFSEEXCKfrqCqei6UBODIqVu74fsoPur8YsBuxvitxsdzK9BoaDP5u387u6z4+tJRSUDCtecEFg6IQXIblaK/o4zHLfSq2HCoYoxHUWk9ClJRSRg+octa7sCIV1FFmZGl5on6OZR5V0hco6J7CeZ6fhCFjIjuD7ydzxxAf46odFK7cKnObDcEh4sveWPAJ1RwXMvHvtvewFXlrkKojck1NVlWKhgEFbfcEiT0zEQi/2jfCRLw7X2Y+TW72aSZ8Aqxm13CEg/VHSc6tBILiLZWKemCzphDencwXwYw/xSHU3TIyLT9v1c/2HzlCGnKVQlCgODLZ9rMivhL8yUaeDDrO+ulAHri/p8wxP78ErxA1AJ4agdUUt/XJvGZem1XjiEMIHmqhxlkHWWv/Cfn1tcEPXDmmnr26YtVGcYBgB",
+     "thinking": "That 1.36 days of supply figure seems suspiciously low, so I suspect a unit mismatch between on-hand inventory measured in cases versus shipments measured in units. I want to check the Fabric tables to confirm.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_016ULTFevByojF2dXxaeoqKf",
+     "input": {
+      "platform": "fabric"
+     },
+     "name": "list_tables",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01MsbV93jwixtkw6wid4k5WX",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT dc_id, material_id, material, material_type, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE dc_id='DC-EAST' GROUP BY ALL ORDER BY material_id"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_016ULTFevByojF2dXxaeoqKf",
+     "content": "{\"result\": [{\"table_name\": \"BOM\", \"row_count\": 7292, \"comment\": null}, {\"table_name\": \"BOM_FLAT_LEGACY\", \"row_count\": 33604, \"comment\": null}, {\"table_name\": \"DC\", \"row_count\": 3, \"comment\": null}, {\"table_name\": \"DC_INV\", \"row_count\": 390, \"comment\": null}, {\"table_name\": \"MATERIAL\", \"row_count\": 3422, \"comment\": null}, {\"table_name\": \"MATERIAL_NDC_XREF\", \"row_count\": 85, \"comment\": null}, {\"table_name\": \"PLANT\", \"row_count\": 4, \"comment\": null}, {\"table_name\": \"PLANT_MATERIAL\", \"row_count\": 1393, \"comment\": null}, {\"table_name\": \"PURCH_ORD\", \"row_count\": 5601, \"comment\": null}, {\"table_name\": \"PURCH_ORD_ARCHIVE\", \"row_count\": 618, \"comment\": null}, {\"table_name\": \"SUPPLIER\", \"row_count\": 270, \"comment\": null}, {\"table_name\": \"SUPPLIER_MATERIAL\", \"row_count\": 5274, \"comment\": null}, {\"table_name\": \"WHSLR\", \"row_count\": 5, \"comment\": null}, {\"table_name\": \"WHSLR_SHIP\", \"row_count\": 6550, \"comment\": null}], \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.002, \"rows_returned\": 14, \"truncated\": false, \"sql\": []}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01MsbV93jwixtkw6wid4k5WX",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"dc_id\", \"material_id\", \"material\", \"material_type\", \"dos\"], \"rows\": [[\"DC-EAST\", \"FG-1001\", \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"FG\", \"1.3644067680982477279810\"], [\"DC-EAST\", \"FG-1002\", \"Lacrivia 0.1% ophthalmic emulsion 10 mL\", \"FG\", \"1.9842519476718955624998\"], [\"DC-EAST\", \"FG-1003\", \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\", \"FG\", \"29.7236660480237151954927\"], [\"DC-EAST\", \"FG-2001\", \"Oculon 0.005% ophthalmic solution 2.5 mL\", \"FG\", \"28.9096048464362129540815\"], [\"DC-EAST\", \"FG-2002\", \"Oculon 0.005% ophthalmic solution 5 mL\", \"FG\", \"24.6265064197029143727376\"]], \"row_count\": 5, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 3.103, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT dc_id, material_id, material, material_type, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE dc_id='DC-EAST' GROUP BY ALL ORDER BY material_id\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:15.730+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS8gUKEggUEAEYAjgBQgh0aGlua2luZxIMHrI7dO62YNOENlf3Ggz8B5J8O5k8FKNDLAkiML8pYjaSLnjnAwqabMowVmgZw2hA1Deo5t4Z650Y4YRCnRIS8wokUzc7fFhjRhWd5CqNBfXnkACqjMHeRSJj95GljBuSqGPOM7oGV8ltzpZVAdtSj+26dB3kpPkkt3r4mu4cpnwAoCO3tf3BLfHTy6aktDmReB/pT/T1EeFOtqth7NhJijsED/5CXX2EUNaN4dcrGcvrcS0puKoubU3wo6c0r7KThPhXd3wnPHzMhb5jn8ymhwGMdYBdQLhJEdPKHWINmIAL9ZsvBM6SesIvgVxuJNC36iReY0FkyIQoL2pNe6/lGjwjAxjvuVVnj+VaVG1VIU5wjixkTf5cA0NAuH5mnm5fiO0snGsR8DvSgn+LxEDzBqjktclb/cHRi8S2bO3pkl6ORn48h8WDKnwwexhZPswDdZmMjVrpcoJCNNasKLcuhQjXUe0aFP+p+9PsvdCxTkgojaF+f5XEUrFSbh0+hgSebDYr1AlgsxFAAuyEghj6KtH4KTPmcYHbaRoav3k4nUpDn2+9BQ0E2dSxqo+CBwRep/ydO6IWjyjFgDfy5bcBNv6fqaMaCxPt/dOBIoPuMggD019O9AqWl9RSSJLd691vzw4ICX81tb8D3DfLn5hSSvnt9IZ/0N3L7dpco+fciI9qkPSSOFTrvtJZ2dPEi56F7vuffFCimk7gpZ0EQK8MWD7GMrxGaRut6plpuV1HL6QQHPTmIVZTQCvHoW6n95BU9fKBoL77cH3FlWvnoxeGGNNBCLbwcNDJ/wB+/yVIdqj0RSWIo2MYE1sZ8a3BVzuPBD6jWgqz3TE3McdWAen7Sr3rlAtjQ5e4jNMF3Awy5p1OnLHZhEc7GXz42hDGyCtnuHoylLUk4zqOduyTJ2eTSGfgbjRV95ogu+lBl41L4ilztFTHua7i76OZTk+Qb4lbBTZoyDUdEPVyMiLmGAE=",
+     "thinking": "Lacrivia's days-on-hand of roughly 1.4-2 compared to the 25-30 for others looks off \u2014 this could be a unit mismatch, like on-hand being recorded in cases rather than units. I should cross-check DC_INV and WHSLR_SHIP to confirm.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01PjjynGqam9Ao1eRHUP4hDH",
+     "input": {
+      "platform": "fabric",
+      "table": "DC_INV"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Ho1skpucURDg6xDHNATskm",
+     "input": {
+      "platform": "fabric",
+      "table": "WHSLR_SHIP"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01PjjynGqam9Ao1eRHUP4hDH",
+     "content": "{\"result\": {\"table\": \"DC_INV\", \"comment\": null, \"columns\": [{\"column_name\": \"DC_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SNAPSHOT_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"ON_HAND_UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SAFETY_STOCK_UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-03\", \"ON_HAND_UNITS\": 1387, \"SAFETY_STOCK_UNITS\": 724}, {\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-10\", \"ON_HAND_UNITS\": 1203, \"SAFETY_STOCK_UNITS\": 724}, {\"DC_ID\": \"DC-EAST\", \"MATERIAL_ID\": \"FG-1001\", \"SNAPSHOT_DT\": \"2026-04-17\", \"ON_HAND_UNITS\": 1346, \"SAFETY_STOCK_UNITS\": 724}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.335, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.DC_INV\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:23.335+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Ho1skpucURDg6xDHNATskm",
+     "content": "{\"result\": {\"table\": \"WHSLR_SHIP\", \"comment\": null, \"columns\": [{\"column_name\": \"SHIP_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"DC_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"WHSLR_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SHIP_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"SHIP_ID\": \"SH000001\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1001\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 38}, {\"SHIP_ID\": \"SH000002\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1002\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 16}, {\"SHIP_ID\": \"SH000003\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1003\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 20}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.221, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:23.668+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_bdrk_01Hgdky6z6EZF94MM2pBqQH3",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT i.MATERIAL_ID, i.SNAPSHOT_DT, i.ON_HAND_UNITS, i.SAFETY_STOCK_UNITS FROM dbo.DC_INV i WHERE i.DC_ID='DC-EAST' AND i.MATERIAL_ID IN ('FG-1001','FG-1002') AND i.SNAPSHOT_DT >= '2026-07-01' ORDER BY i.MATERIAL_ID, i.SNAPSHOT_DT"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01StQ3aKckYEcYACM94jHGem",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) AS wk_bucket, SUM(UNITS) AS units, COUNT(*) AS n FROM dbo.WHSLR_SHIP WHERE DC_ID='DC-EAST' AND MATERIAL_ID IN ('FG-1001','FG-1002') AND SHIP_DT >= '2026-06-26' GROUP BY MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) ORDER BY MATERIAL_ID, wk_bucket"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Hgdky6z6EZF94MM2pBqQH3",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"SNAPSHOT_DT\", \"ON_HAND_UNITS\", \"SAFETY_STOCK_UNITS\"], \"rows\": [[\"FG-1001\", \"2026-07-03\", 1114, 724], [\"FG-1001\", \"2026-07-10\", 1430, 724], [\"FG-1001\", \"2026-07-17\", 1253, 724], [\"FG-1001\", \"2026-07-24\", 1289, 724], [\"FG-1001\", \"2026-07-31\", 1214, 724], [\"FG-1001\", \"2026-08-07\", 1111, 724], [\"FG-1001\", \"2026-08-14\", 1296, 724], [\"FG-1001\", \"2026-08-21\", 1072, 724], [\"FG-1001\", \"2026-08-28\", 911, 724], [\"FG-1001\", \"2026-09-04\", 830, 724], [\"FG-1001\", \"2026-09-11\", 482, 724], [\"FG-1001\", \"2026-09-18\", 268, 724], [\"FG-1001\", \"2026-09-25\", 69, 724], [\"FG-1002\", \"2026-07-03\", 737, 386], [\"FG-1002\", \"2026-07-10\", 525, 386], [\"FG-1002\", \"2026-07-17\", 842, 386], [\"FG-1002\", \"2026-07-24\", 590, 386], [\"FG-1002\", \"2026-07-31\", 594, 386], [\"FG-1002\", \"2026-08-07\", 818, 386], [\"FG-1002\", \"2026-08-14\", 799, 386], [\"FG-1002\", \"2026-08-21\", 600, 386], [\"FG-1002\", \"2026-08-28\", 514, 386], [\"FG-1002\", \"2026-09-04\", 457, 386], [\"FG-1002\", \"2026-09-11\", 285, 386], [\"FG-1002\", \"2026-09-18\", 171, 386], [\"FG-1002\", \"2026-09-25\", 54, 386]], \"row_count\": 26, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.325, \"rows_returned\": 26, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT i.MATERIAL_ID, i.SNAPSHOT_DT, i.ON_HAND_UNITS, i.SAFETY_STOCK_UNITS FROM dbo.DC_INV i WHERE i.DC_ID='DC-EAST' AND i.MATERIAL_ID IN ('FG-1001','FG-1002') AND i.SNAPSHOT_DT >= '2026-07-01' ORDER BY i.MATERIAL_ID, i.SNAPSHOT_DT\", \"rows_returned\": 26, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:29.637+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01StQ3aKckYEcYACM94jHGem",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"wk_bucket\", \"units\", \"n\"], \"rows\": [[\"FG-1001\", \"2026-06-26\", 362, 10], [\"FG-1001\", \"2026-07-03\", 412, 10], [\"FG-1001\", \"2026-07-10\", 388, 10], [\"FG-1001\", \"2026-07-17\", 365, 10], [\"FG-1001\", \"2026-07-24\", 383, 10], [\"FG-1001\", \"2026-07-31\", 381, 10], [\"FG-1001\", \"2026-08-07\", 422, 10], [\"FG-1001\", \"2026-08-14\", 438, 10], [\"FG-1001\", \"2026-08-21\", 356, 10], [\"FG-1001\", \"2026-08-28\", 403, 10], [\"FG-1001\", \"2026-09-04\", 365, 10], [\"FG-1001\", \"2026-09-11\", 364, 10], [\"FG-1001\", \"2026-09-18\", 371, 10], [\"FG-1001\", \"2026-09-25\", 231, 6], [\"FG-1002\", \"2026-06-26\", 200, 10], [\"FG-1002\", \"2026-07-03\", 194, 10], [\"FG-1002\", \"2026-07-10\", 179, 10], [\"FG-1002\", \"2026-07-17\", 187, 10], [\"FG-1002\", \"2026-07-24\", 210, 10], [\"FG-1002\", \"2026-07-31\", 187, 10], [\"FG-1002\", \"2026-08-07\", 191, 10], [\"FG-1002\", \"2026-08-14\", 162, 10], [\"FG-1002\", \"2026-08-21\", 189, 10], [\"FG-1002\", \"2026-08-28\", 173, 10], [\"FG-1002\", \"2026-09-04\", 172, 10], [\"FG-1002\", \"2026-09-11\", 212, 10], [\"FG-1002\", \"2026-09-18\", 211, 10], [\"FG-1002\", \"2026-09-25\", 134, 6]], \"row_count\": 28, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.246, \"rows_returned\": 28, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) AS wk_bucket, SUM(UNITS) AS units, COUNT(*) AS n FROM dbo.WHSLR_SHIP WHERE DC_ID='DC-EAST' AND MATERIAL_ID IN ('FG-1001','FG-1002') AND SHIP_DT >= '2026-06-26' GROUP BY MATERIAL_ID, DATEADD(day, -(DATEDIFF(day, '2026-10-02', SHIP_DT) % 7 + 7) % 7, SHIP_DT) ORDER BY MATERIAL_ID, wk_bucket\", \"rows_returned\": 28, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:29.961+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSgwoKEggUEAEYAjgBQgh0aGlua2luZxIM3bzzaxXvp3l1WYxTGgwBf3h29eLfEY0To4ciMODo6ezhcqmcj9BMvc5IrpVvgr09EpfKRuChTW4m+KsyGKKkGea1igMmm/7PH0KT+yqeCVRt1IgpLIsnNYK9kfqEiq9I6PJ8pvB44AS6z4HF5oTFY/4cUPmL4BEX+/ir/Q1jPCOpOckrQHr3QpMjVxE+bjZ5qfht16nKTno0czw+9DxfXmXsP1iSrKRfvRw3GpBObbfrBEoy7i5H9povRRZS+5ugizd4sm3lffyNYzH32W8COyO8LqI4FaIHQam573roc+HLAoLUKzoQfvNMvhIRwYWaa6qkBMRxRWZcdMqzmPIjQXOO/Bmwk5A2MNoavrGOWk4q5R7E6kzbhh0u9TGcaLqsOZoSgkZGXQRZVvWcBXGhAMT77py0EekURhe9dRj7ccS36xIUp6jOUxIuNDPMQ8XZj9jTC9NytNwFfhLAxQi7mz+4aO6UAY68fiR3ACzj7t1AOh2XHE0QzEgj+2zJqCBvj+JVcBC7Rx0F+4cvc12+ScPKPhZZFjeBrwBOGioiMqCwDfW6Oc/gOVHpgm9dOJZ0Ygj2fSHNZGt8WTaR1TBpdxZAIY2K9dhHFmHZk+bUtkA3cVC0Aw6hisAicZiWrtB78wFoYYDoO1twCDTuH32dGATAaYjAJrNyZ8p04tA+/8mPKkxswbyNKO8q34NT6PQNlya8zgJqfxZilTSNH7tcJraJIg3Z1YENxkkOWNdDQpf9/nZMPPYoE4q7t+a5xGoABGyFFgocSPzkio//jB3G3rqBBYKXCsMoRHoXH/fNvinTgsKABfFTinDIWG9+8ntlRkBggSw5eLNpHSuI+UhqWfZNy0ByVMYxBId8Eh+M3Of2lSwthGBM2dHSdaY3O/sJROmt/V5ElPQ+at1AX35gnxqH7/IquraLxP2F45GTqieUC3IWg/z3ixqBwUBXYt3XiMwPVDQjTrjX9+ejEmgae67tpujpLztYc4caYIY05XMr0ZfDNBi2pRU3OZ3DCf/sXap2wADQ1oEr6njxGQdp1ukHx6onoqEPd0yBhV7NGdrYxuCyadCQXSvkSiYMHlqyp9bgIMIiO/9dlBdeSVgE0SxQK18ILcbYOwrAmK7dHlRuFcZqV5gn3hwc7RySAgO6MBxQ6EwM5W/G+BkHAHhZ8LiSUaHaHayrNCgJSXfcU0jBYljkNoE++9wIoC2zhmFDnTLJ1anFrwhplq0xvxXKh4oYhPuLaMZCgkzHoi/KG56SSO/HaSyzcv9Pi/K5SxHOzEbI5AEOiJ4JWDRXm0Vy00tCSf9JLPSoft1q4j4XqI6Q869jnp61bVHW0RGRuenSp7yNxIkYicyxAovU80sXUeAmh7p1BE4gvlmyt8lVZ9BtzKDak7rSYkSd9F5VdH2/W861RB01R9WGpH4WADWp6lihYFglFD5mMar50dHYImw30nQdMGWQKNC53lUXGLcjXBXYvAes2FYRX9+5QXK7gvtiMQ3BSNkJtrudyA3zqG0t14idP5u43BS61EMiOduMxS0hpzNUvQ2o3DSYlK7AfuNHny7VQAUWzfAyuXWufCaRqEvcBwgwynyv1pOfmgf01tgWTBJe83eicVEv42nZjhlPSN1inkkDfrbWoVbydGZ2JtR4VFVtk3bcn7QQhDOkeZezmteK6x7ItuseixgB",
+     "thinking": "Confirmed both FG-1001 and FG-1002 have only 1.3 and 2.0 days of coverage, far under their safety stock levels, with inventory steadily declining since late August. Now I want to verify Genie's 8-week TRx window against the 13-week rule, so I'm pulling the 13-week TRx figures for the DC-EAST region using the service regions table.\n\nI don't see an obvious inbound replenishment signal for the DC itself since PURCH_ORD only tracks supplier-to-plant flows, but the earlier note about PO005788 for RM-221 promised 2026-10-07 for Lacrivia is useful context to keep in mind. Let me go ahead and calculate the 13-week TRx numbers.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01RtjDn83pSDaREqLiL9MuzL",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.raw_3p.rxt_wkly ORDER BY wk_end_dt DESC LIMIT 13)\nSELECT r.wk_end_dt, p.prod_ndc11, SUM(r.trx_qty) AS trx\nFROM pharma_demo.raw_3p.rxt_wkly r\nJOIN wks w ON w.wk_end_dt = r.wk_end_dt\nJOIN pharma_demo.core.product p ON p.prod_ndc11 = r.prod_ndc11\nJOIN pharma_demo.core.prescriber pr ON pr.prscrbr_me = r.prscrbr_me\nJOIN pharma_demo.core.account a ON a.account_id = pr.account_id\nJOIN pharma_semantic.ref.dc_service_regions sr ON ARRAY_CONTAINS(sr.states, a.state)\nWHERE UPPER(p.brand_nm)='LACRIVIA' AND sr.dc_id='DC-EAST'\nGROUP BY ALL ORDER BY r.wk_end_dt, p.prod_ndc11"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01RtjDn83pSDaREqLiL9MuzL",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"wk_end_dt\", \"prod_ndc11\", \"trx\"], \"rows\": [[\"2026-07-03\", \"99101010105\", 372], [\"2026-07-03\", \"99101010110\", 192], [\"2026-07-10\", \"99101010105\", 384], [\"2026-07-10\", \"99101010110\", 185], [\"2026-07-17\", \"99101010105\", 382], [\"2026-07-17\", \"99101010110\", 165], [\"2026-07-24\", \"99101010105\", 368], [\"2026-07-24\", \"99101010110\", 191], [\"2026-07-31\", \"99101010105\", 381], [\"2026-07-31\", \"99101010110\", 202], [\"2026-08-07\", \"99101010105\", 372], [\"2026-08-07\", \"99101010110\", 199], [\"2026-08-14\", \"99101010105\", 401], [\"2026-08-14\", \"99101010110\", 182], [\"2026-08-21\", \"99101010105\", 420], [\"2026-08-21\", \"99101010110\", 177], [\"2026-08-28\", \"99101010105\", 368], [\"2026-08-28\", \"99101010110\", 201], [\"2026-09-04\", \"99101010105\", 404], [\"2026-09-04\", \"99101010110\", 185], [\"2026-09-11\", \"99101010105\", 370], [\"2026-09-11\", \"99101010110\", 186], [\"2026-09-18\", \"99101010105\", 399], [\"2026-09-18\", \"99101010110\", 201], [\"2026-09-25\", \"99101010105\", 377], [\"2026-09-25\", \"99101010110\", 217]], \"row_count\": 26, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.146, \"rows_returned\": 26, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH wks AS (SELECT DISTINCT wk_end_dt FROM pharma_demo.raw_3p.rxt_wkly ORDER BY wk_end_dt DESC LIMIT 13)\\nSELECT r.wk_end_dt, p.prod_ndc11, SUM(r.trx_qty) AS trx\\nFROM pharma_demo.raw_3p.rxt_wkly r\\nJOIN wks w ON w.wk_end_dt = r.wk_end_dt\\nJOIN pharma_demo.core.product p ON p.prod_ndc11 = r.prod_ndc11\\nJOIN pharma_demo.core.prescriber pr ON pr.prscrbr_me = r.prscrbr_me\\nJOIN pharma_demo.core.account a ON a.account_id = pr.account_id\\nJOIN pharma_semantic.ref.dc_service_regions sr ON ARRAY_CONTAINS(sr.states, a.state)\\nWHERE UPPER(p.brand_nm)='LACRIVIA' AND sr.dc_id='DC-EAST'\\nGROUP BY ALL ORDER BY r.wk_end_dt, p.prod_ndc11\", \"rows_returned\": 26, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:38.308+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSrRUKEggUEAEYAjgBQgh0aGlua2luZxIMQqUPlUSmnGun3MwOGgyi/0vh8DePoTE11JkiMHe0oZCjoNhZ19MOxzau2e00iNdhncqinaYQn+p3yyHHhrG2TvGUpUcvYbSmC3bOcCrIFJrRT9+ojRCbs/FpqXmYvWUKvPxRumGJb1Yq4JJpomIU+4HAG5SqAz56MaaR6xQJ6ThHoOsnezBJM/kVBoa50XJcVF7kGxYJsjWKvydU+HldEFeLnyknSttoCDm/Di85NoMTHkEqsmjy2XF6F3m426bT396eJBPWx2CslNRLP86X+7akMizJKqb0wLkfHbnRvSP7hoI5QA2utRGg+mAzDRzDhO1kMJltq5k+VPUpUdb0Nq8kvwsaDz9nErsi2KlMVk1+l41UHWfxQaONYXHLKlBO8zC1XisDl04MI+FspuZ513VK4C840PUk7utWIJJMGa8ltPIaE2NfK4nKlV9jRDgzP5CiESKM/EZA0WyAynkNNV5VPciO4HdKoKKanHqTW/Bczrpk7miQ08qFCzx5qhSGz5r6EvtR9jg0e4sO7VE+zoMZvzJAN/5nuZpSBterJDxzjud0OvojgtYXDUVb30B3f0hfD7DHFcM5cW+ipyBXhSKvahdxp6K1gHi9GydvX5JHWv/GRx6plPnq7sG1fwTQEeQzIyhrW6W3lgFKNH8osJIsWqOKAgNcUtk8EHJakeyUQn5DoTbpMLpmzo5WDKeCBhQU1SqdzHw63xYxm7RYMyQ7RBOjS23yriSwHYcKhpE0hKu6F7HV7PdplEG+26FsxkD4QrfjoQ9BLpHEwrFrTNuUOCovRv8QYVoHwOHsOIL+PLXT0oYZERxGJ8fyK5X++JQSuTsYIazVKcwGHN0vZ0P7Prm7OusoJYNgXygbu/FBLPWPhi2XeLPAjiLswXqQsfSevUvPivt0XwN6gKl4Rt9elnffHhOWCYIULAFTBFYNHQFbvmH+bQl4VEniOjYp22mGeWqNahyuYe3oAej6KMuX/71HNPCdrHEgBJOsKSxUuWiVb4OOHJfoFYtzr6JSYSaHMGgnEZvQf1L5KUS+q8Of7BJH/avxb6Mi+zWq8dojNIy5bc4siRTIG3X7+8QnfULhCsvmEPQecAv6dCE23IA4eMyOg6/1syhYO2TInLj1bjQTzLJebS1razufB+f/TNafx88OfoEt9Wf06+oS8bRcm7n9VNU/ogSB12ykjBj0KLnx2a8GRPUCwjPDIpijTjrAt96epvvky+s1Kh+PXXQDZM4s5NQJxvHeLx2BGkND3asDn/xUzKxygydgmAfIRlttN+bxql2sJ6e5LAZ3jfg5aCh9nn+puzyfkiRNGdLRgm2jXgRubZMSUHd5dBfosRen8sBITGusw6lpbVp5ceMwf+5L8Yr1c0H4fTCe9X1oWhx5m+FSDmRpHaYG8Ix5NgsR7AuGkB8BLarAZxU0S5xcZ6fbdccX2NnJIKau4oWdlSOjf8r4zw7tmSIwA98VAlP8wiyMcY0p2mAKzT5r3Eu7F4Mh/JjWZVzOIBBcc/yZK6ZU4UiVcOmRWiE+Y+uHSs9Ijdi+EFxCZbsvpLE95re9LEAhzCkHOnzjBWH9/J54poeMcceZWRSrd8aNOuOXcOcoLS6M/WSkUQAemwcf1okj6Gfq7OWt1WHcjD2+kEH8xs0Lh+gRhUHtxoGncu8NUCJ+iCvxDWd5rd0TQ+Wsg3S24iszbHcJuMJLTSl3nACd3c6qCGhMHsSXiqgfxwyIeKG+kNrabGQmB3wpooIpMktiYJs3tik/Y5AdI4Q3jpnXVVoFlwK/1+ce/KQAfINPqRKp45Q4PABblWVEckJSxbLVq7vtHDyYJ3jVfI/uVL6RdrUAuEeKyC1qR3AxeePh2Y6QEHNtIUCQ5bfFrG52rCnheJQisJ+IieLUdSs6pNW45xS4h7a5y+BWmUHn1TpQG8Fwm41A3fSWyDb9xTbOZ0NB0EjnP3K12G5dnsuv2JODdSM+l1ZxgrehO6Ay62XOIoJWfHeJumyHRWcHmdBzD9xclVseItpD19MgsTWsduH6+8/S8KzwekDYfxDemY8PveKYKGfj7wo4M9S4htf6sSplnHxQxusRgJwS4MJ/vqFBcCkhgd+NPbveP8x4AyY7yDQXH59V3JX10rgEYx4QguE1Ffd4w2a51eYJ95s/H4ZUn2zIYg51/TTyoHV3EspYUDSRA1KstNTkoczgsNCzymFPU6kwXqwtwpNlT5Zd8wpk2/IKq2nX0D2YOXeCpOrKcjwdjz19QsLP/WLt0guCYZyXhH2KR47h8eWmarhBJa0lWpBW5iPzAnBZbn6UE051E0GqQRXzg7PQKPyRkPm2S6+tlqUVkRTrW/9fl+Wfcayr/+Ou/PZk1kXO6dnkEk8YkJMz0lQEdNrjYwQIsICPuWcs/iFtQhQigI7I5C6CbdIb4YeEF/WzVjHxWRQ/b2VyeuooqXtVOFqon7kqkCqVZTH+3YEGpZJmLXnJQI0dtWXuCiVWXzHxiDr+uwryumFGUDDBO1bKUtinxUB3ZLuJpvSuAxxvx+Ymfy7GbhY2PlARjMI9O3HhAe7BeVlUM9+utQT5vZsML5r80d8aAYQntf+XG94L+NqAnUBJIZfm2fcO0JjmjxXedtHz1XTN0bzVR6u2tx+yWLgnxcW8yyVe/pabsI1sXsKH2zQfEuX2GP+OJ/F90I+ra4NrTxrEchpBdj8HSQZPSkE3q9M5X4sgYMIDObhFJbC87FXukb2AWwTWPj+5izTvtpGas3rEaUF5p+5CY2HBtoObBzQRH+NBP39SqkfZU5VDGEowfxYpdXk66WoCzagaTsjRMwAhsftmy8/001ZzKosJ06GQkOsmxCsV50NUXh7E+NMmxN+YFpFg0RiyvApDOd7uSfFpByMd7YYQfA0IgYeUH4aLLlpJjhG82wYYgeuZy+OnJUj2ncubU94Dt2WrK+rnaTIx5IdbNEyETkfQ7eUonpQE6fv2H6rQkvVBkQ34J49l9X6onCUrHdwsBz3pNB0P4J8DGKULKxhFQFrKEOR7OLqmva1ICEFd7W3imISymS6ETz3mm2Ih51RqTYfLBnlrVb2KwcYbvhX2ziQdHtYIdDZ1ADHRyiOLd0YIn/x2sIDuatK6ISTfBpU3SBmevxexG+fQiWgEKETy/2e/KfocFkzLMn5R8p1m11p/H/jE86W9BfDTBY6BrUQ2ueboPr/loyBtAvBrBsTmQT+d4xjBkPae/Rm3GhcqhO1nWM3zo6iDAE/Uoei77Le5jxKjjnN/U63UT8gli76eTc0IbZNY/egQ2UlPJDLgphnC07wWeAKFCwjTKYq2avIQFDsAE3KHNat59DmWLMVkYg7ap/Wju4ee0uVi/JcSYu00LK2lcDcirKfnqJlvXtOBGa0MPKN42aFJNlsQ1QadhHwZRIu4yg8lZE/TKBGs+j6VCtuow/ynEPWQGheyOfpSuU819O7jf6j9QMxEGr6z5ZMqX9IdnXv5YfkilkxhehCd4M+xkMkL3mk5DGDCW7mfgkLC74IUhXyvuj+jATpUX2C2L8YIaJrAgqlOY82NlpSL3lDQPU02AyMISYtB6uNq1F064FrgMEA4S2U3XNrRkXM0mGwB+3r9s/RoQWngb3g91LwYAQ==",
+     "thinking": "I notice the latest snapshot is actually 2026-09-25, not 09-30, so I should use that for the DOS calculation. Now I'm summing the weekly TRx totals across the 13-week window to get the running total for this period.\n\nBreaking these down further: the 13-week sums for the 5mL and 10mL pack sizes average around 384.5 and 191 units per week respectively, with the 10mL size showing a stronger recent uptick (~7.6% higher in the last 4 weeks vs the first 4). Shipments for both SKUs look fairly steady week to week, so now I'm working out the implied days-of-supply from the last 28 days of shipment volume against the 69-unit inventory figure.\n\nFor FG-1001, roughly 50.6 units/day of shipments against 69 on hand means only about 1.4 days of cover from the 9/25 snapshot \u2014 it likely stocked out by 9/26-27 absent new receipts. FG-1002 is similarly thin. Since both items have been below safety stock since around 9/11, this looks like a supply-side problem rather than a demand spike, so it's worth checking upstream whether the RM-221 PO for S-104 (promised 10/7) is the binding constraint feeding Lacrivia \u2014 maybe worth tracing that supply exposure next.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Eh3r5BHjTEm2adLekoLYwT",
+     "input": {
+      "material_id": "RM-221",
+      "finished_good": "FG-1001"
+     },
+     "name": "uc_get_lead_times",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Eh3r5BHjTEm2adLekoLYwT",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_lead_times\", \"columns\": [\"from_material\", \"to_finished_good\", \"step\", \"material\", \"name\", \"type\", \"transit_days\", \"make_days\", \"qc_days\", \"note\", \"source\", \"stage_days\", \"cumulative_days\", \"total_days_from_arrival_to_dc\", \"rule\"], \"rows\": [{\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 0, \"material\": \"RM-221\", \"name\": \"Polysorbate 80 NF, low-peroxide\", \"type\": \"RAW\", \"transit_days\": 6, \"make_days\": null, \"qc_days\": null, \"note\": \"ocean + road from S-104 (IN) to the S-201 premix site\", \"source\": \"MES standard times\", \"stage_days\": 6, \"cumulative_days\": 6, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}, {\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 1, \"material\": \"CMP-310\", \"name\": \"Emulsifier premix (PS80/castor oil)\", \"type\": \"COMPONENT\", \"transit_days\": 2, \"make_days\": 5, \"qc_days\": 3, \"note\": \"made by S-201, shipped to PL-01\", \"source\": \"MES standard times\", \"stage_days\": 10, \"cumulative_days\": 16, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}, {\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 2, \"material\": \"SEMI-031\", \"name\": \"Cyclosporine emulsion concentrate\", \"type\": \"SEMI\", \"transit_days\": null, \"make_days\": 2, \"qc_days\": 2, \"note\": null, \"source\": \"MES standard times\", \"stage_days\": 4, \"cumulative_days\": 20, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}, {\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 3, \"material\": \"SEMI-044\", \"name\": \"Cyclosporine 0.1% bulk emulsion\", \"type\": \"SEMI\", \"transit_days\": null, \"make_days\": 3, \"qc_days\": 5, \"note\": null, \"source\": \"MES standard times\", \"stage_days\": 8, \"cumulative_days\": 28, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}, {\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 4, \"material\": \"FILL-1001\", \"name\": \"Lacrivia 5 mL filled bottle (unlabeled)\", \"type\": \"FILL\", \"transit_days\": null, \"make_days\": 2, \"qc_days\": 1, \"note\": null, \"source\": \"MES standard times\", \"stage_days\": 3, \"cumulative_days\": 31, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}, {\"from_material\": \"RM-221\", \"to_finished_good\": \"FG-1001\", \"step\": 5, \"material\": \"FG-1001\", \"name\": \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"type\": \"FG\", \"transit_days\": 4, \"make_days\": 1, \"qc_days\": 14, \"note\": \"QC release incl. 14-day sterility test; 4 days to DC\", \"source\": \"MES standard times\", \"stage_days\": 19, \"cumulative_days\": 50, \"total_days_from_arrival_to_dc\": 50, \"rule\": \"BR-LEAD-01\"}], \"row_count\": 6, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 8.973, \"rows_returned\": 6, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_lead_times('RM-221', 'FG-1001')\", \"rows_returned\": 6, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:08:54.331+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSwggKEggUEAEYAjgBQgh0aGlua2luZxIMCaqoAPuufNisFD/dGgx2ST7C7ZQ+vku3MFAiMGSqSAv04+pcAU6m7XUEIJDQh+mOTOvEy1A43fa8fSK8tl4cpEyT08o1FKzSLkEk+yrdB/npHdkSnc9d/IfuTPbhud7+FLBK6FAu1gi3jMfp2RQdYVHeFDynWhRJ24SkNQja1p5EYp9FNq0FcMVunI7XubadWhL/b27Dl35fhDn4/fRgU7Qbdb3irHWHRBDU9iHBkGZB80bxu5svAnoDHvNIH8hNp60P3//0DjjOdSjPN76pBDryctJ1oIKkF5IHxn2UEGJOd7RqLao8LIGKDMVjqVE+G/k8ecCfZfEdwWHXyN0LqEdo9kycx2Ftgz/ZaO4vPT0UoUoT7RlZktGV0WyuMKw7YgYJC08LRPtaEa83ySQsE6bny6eWVstu11TmxbjDe29YQoTar2csI1bZn+apN/h12X8gvz9pw/fcWLBgG0+PfKuk/y8qpClCnpsAzYG3JYQpDu3QHfdhWeeVIfNQqctJqHtCGWAb6XS+YbfPay2jcV1VXGEpRcIuZ08uVAhFs4QHFBgmRinAYwyWp89yhBVBrwI06Fvnbs/peGBiSt4BtfUALndj54bX4kjyufLkxKmNP+xgtxTi2+tmW19u2oawuaZ9tl69mcjym0tSvQqUXu84sD6tEnBciPsYVXJvU0PuuNFz3h3K+QX015zsqd4X6UAlDl0M5SmgK7l0n3QExarjowL+mlPbz+ITgI44uaj5WC/AKj+zFgLmP9uuDMlMFCqhtZCVOUdPzNG0jW630ZOKXd/O9TwzhVnImvuYcofUdZa1TqoT2y0KBwB4onO+TeCK/h8SNnh+MfmPKqLZq2eToeeSZkmOdpkRfyOkG4gXcT8beiFZGo97c+yq7C+pqwWS6blNEMuz/vA4kCyJjjPVkInF/6DFh0OnUQHOIayO2k7zMaeHZAesKZs/gwhhmX/mjJdjd0VZwjqMZJXVgOoQNRgzivOe1Z5pLlIVZGJetDzKS9qxVONY4o+K01TphDEJmdtPLTNO3mf7g8roef3zA7av1yZFU9evrzVWMCGEJE1PfFvB8uQm6CdWjbJqZYwzHZ/9s8ggHsyesXWETw7enP4lLI4S7BPBBWRblMp/p3oXVWFWe9b1t7r3gITEv45Js9cb0cZXZhCsJtN1D7uA3OArryLbrxkPnmZc2pbZH+FwD73Z9xUo2QbgZtC6KIv/rH3RSYARFNXigjp5RXadmEq+G9o58+7zv/PX+V7Ch8e0E4qQ0g1pAGmcxXYdJjlDXU58EZRCTC0+IKzd7PjNkCnLQ7aRgv/1McO3kgYqTG5VUxE7ffc/m3WMAhvO2HWmUmGxrFQc9kd2UVJ89xtCjIP+Dxpf2DDvLzCiecOzeNFIQyOyyHyvtx0iG/e9T7DRvTIGbUwOE47qGAE=",
+     "thinking": "If S-104's PO for RM-221 ships 10/7 and arrival plus 50 days lands in late November at the earliest, that's the binding constraint for that pathway, though I should flag that I haven't verified plant WIP for other in-process inventory that could change this. It's also worth quickly checking other DCs' days-of-supply for Lacrivia since that's a cheap check that could reveal transfer options.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_018qu2tGuaCYmdmoaxFowJK4",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT dc_id, material_id, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE material_id IN ('FG-1001','FG-1002') GROUP BY ALL ORDER BY material_id, dc_id"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_018qu2tGuaCYmdmoaxFowJK4",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"dc_id\", \"material_id\", \"dos\"], \"rows\": [[\"DC-CENTRAL\", \"FG-1001\", \"32.7668093531695639122224\"], [\"DC-EAST\", \"FG-1001\", \"1.3644067680982477279810\"], [\"DC-WEST\", \"FG-1001\", \"24.3322693034735835197540\"], [\"DC-CENTRAL\", \"FG-1002\", \"20.5000000000000000000000\"], [\"DC-EAST\", \"FG-1002\", \"1.9842519476718955624998\"], [\"DC-WEST\", \"FG-1002\", \"27.4125866458017721454050\"]], \"row_count\": 6, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 2.676, \"rows_returned\": 6, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT dc_id, material_id, MEASURE(days_of_supply) AS dos FROM pharma_semantic.metrics.days_of_supply WHERE material_id IN ('FG-1001','FG-1002') GROUP BY ALL ORDER BY material_id, dc_id\", \"rows_returned\": 6, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:09:11.096+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSggcKEggUEAEYAjgBQgh0aGlua2luZxIMn7A/U34z7MU8O20EGgyQzULjDvKD+JWULDsiMNEbhkPBd3x71ELvfR1vCQgX/8g8vmw9GxJdHAUbaKDaRIqzP0Y8qhaiOEurlIh1miqdBmYs/u7bU+V9O4PUnNSX6lp9FNl6uIAHhvrM1+wlkDyhO4v/PIMgI9Q6bVHmtT1MhPTFC/SFu1Tvl80oqbUQE7Zsy1bROBxEUwh9UTusVch1nEt62e6IjwAPuI/FCO2RY+qnyw9O7jdIKui0EyRREXSqEFhO6Hi+cP5IW5/QX2K/Vgj+sDrtm5FJ8UMGULzU3Vn38OIq/q0mqUbUZKDkrGwLGbgoidL6yoO9JhNzY+vMLcTQGgnif39xHWQ6orFez/DtFv1Rei1bYKd3dPZ+pkStPeu2nHRAr09sVVq6MV2ZeySmFJUK0O7FU0YjOqhx39JkWJbDnW380bgdhChfQhSybhBLlxCKRZ4Hcmc1eJ+tqwt6RHyq4D8lY1o7hQi/tcqDBzmbVvPKvoTcMMmYOKoIZk/1CwsfZTGCOVusZFdQbbla8XC2uomFRzIDMhXM/FbDL2aIfR0Ev5ZBKYiKtWRo2pqSbKDo3VZmDR3Zi8icteoi94Y6Y7ekaOCMWPPUQRgKkhCPYxWbHf6Pqyw2yeYvIhdyoZ2wTzOv+qTsRfzjxg7/wyTEaAWyX7xVwFTn0mqsbhlAVf2t3rv4XabH/MWPwKzJNZHil9wROEDsw9+GznXjp/iAUzC4/t019mkFQaeE7i6l/hZh4Auxpb3Lxh5j6dBcDte4CQkVlGh4/lDsFYAH16SlSTFHquwXA2qnTyZKblnxXgWNH2n5vmwWHw5SUgcsyBgZPK8RQo8ncyXc5095qV7XB9BStqTKh0B1cO7eYgNOnAqqcRLE90tQiZP1k5mfFAGhgSY1lQH1oXPB3S89NdxYzKO0AdA2mCShGYBRZZLSRHDcQuaMBlrFRyu+yGfIyuFLsmMv9FdgoqviKE5fM2g6f/GfuWXFJNcLbLdz8USClrUKrfPJF/auBnXLVvi1R7WqfDBBywJNGFQ1nQAj2itGlne/3a1cB8oPxYRpcKimIK+rgczYP2z5yCo+/qlpGBy3w03ILC+QLaJEmLVjcXtWg+SaNC95PUekSlv9BTccfchu21anlPZqPcqas3QbLFvinArIArldGAE=",
+     "thinking": "TRx doesn't seem to be the real driver here since demand and shipments are both flat \u2014 the inventory drop looks more like a replenishment issue. I should be careful since TRx is a demand signal rather than actual shipment units, so I shouldn't over-claim what it explains.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "**Yes. DC-EAST is at high risk of a Lacrivia stockout, and it may already be out on both pack sizes.** Demand isn't the cause: TRx is basically flat. The problem is that stock coming into the DC has stopped while shipments out continue at their normal pace.\n\n**Days of supply at DC-EAST** (latest stock count, taken 2026-09-25)\n\n| Material | On hand | Safety stock | Avg daily shipments (last 28 days) | Days of supply |\n|---|---|---|---|---|\n| FG-1001 Lacrivia 0.1% 5 mL | 69 | 724 | ~51/day | **1.4** |\n| FG-1002 Lacrivia 0.1% 10 mL | 54 | 386 | ~27/day | **2.0** |\n\n- **Stock is falling fast.** The 5 mL went from 1,296 units on 08-14 to 830 (09-04), 482, 268 and then 69. The 10 mL went from 799 to 457, 285, 171 and then 54. Both have been below safety stock since the 09-11 count.\n- **Shipments out are steady.** DC-EAST is still shipping about 360\u2013440 units a week of the 5 mL and about 160\u2013210 of the 10 mL to wholesalers, with no change in pattern. So stock is running out because nothing is arriving, not because demand rose.\n- **Stock may already be gone.** At those rates, 69 and 54 units would last until about 09-26 to 09-27. That is before the 09-30 data date, unless a delivery came in after the last count.\n\n**TRx trend in the DC-EAST service area, last 13 weeks (07-03 to 09-25)**\n- Total Lacrivia TRx averaged **575 a week**: about 385 for the 5 mL and 191 for the 10 mL.\n- The last 4 weeks averaged 585 a week, versus 560 in the first 4 weeks, up about **4.5%**. The 10 mL rose about 7.6% and the 5 mL was flat.\n- Genie's 8-week comparison shows the same picture: 584.75 versus 580.0, up 0.8%. A small rise in demand makes things slightly worse, but it isn't what's causing the risk.\n\n**How long recovery could take**\n- The 2026-09-28 supply exposure decision (DEC-0001) found that S-104's open order PO005788 for RM-221 (polysorbate 80) is promised to ship **2026-10-07**. A miss on that order would hit both Lacrivia pack sizes.\n- From the time RM-221 arrives, it takes **50 days** to reach a DC (rule BR-LEAD-01), including a 14-day sterility test. If DC-EAST needs a newly made batch, it could be short for weeks.\n- I didn't check whether the plants have stock already in production or released that could arrive sooner.\n- **Fastest fix:** move stock from the other DCs, which have plenty. DC-CENTRAL has 32.8 days (5 mL) and 20.5 days (10 mL); DC-WEST has 24.3 and 27.4 days.\n\n**Recommendation:** Flag both Lacrivia pack sizes at DC-EAST as at risk now. Start transfers from DC-CENTRAL and DC-WEST, confirm whether anything has arrived since 09-25, and expedite S-104 / PO005788.\n\n**Sources and definitions**\n- **Genie** (role SUPPLY_PLANNER): gave the AT RISK flag and the 8-week TRx comparison.\n- **`pharma_semantic.metrics.days_of_supply`** (certified): latest on-hand count divided by average daily wholesaler shipments over the 28 days to 2026-09-30.\n- **Fabric `dbo.DC_INV` and `dbo.WHSLR_SHIP`**: I used these to check the stock and shipment numbers myself.\n- **TRx:**\n  - Data comes from `pharma_demo.raw_3p.rxt_wkly`, joined to `core.product`, `core.prescriber` and `core.account`.\n  - Prescribers are mapped to DC-EAST by account state using `pharma_semantic.ref.dc_service_regions`.\n  - Lacrivia materials are matched to NDCs through `MATERIAL_NDC_XREF` (FG-1001 = 99101010105, FG-1002 = 99101010110).\n- **Other inputs:** `uc_get_lead_times` (RM-221 to FG-1001) and prior decision DEC-0001.\n- **Policy:** `uc_check_policy` found no restriction on these tables for a supply planner. Fabric `dbo.DC_INV` wasn't checked under that name (I passed `INVENTORY` by mistake); I read it directly.\n\n**Assumptions**\n- \"Recent trend\" means the last 13 weekly TRx periods.\n- TRx is used only as a demand signal; days of supply is based on DC shipments.\n- None of the data I checked shows deliveries into the DC, so stock that arrived after 09-25 isn't reflected.\n- I checked lead time only for the 5 mL; I assumed the 10 mL is similar.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

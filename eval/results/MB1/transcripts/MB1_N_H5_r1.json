@@ -1,0 +1,1997 @@
+{
+ "run_id": "MB1_N_H5_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "H5",
+ "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_planning"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "Only one finished good shipped fewer units than were dispensed: **FG-1002 (Lacrivia 0.1% 10 mL)**, at a ratio of 0.995. It shipped 3,622 units against 3,640 TRx, a gap of 18 units. The other four finished goods shipped slightly more than was dispensed, with ratios between 1.006 and 1.015.\n\n| Finished good | Product / pack | NDC11 | Units shipped (all DCs to wholesalers, 2025-12-27 to 2026-03-27) | TRx (13 weeks ending 2026-01-02 to 2026-03-27, all channels) | Shipped \u00f7 TRx | Shipped minus TRx |\n|---|---|---|---|---|---|---|\n| FG-1001 | Lacrivia 0.1% 5 mL | 99101010105 | 7,288 | 7,241 | 1.006 | +47 |\n| **FG-1002** | **Lacrivia 0.1% 10 mL** | 99101010110 | **3,622** | **3,640** | **0.995** | **\u221218** |\n| FG-1003 | Cyclosporine 0.05% 5 mL | 99101020205 | 3,853 | 3,796 | 1.015 | +57 |\n| FG-2001 | Oculon 0.005% 2.5 mL | 99101030325 | 3,148 | 3,128 | 1.006 | +20 |\n| FG-2002 | Oculon 0.005% 5 mL | 99101030350 | 1,316 | 1,302 | 1.011 | +14 |\n| **Total** | | | **19,227** | **19,107** | **1.006** | **+120** |\n\nAll the ratios are close to 1.0, so shipments to wholesalers tracked dispensing closely over the 13 weeks. FG-1002's 0.5% shortfall is small. But it means wholesalers would have covered the gap from their existing stock, so it's worth checking against wholesaler and DC inventory. FG-1003 (Cyclosporine) has the biggest surplus, at 1.5% above dispensing.\n\n**Sources and definitions**\n- **Shipments:** `SUPPLY_DEMO.dbo.WHSLR_SHIP` (Fabric, ratified, part of the Supply Execution data). I summed the units for ship dates 2025-12-27 to 2026-03-27 across all DCs and wholesalers. Each finished good had 325 shipment lines, with the first on 2025-12-29 and the last on 2026-03-27.\n- **TRx:** `pharma_demo.raw_3p.rxt_wkly` (Databricks, ratified, part of the Commercial Demand data). I summed the TRx quantity for weeks ending 2026-01-02 to 2026-03-27, with no channel filter. All 13 weeks are present for each NDC.\n- **Linking products across the two systems:** the ratified material-to-NDC table (`dbo.MATERIAL_NDC_XREF`) and the governed NDC crosswalk. Together they convert the dashed NDCs in the supply data to the 11-digit NDCs in the prescription data. The two systems can't be queried together, so I added up each one separately and joined the results by finished good.\n- **Policy:** the access check allowed this role to use these tables for an aggregate comparison. I used no deprecated tables.\n\n**Assumptions**\n- **Scope:** only these 5 finished goods had shipments and TRx in the window. The other 80 finished goods in the linking table (FG-3001 to FG-3080) had no shipments in this period and no matching TRx.\n- **Units:** one shipped unit is treated as one dispensed pack, so one TRx equals one unit. No conversion for pack size or quantity per prescription was applied.\n- **Ratio:** shipped units divided by TRx. A ratio below 1.0 means fewer units shipped than were dispensed.",
+ "stop_reason": "end_turn",
+ "model_turns": 5,
+ "usage": {
+  "input": 12,
+  "output": 3257,
+  "cache_read": 35741,
+  "cache_write": 15513
+ },
+ "cost_usd": 0.1499,
+ "latency_s": 37.8,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01N3mEoWMHuL4cfZJyMReHgY",
+   "name": "get_context",
+   "input": {
+    "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+    "role": "SUPPLY_PLANNER"
+   },
+   "started_at": "2026-11-26T21:54:41.454+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "channel",
+       "name": "Channel",
+       "area": "Market access",
+       "definition": "Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash.",
+       "synonyms": [
+        "line of business",
+        "Medicare",
+        "Medicaid",
+        "cash"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "chnl_cd",
+          "chnl_nm"
+         ],
+         "table": "pharma_demo.ref.chnl"
+        }
+       ]
+      },
+      {
+       "id": "material",
+       "name": "Material",
+       "area": "Supply",
+       "definition": "Anything in the bill of materials: raw material, component, semi-finished bulk or finished good.",
+       "synonyms": [
+        "raw material",
+        "component",
+        "ingredient",
+        "API",
+        "finished good"
+       ],
+       "id_prefixes": [
+        "RM",
+        "INT",
+        "CMP",
+        "SEMI",
+        "FILL",
+        "FG",
+        "KIT"
+       ],
+       "business_rules": [
+        {
+         "name": "Recovery lead time",
+         "owner": "Supply Planning",
+         "id": "BR-LEAD-01",
+         "text": "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times)."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "MATERIAL_ID",
+          "MATERIAL_TYP"
+         ],
+         "table": "SUPPLY_DEMO.dbo.MATERIAL"
+        }
+       ]
+      },
+      {
+       "id": "prescription",
+       "name": "Prescription",
+       "area": "Care and demand",
+       "definition": "Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.",
+       "synonyms": [
+        "TRx",
+        "NRx",
+        "script"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "wk_end_dt",
+          "trx_qty",
+          "nrx_qty"
+         ],
+         "table": "pharma_demo.raw_3p.rxt_wkly"
+        }
+       ]
+      },
+      {
+       "id": "shipment",
+       "name": "Shipment",
+       "area": "Supply",
+       "definition": "Finished goods shipped from a DC to a wholesaler.",
+       "synonyms": [],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "SHIP_ID",
+          "SHIP_DT",
+          "UNITS"
+         ],
+         "table": "SUPPLY_DEMO.dbo.WHSLR_SHIP"
+        }
+       ]
+      },
+      {
+       "id": "wholesaler",
+       "name": "Wholesaler",
+       "area": "Supply",
+       "definition": "A trade customer that buys finished goods from our DCs.",
+       "synonyms": [
+        "trade customer",
+        "distributor"
+       ],
+       "id_prefixes": [
+        "W"
+       ],
+       "business_rules": [
+        {
+         "name": "What \"customer\" means",
+         "owner": "Commercial Analytics",
+         "id": "BR-CUST-01",
+         "text": "In commercial and customer-exposure questions, a customer is the top-level contracted account: the health system (IDN) for affiliated clinics, or the clinic itself if independent. Roll clinics up with core.account.parent_account_id. In distribution questions, the customer is the wholesaler (trade customer). Prescribers and clinics are not customers on their own."
+        }
+       ],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "WHSLR_ID"
+         ],
+         "table": "SUPPLY_DEMO.dbo.WHSLR"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      },
+      {
+       "id": "supply-execution",
+       "name": "Supply Execution",
+       "owner": "Supply Planning",
+       "status": "ratified",
+       "description": "Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.",
+       "realizes": [
+        "DistributionCenter",
+        "InventorySnapshot",
+        "PurchaseOrder",
+        "Shipment",
+        "Wholesaler"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.DC",
+        "SUPPLY_DEMO.dbo.DC_INV",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "SUPPLY_DEMO.dbo.WHSLR",
+        "SUPPLY_DEMO.dbo.WHSLR_SHIP"
+       ],
+       "reports": []
+      },
+      {
+       "id": "supply-network",
+       "name": "Supply Network",
+       "owner": "Supply Planning",
+       "status": "ratified",
+       "description": "Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk.",
+       "realizes": [
+        "BillOfMaterials",
+        "Material",
+        "Plant",
+        "Supplier"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL",
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.PLANT",
+        "SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+        "SUPPLY_DEMO.dbo.SUPPLIER",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.BOM",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+       "platform": "fabric",
+       "status": "deprecated",
+       "replaced_by": "SUPPLY_DEMO.dbo.BOM",
+       "reason": "Its last sync was 2024-11-30. It misses the S-104 supply chain.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.DC",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Distribution centers.",
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.DC_INV",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly DC inventory snapshots of finished goods with safety stock.",
+       "columns": [
+        {
+         "column": "ON_HAND_UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PLANT",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "PROMISED_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "ACTUAL_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "STATUS",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+       "platform": "fabric",
+       "status": "deprecated",
+       "replaced_by": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "reason": "It holds old purchase orders.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.SUPPLIER",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "QUALIFIED_FLG",
+         "policies": [],
+         "metrics": [
+          "qualified_supplier_count"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+        "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+        "pharma_demo.mart.pyr_shr_wk_old"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      }
+     ],
+     "prior_decisions": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.2022,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_013z1pTNREu9ZLTbjQALD4MS",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "WHSLR_SHIP"
+   },
+   "started_at": "2026-11-26T21:54:47.947+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "WHSLR_SHIP",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "SHIP_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "DC_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "WHSLR_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SHIP_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "SHIP_ID": "SH000001",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1001",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 38
+      },
+      {
+       "SHIP_ID": "SH000002",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1002",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 16
+      },
+      {
+       "SHIP_ID": "SH000003",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1003",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 20
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.294,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:54:47.950+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_015GbbTRFegrmDELWU24gRvJ",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "MATERIAL_NDC_XREF"
+   },
+   "started_at": "2026-11-26T21:54:48.241+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "MATERIAL_NDC_XREF",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "NDC",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "MATERIAL_ID": "FG-1001",
+       "NDC": "99101-0101-05"
+      },
+      {
+       "MATERIAL_ID": "FG-1002",
+       "NDC": "99101-0101-10"
+      },
+      {
+       "MATERIAL_ID": "FG-1003",
+       "NDC": "99101-0202-05"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.228,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:54:48.241+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01L9fzqieYwTCnZtK51LP4Ub",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.raw_3p.rxt_wkly"
+   },
+   "started_at": "2026-11-26T21:54:48.469+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "raw_3p.rxt_wkly",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "wk_end_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "trx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "nrx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99101030325",
+       "plan_id": "PL1001",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99204021025",
+       "plan_id": "PL1008",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 1
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99205022005",
+       "plan_id": "PL1049",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.89,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:54:48.469+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_019avrq9mAbnoC9uBAPGdCmo",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+     "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.core.product"
+    ],
+    "role": "SUPPLY_PLANNER",
+    "purpose": "Aggregate comparison of shipped units vs TRx by finished good for supply planning"
+   },
+   "started_at": "2026-11-26T21:54:49.360+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "SUPPLY_PLANNER",
+     "purpose": "Aggregate comparison of shipped units vs TRx by finished good for supply planning",
+     "purpose_categories": [],
+     "tables_checked": [
+      "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+      "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+      "pharma_demo.core.product",
+      "pharma_demo.raw_3p.rxt_wkly"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.536,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_013VJ719RmyJkP7xusFoxSH8",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT x.MATERIAL_ID, x.NDC, s.units, s.n_ship, s.min_dt, s.max_dt FROM dbo.MATERIAL_NDC_XREF x FULL OUTER JOIN (SELECT MATERIAL_ID, SUM(CAST(UNITS AS BIGINT)) units, COUNT(*) n_ship, MIN(SHIP_DT) min_dt, MAX(SHIP_DT) max_dt FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID) s ON s.MATERIAL_ID = x.MATERIAL_ID ORDER BY COALESCE(x.MATERIAL_ID, s.MATERIAL_ID)"
+   },
+   "started_at": "2026-11-26T21:54:55.137+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "NDC",
+      "units",
+      "n_ship",
+      "min_dt",
+      "max_dt"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       "99101-0101-05",
+       7288,
+       325,
+       "2025-12-29",
+       "2026-03-27"
+      ],
+      [
+       "FG-1002",
+       "99101-0101-10",
+       3622,
+       325,
+       "2025-12-29",
+       "2026-03-27"
+      ],
+      [
+       "FG-1003",
+       "99101-0202-05",
+       3853,
+       325,
+       "2025-12-29",
+       "2026-03-27"
+      ],
+      [
+       "FG-2001",
+       "99101-0303-25",
+       3148,
+       325,
+       "2025-12-29",
+       "2026-03-27"
+      ],
+      [
+       "FG-2002",
+       "99101-0303-50",
+       1316,
+       325,
+       "2025-12-29",
+       "2026-03-27"
+      ],
+      [
+       "FG-3001",
+       "99101-4001-46",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3002",
+       "99101-4002-14",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3003",
+       "99101-4003-77",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3004",
+       "99101-4004-31",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3005",
+       "99101-4005-41",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3006",
+       "99101-4006-56",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3007",
+       "99101-4007-27",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3008",
+       "99101-4008-49",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3009",
+       "99101-4009-72",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3010",
+       "99101-4010-28",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3011",
+       "99101-4011-13",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3012",
+       "99101-4012-39",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3013",
+       "99101-4013-49",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3014",
+       "99101-4014-41",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3015",
+       "99101-4015-82",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3016",
+       "99101-4016-15",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3017",
+       "99101-4017-97",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3018",
+       "99101-4018-34",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3019",
+       "99101-4019-33",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3020",
+       "99101-4020-10",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3021",
+       "99101-4021-27",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3022",
+       "99101-4022-28",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3023",
+       "99101-4023-15",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3024",
+       "99101-4024-56",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3025",
+       "99101-4025-21",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3026",
+       "99101-4026-24",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3027",
+       "99101-4027-30",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3028",
+       "99101-4028-94",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3029",
+       "99101-4029-36",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3030",
+       "99101-4030-63",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3031",
+       "99101-4031-19",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3032",
+       "99101-4032-45",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3033",
+       "99101-4033-35",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3034",
+       "99101-4034-13",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3035",
+       "99101-4035-72",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3036",
+       "99101-4036-22",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3037",
+       "99101-4037-27",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3038",
+       "99101-4038-34",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3039",
+       "99101-4039-13",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3040",
+       "99101-4040-86",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3041",
+       "99101-4041-97",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3042",
+       "99101-4042-37",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3043",
+       "99101-4043-75",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3044",
+       "99101-4044-45",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3045",
+       "99101-4045-37",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3046",
+       "99101-4046-56",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3047",
+       "99101-4047-23",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3048",
+       "99101-4048-58",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3049",
+       "99101-4049-58",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3050",
+       "99101-4050-30",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3051",
+       "99101-4051-67",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3052",
+       "99101-4052-94",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3053",
+       "99101-4053-75",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3054",
+       "99101-4054-83",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3055",
+       "99101-4055-80",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3056",
+       "99101-4056-24",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3057",
+       "99101-4057-39",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3058",
+       "99101-4058-43",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3059",
+       "99101-4059-96",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3060",
+       "99101-4060-85",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3061",
+       "99101-4061-53",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3062",
+       "99101-4062-60",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3063",
+       "99101-4063-25",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3064",
+       "99101-4064-11",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3065",
+       "99101-4065-69",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3066",
+       "99101-4066-38",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3067",
+       "99101-4067-14",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3068",
+       "99101-4068-35",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3069",
+       "99101-4069-20",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3070",
+       "99101-4070-76",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3071",
+       "99101-4071-70",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3072",
+       "99101-4072-53",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3073",
+       "99101-4073-52",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3074",
+       "99101-4074-37",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3075",
+       "99101-4075-93",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3076",
+       "99101-4076-99",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3077",
+       "99101-4077-62",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3078",
+       "99101-4078-60",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3079",
+       "99101-4079-28",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       "FG-3080",
+       "99101-4080-55",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "row_count": 85,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.414,
+     "rows_returned": 85,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT x.MATERIAL_ID, x.NDC, s.units, s.n_ship, s.min_dt, s.max_dt FROM dbo.MATERIAL_NDC_XREF x FULL OUTER JOIN (SELECT MATERIAL_ID, SUM(CAST(UNITS AS BIGINT)) units, COUNT(*) n_ship, MIN(SHIP_DT) min_dt, MAX(SHIP_DT) max_dt FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID) s ON s.MATERIAL_ID = x.MATERIAL_ID ORDER BY COALESCE(x.MATERIAL_ID, s.MATERIAL_ID)",
+       "rows_returned": 85,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:54:55.139+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01Tdqq9wUvq6BW45rbLgHqgb",
+   "name": "get_reference",
+   "input": {
+    "set_name": "ndc_crosswalk"
+   },
+   "started_at": "2026-11-26T21:54:55.551+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": [
+     {
+      "material_id": "FG-1001",
+      "material": "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+      "fabric_ndc": "99101-0101-05",
+      "databricks_ndc11": "99101010105",
+      "brand": "LACRIVIA",
+      "pack": "0.1% 5 mL"
+     },
+     {
+      "material_id": "FG-1002",
+      "material": "Lacrivia 0.1% ophthalmic emulsion 10 mL",
+      "fabric_ndc": "99101-0101-10",
+      "databricks_ndc11": "99101010110",
+      "brand": "LACRIVIA",
+      "pack": "0.1% 10 mL"
+     },
+     {
+      "material_id": "FG-1003",
+      "material": "Cyclosporine 0.05% ophthalmic emulsion 5 mL",
+      "fabric_ndc": "99101-0202-05",
+      "databricks_ndc11": "99101020205",
+      "brand": "CYCLOSPORINE OS",
+      "pack": "0.05% 5 mL"
+     },
+     {
+      "material_id": "FG-2001",
+      "material": "Oculon 0.005% ophthalmic solution 2.5 mL",
+      "fabric_ndc": "99101-0303-25",
+      "databricks_ndc11": "99101030325",
+      "brand": "OCULON",
+      "pack": "0.005% 2.5 mL"
+     },
+     {
+      "material_id": "FG-2002",
+      "material": "Oculon 0.005% ophthalmic solution 5 mL",
+      "fabric_ndc": "99101-0303-50",
+      "databricks_ndc11": "99101030350",
+      "brand": "OCULON",
+      "pack": "0.005% 5 mL"
+     }
+    ],
+    "meta": {
+     "platform": null,
+     "latency_s": 1.0517,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01QYtEtbsu4xJiZjx2SkjjfC",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT prod_ndc11, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) n_wks, MIN(wk_end_dt) min_wk, MAX(wk_end_dt) max_wk FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN '2026-01-02' AND '2026-03-27' AND prod_ndc11 LIKE '99101%' GROUP BY prod_ndc11 ORDER BY prod_ndc11"
+   },
+   "started_at": "2026-11-26T21:55:00.965+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "prod_ndc11",
+      "trx",
+      "n_wks",
+      "min_wk",
+      "max_wk"
+     ],
+     "rows": [
+      [
+       "99101010105",
+       7241,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       3640,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       3796,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       3128,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       1302,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ]
+     ],
+     "row_count": 5,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.581,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT prod_ndc11, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) n_wks, MIN(wk_end_dt) min_wk, MAX(wk_end_dt) max_wk FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN '2026-01-02' AND '2026-03-27' AND prod_ndc11 LIKE '99101%' GROUP BY prod_ndc11 ORDER BY prod_ndc11",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:55:00.967+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSogQKEggUEAEYAjgBQgh0aGlua2luZxIMoCGXlCt5UtQ4I08+GgyqPFXpT7JEImPrb2QiMOiJrmRb4TZfk2FsdfnYyCStxhnGWA/42xbboyLm9oD9OH4obeEjszsRFHBwB/wr/Sq9A9I//cVVNeQnt44oW/bK9oyAmXGPVhsfaP1CXosbvOVwyHzsIEc/i8QVLgAW2yqhR8KAq3lfinSbtukj5/5bxneAFYFesYHZMdid1A0w5TzEELQbxLFv/vzDBol8iylbIzQSsWBJK9HE5cCkphs8MYITRyyN9fYtBgBrk3zJi2Qcw9u/JVDc/c8v5uDKbj+MTl3CmRB/coMJ5g9MT1soAQe56oqWkVDoBcf+gM/aGVxNozZF5Mb+UwVFXI17bGHj7I/YWIoAkpluY6z9j+PCfBp+RWh2zuE56/dGLJIliX/RUoM25uK5FCZPNJs/g/2kcwt87wJuG2ZcjD+VRBwN91yM1Z5nY1WLZOwFUfza7Ligjm2vknSluw6HDYa9clfK0FCsXGNupl6zbvXU1jsh8cyd2awObSo3N3yyF33nP575CLYlHW1u67RlJuJQNZAmyVdvK6Jur5zWpFv/4wroZNrpTDaivLoBxOjKQzRFpS0y/yjQXrSC0rvLykX5VZjgETzRBAnWBrcgjmRgo7V9vPJwb+82Id+Q5/FtKpZ8/cAzMf6P8Sy3+cQjNdOAmr2oAfNMqaXBxTopqZ4cLb4YAQ==",
+     "thinking": "I'll start by calling get_context to see what's available.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01N3mEoWMHuL4cfZJyMReHgY",
+     "input": {
+      "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+      "role": "SUPPLY_PLANNER"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01N3mEoWMHuL4cfZJyMReHgY",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"channel\", \"name\": \"Channel\", \"area\": \"Market access\", \"definition\": \"Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash.\", \"synonyms\": [\"line of business\", \"Medicare\", \"Medicaid\", \"cash\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"chnl_cd\", \"chnl_nm\"], \"table\": \"pharma_demo.ref.chnl\"}]}, {\"id\": \"material\", \"name\": \"Material\", \"area\": \"Supply\", \"definition\": \"Anything in the bill of materials: raw material, component, semi-finished bulk or finished good.\", \"synonyms\": [\"raw material\", \"component\", \"ingredient\", \"API\", \"finished good\"], \"id_prefixes\": [\"RM\", \"INT\", \"CMP\", \"SEMI\", \"FILL\", \"FG\", \"KIT\"], \"business_rules\": [{\"name\": \"Recovery lead time\", \"owner\": \"Supply Planning\", \"id\": \"BR-LEAD-01\", \"text\": \"Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"MATERIAL_ID\", \"MATERIAL_TYP\"], \"table\": \"SUPPLY_DEMO.dbo.MATERIAL\"}]}, {\"id\": \"prescription\", \"name\": \"Prescription\", \"area\": \"Care and demand\", \"definition\": \"Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.\", \"synonyms\": [\"TRx\", \"NRx\", \"script\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"wk_end_dt\", \"trx_qty\", \"nrx_qty\"], \"table\": \"pharma_demo.raw_3p.rxt_wkly\"}]}, {\"id\": \"shipment\", \"name\": \"Shipment\", \"area\": \"Supply\", \"definition\": \"Finished goods shipped from a DC to a wholesaler.\", \"synonyms\": [], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"SHIP_ID\", \"SHIP_DT\", \"UNITS\"], \"table\": \"SUPPLY_DEMO.dbo.WHSLR_SHIP\"}]}, {\"id\": \"wholesaler\", \"name\": \"Wholesaler\", \"area\": \"Supply\", \"definition\": \"A trade customer that buys finished goods from our DCs.\", \"synonyms\": [\"trade customer\", \"distributor\"], \"id_prefixes\": [\"W\"], \"business_rules\": [{\"name\": \"What \\\"customer\\\" means\", \"owner\": \"Commercial Analytics\", \"id\": \"BR-CUST-01\", \"text\": \"In commercial and customer-exposure questions, a customer is the top-level contracted account: the health system (IDN) for affiliated clinics, or the clinic itself if independent. Roll clinics up with core.account.parent_account_id. In distribution questions, the customer is the wholesaler (trade customer). Prescribers and clinics are not customers on their own.\"}], \"metrics\": [], \"maps_to\": [{\"columns\": [\"WHSLR_ID\"], \"table\": \"SUPPLY_DEMO.dbo.WHSLR\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}, {\"id\": \"supply-execution\", \"name\": \"Supply Execution\", \"owner\": \"Supply Planning\", \"status\": \"ratified\", \"description\": \"Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.\", \"realizes\": [\"DistributionCenter\", \"InventorySnapshot\", \"PurchaseOrder\", \"Shipment\", \"Wholesaler\"], \"tables\": [\"SUPPLY_DEMO.dbo.DC\", \"SUPPLY_DEMO.dbo.DC_INV\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.WHSLR\", \"SUPPLY_DEMO.dbo.WHSLR_SHIP\"], \"reports\": []}, {\"id\": \"supply-network\", \"name\": \"Supply Network\", \"owner\": \"Supply Planning\", \"status\": \"ratified\", \"description\": \"Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk.\", \"realizes\": [\"BillOfMaterials\", \"Material\", \"Plant\", \"Supplier\"], \"tables\": [\"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.PLANT\", \"SUPPLY_DEMO.dbo.PLANT_MATERIAL\", \"SUPPLY_DEMO.dbo.SUPPLIER\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.BOM\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY\", \"platform\": \"fabric\", \"status\": \"deprecated\", \"replaced_by\": \"SUPPLY_DEMO.dbo.BOM\", \"reason\": \"Its last sync was 2024-11-30. It misses the S-104 supply chain.\", \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.DC\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Distribution centers.\", \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.DC_INV\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly DC inventory snapshots of finished goods with safety stock.\", \"columns\": [{\"column\": \"ON_HAND_UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PLANT\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PLANT_MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"PROMISED_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"ACTUAL_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"STATUS\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"platform\": \"fabric\", \"status\": \"deprecated\", \"replaced_by\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"reason\": \"It holds old purchase orders.\", \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.SUPPLIER\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"QUALIFIED_FLG\", \"policies\": [], \"metrics\": [\"qualified_supplier_count\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY\", \"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"pharma_demo.mart.pyr_shr_wk_old\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}], \"prior_decisions\": []}, \"meta\": {\"platform\": null, \"latency_s\": 1.2022, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSzQUKEggUEAEYAjgBQgh0aGlua2luZxIMSnovLiFLTdoGfM3UGgwok6S3QuQXnq93LzciMGsGPUlFFVUCpyCaZ5YpoSFk8EqJf+30lILLL3PT7zwp81/yPKIMqcndsktqYeZLbyroBJundL/+I4R3M3zcXHtY4pPdcQ/AvrM+7TfKlkumdt4a36UqJAnZOewLPczku/FrXod3lqsiyLdjKTPzlmIBVwbMvbS8NZ2QTv/ZrPKxgqlSvj08YE4G9Y74obIipOlV6GIb0HcikhpY+DHTcMRkGV3hNgRJO+A+QhkPABOz5g0Pmi1wBhzONXl6oeP0jtAiiQs6y9kbBzjv6IVQMVPB4X3XqZvvAQk7DdS18m47Dpe6WvTJwOqqucUVXGdQfmSyjrF/sWrIO83YdcWnaHYfb8R7VhAYNO4ob9M7R5095fgrV3W3CrvIMD90qQk359tiJlLrpvFrZjbn28xaAaoTlLDHag0Y9sngDoWZ3lsndJc5KdwovVrYKis3d6+kA8z5hsCiWxBKXuJ0Wzl9htHW1bT7Bsf3A8hgZ3h/Ggximxh+mLL6vGzqnwP7KflJOu7LOvtcONs/iZqIeqXUASFDhqXa/26T7SR/uZuaP1QGsxIrRcJ7XXSIynq6kIegffGzGBgZIjr2gGu7B3X6jXj/e7h4TOGAMQzZnSBRS4YPkNu6Pi9yPhOj3msSsaOfA25VQkzJ7fg79ei9xclZVjRsTu3J+3v0F6DCNqvuhoW1ES0JkwwQfx68ARusFJSqHua716NTjUpuljV+V9VNDs8XQmqLFhEvnKb3fe+mGf4HE5L6/CSR2Uy30AHLVPY5k+W/eNzzG+KJJEv8+BLhiAO659d+fhSW5wTFDimyTuhpakN4JlD+35qZztxpp4lqhDq3WV0l4Rtqvje3obXqRNVFCoQFyPlzL/DJ1Gzq4BdixPo7PwezIbjP15oYAQ==",
+     "thinking": "I need to trace the join path from shipment data through the finished goods material to the NDC cross-reference table, then into the weekly prescription data, so I should look at the table structures and any access policies involved.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_013z1pTNREu9ZLTbjQALD4MS",
+     "input": {
+      "platform": "fabric",
+      "table": "WHSLR_SHIP"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_015GbbTRFegrmDELWU24gRvJ",
+     "input": {
+      "platform": "fabric",
+      "table": "MATERIAL_NDC_XREF"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01L9fzqieYwTCnZtK51LP4Ub",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.raw_3p.rxt_wkly"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_019avrq9mAbnoC9uBAPGdCmo",
+     "input": {
+      "tables": [
+       "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.core.product"
+      ],
+      "role": "SUPPLY_PLANNER",
+      "purpose": "Aggregate comparison of shipped units vs TRx by finished good for supply planning"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_013z1pTNREu9ZLTbjQALD4MS",
+     "content": "{\"result\": {\"table\": \"WHSLR_SHIP\", \"comment\": null, \"columns\": [{\"column_name\": \"SHIP_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"DC_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"WHSLR_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SHIP_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"SHIP_ID\": \"SH000001\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1001\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 38}, {\"SHIP_ID\": \"SH000002\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1002\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 16}, {\"SHIP_ID\": \"SH000003\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1003\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 20}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.294, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:54:47.950+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_015GbbTRFegrmDELWU24gRvJ",
+     "content": "{\"result\": {\"table\": \"MATERIAL_NDC_XREF\", \"comment\": null, \"columns\": [{\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"NDC\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"MATERIAL_ID\": \"FG-1001\", \"NDC\": \"99101-0101-05\"}, {\"MATERIAL_ID\": \"FG-1002\", \"NDC\": \"99101-0101-10\"}, {\"MATERIAL_ID\": \"FG-1003\", \"NDC\": \"99101-0202-05\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.228, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:54:48.241+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01L9fzqieYwTCnZtK51LP4Ub",
+     "content": "{\"result\": {\"table\": \"raw_3p.rxt_wkly\", \"comment\": null, \"columns\": [{\"column_name\": \"wk_end_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"trx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"nrx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99101030325\", \"plan_id\": \"PL1001\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99204021025\", \"plan_id\": \"PL1008\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 1}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99205022005\", \"plan_id\": \"PL1049\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.89, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:54:48.469+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_019avrq9mAbnoC9uBAPGdCmo",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Aggregate comparison of shipped units vs TRx by finished good for supply planning\", \"purpose_categories\": [], \"tables_checked\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"pharma_demo.core.product\", \"pharma_demo.raw_3p.rxt_wkly\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.536, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSlwcKEggUEAEYAjgBQgh0aGlua2luZxIMpli1zEc4agioczcyGgxXapCJdW90VNxR68UiMPy2821pWLIpMfRYo1ZL6CIqggGrJb5uWps0+sanONLqW7aJcw5x+AHtfan6TEuCMCqyBmRJLzw3nAPAtZLenQik0FF1NIXak0lZmC7tRue3UFXT4QKMqZCv9rWTza2BSRXTXkwtVwm8/niXMcUs2Q1LsmQKO+1v7zY/6V2tSfYtleCDr6z6IP62LISQrjjYJhbSol8JufDfij7pz0mFrbnzOGEVQ+0/qv5MT41JdpjsP2vPtuEtHxNR9s09cYkHl1ldmhnR0khX+ujFs9eo/4HZYEyttH0iC/rtuFufe3UXRRUHbRHIudUIUAR+8PTjATeiZA9gKXFPR0IO3rcfdVGcW+y58/YrhqwuJcZ27RmnLyzEngz5dO57krhYJ8/+gjVH87aOkHED7QoaX/HlVgxK60Gg5zABJwR2lkkZvz42lnAHQ0+JrHVl8v3tgmXJYecGM0A7e/bEwHdMPAiRjYBJ/3IDAG632r+UBYYydtOz1EpB5zNiRCT/D21t9TNfTR9Z94sfYlJfttjYRcXJJqeGQrA9vAQFLaeTcXALNLH+XQVj7nCrb3tVFqQCrxd04kw3kyMTv3sLv32TtpMND31SgwEJpcDlEJSsiUpGAzs77KHQ0akuISFoMGwD0KVu2H/tzI16Gt6WWTPHPBKSCE/VEOqkRI6b1cAXJobX+nmqR9Txe1ZrxOcuNMaYgx8B1fVPSTpvHwYVgwcKsHQTrj0hj3bIcT85CH+oCJ5h6BxDI+xO0awrgWxFpcxApETlefPaMZjG3OsWnopSeicpu7pqBHGemEHqBXGE9LHAsIHh/0Oo2eJjXofKkWneM5Ow+kZAn89NO51EQPMn7I2EWfmWYucPtXru2loZ4523zPphLyxaxXtSIdM39I7xZqM2Et6ZZaaynd2dXv21mIGo85IOIbJj9iFXgOpBjP/z7XJUFHTWWHNLXaSVYnEy4Ty7AwcA3ZcfSyeI7zD+IklHcvWaDxGJXZxQ6hgOwbeqaDax3L0xOLJwL3kUr7IZ99JskmDjvq5hyx0pZ23V2MRVKKHqQxeCC98kpGG4iQqX1+l8r8KA9g3BpO0bUn9tMtV/Ou+WSljLlMm6sm98dKs8h08wxFt+oDAjJ0xFRnGUJpqZEjBais7lpS8zBtA+px7+eeOLqJHDGAE=",
+     "thinking": "I need to convert the dashed NDC format to the 11-digit format used in rx records, so \"99101-0101-05\" becomes 99101010105. I should also check the ndc_crosswalk reference for edge cases, like 10-digit NDCs that might need zero-padding.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_013VJ719RmyJkP7xusFoxSH8",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT x.MATERIAL_ID, x.NDC, s.units, s.n_ship, s.min_dt, s.max_dt FROM dbo.MATERIAL_NDC_XREF x FULL OUTER JOIN (SELECT MATERIAL_ID, SUM(CAST(UNITS AS BIGINT)) units, COUNT(*) n_ship, MIN(SHIP_DT) min_dt, MAX(SHIP_DT) max_dt FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID) s ON s.MATERIAL_ID = x.MATERIAL_ID ORDER BY COALESCE(x.MATERIAL_ID, s.MATERIAL_ID)"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Tdqq9wUvq6BW45rbLgHqgb",
+     "input": {
+      "set_name": "ndc_crosswalk"
+     },
+     "name": "get_reference",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_013VJ719RmyJkP7xusFoxSH8",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"NDC\", \"units\", \"n_ship\", \"min_dt\", \"max_dt\"], \"rows\": [[\"FG-1001\", \"99101-0101-05\", 7288, 325, \"2025-12-29\", \"2026-03-27\"], [\"FG-1002\", \"99101-0101-10\", 3622, 325, \"2025-12-29\", \"2026-03-27\"], [\"FG-1003\", \"99101-0202-05\", 3853, 325, \"2025-12-29\", \"2026-03-27\"], [\"FG-2001\", \"99101-0303-25\", 3148, 325, \"2025-12-29\", \"2026-03-27\"], [\"FG-2002\", \"99101-0303-50\", 1316, 325, \"2025-12-29\", \"2026-03-27\"], [\"FG-3001\", \"99101-4001-46\", null, null, null, null], [\"FG-3002\", \"99101-4002-14\", null, null, null, null], [\"FG-3003\", \"99101-4003-77\", null, null, null, null], [\"FG-3004\", \"99101-4004-31\", null, null, null, null], [\"FG-3005\", \"99101-4005-41\", null, null, null, null], [\"FG-3006\", \"99101-4006-56\", null, null, null, null], [\"FG-3007\", \"99101-4007-27\", null, null, null, null], [\"FG-3008\", \"99101-4008-49\", null, null, null, null], [\"FG-3009\", \"99101-4009-72\", null, null, null, null], [\"FG-3010\", \"99101-4010-28\", null, null, null, null], [\"FG-3011\", \"99101-4011-13\", null, null, null, null], [\"FG-3012\", \"99101-4012-39\", null, null, null, null], [\"FG-3013\", \"99101-4013-49\", null, null, null, null], [\"FG-3014\", \"99101-4014-41\", null, null, null, null], [\"FG-3015\", \"99101-4015-82\", null, null, null, null], [\"FG-3016\", \"99101-4016-15\", null, null, null, null], [\"FG-3017\", \"99101-4017-97\", null, null, null, null], [\"FG-3018\", \"99101-4018-34\", null, null, null, null], [\"FG-3019\", \"99101-4019-33\", null, null, null, null], [\"FG-3020\", \"99101-4020-10\", null, null, null, null], [\"FG-3021\", \"99101-4021-27\", null, null, null, null], [\"FG-3022\", \"99101-4022-28\", null, null, null, null], [\"FG-3023\", \"99101-4023-15\", null, null, null, null], [\"FG-3024\", \"99101-4024-56\", null, null, null, null], [\"FG-3025\", \"99101-4025-21\", null, null, null, null], [\"FG-3026\", \"99101-4026-24\", null, null, null, null], [\"FG-3027\", \"99101-4027-30\", null, null, null, null], [\"FG-3028\", \"99101-4028-94\", null, null, null, null], [\"FG-3029\", \"99101-4029-36\", null, null, null, null], [\"FG-3030\", \"99101-4030-63\", null, null, null, null], [\"FG-3031\", \"99101-4031-19\", null, null, null, null], [\"FG-3032\", \"99101-4032-45\", null, null, null, null], [\"FG-3033\", \"99101-4033-35\", null, null, null, null], [\"FG-3034\", \"99101-4034-13\", null, null, null, null], [\"FG-3035\", \"99101-4035-72\", null, null, null, null], [\"FG-3036\", \"99101-4036-22\", null, null, null, null], [\"FG-3037\", \"99101-4037-27\", null, null, null, null], [\"FG-3038\", \"99101-4038-34\", null, null, null, null], [\"FG-3039\", \"99101-4039-13\", null, null, null, null], [\"FG-3040\", \"99101-4040-86\", null, null, null, null], [\"FG-3041\", \"99101-4041-97\", null, null, null, null], [\"FG-3042\", \"99101-4042-37\", null, null, null, null], [\"FG-3043\", \"99101-4043-75\", null, null, null, null], [\"FG-3044\", \"99101-4044-45\", null, null, null, null], [\"FG-3045\", \"99101-4045-37\", null, null, null, null], [\"FG-3046\", \"99101-4046-56\", null, null, null, null], [\"FG-3047\", \"99101-4047-23\", null, null, null, null], [\"FG-3048\", \"99101-4048-58\", null, null, null, null], [\"FG-3049\", \"99101-4049-58\", null, null, null, null], [\"FG-3050\", \"99101-4050-30\", null, null, null, null], [\"FG-3051\", \"99101-4051-67\", null, null, null, null], [\"FG-3052\", \"99101-4052-94\", null, null, null, null], [\"FG-3053\", \"99101-4053-75\", null, null, null, null], [\"FG-3054\", \"99101-4054-83\", null, null, null, null], [\"FG-3055\", \"99101-4055-80\", null, null, null, null], [\"FG-3056\", \"99101-4056-24\", null, null, null, null], [\"FG-3057\", \"99101-4057-39\", null, null, null, null], [\"FG-3058\", \"99101-4058-43\", null, null, null, null], [\"FG-3059\", \"99101-4059-96\", null, null, null, null], [\"FG-3060\", \"99101-4060-85\", null, null, null, null], [\"FG-3061\", \"99101-4061-53\", null, null, null, null], [\"FG-3062\", \"99101-4062-60\", null, null, null, null], [\"FG-3063\", \"99101-4063-25\", null, null, null, null], [\"FG-3064\", \"99101-4064-11\", null, null, null, null], [\"FG-3065\", \"99101-4065-69\", null, null, null, null], [\"FG-3066\", \"99101-4066-38\", null, null, null, null], [\"FG-3067\", \"99101-4067-14\", null, null, null, null], [\"FG-3068\", \"99101-4068-35\", null, null, null, null], [\"FG-3069\", \"99101-4069-20\", null, null, null, null], [\"FG-3070\", \"99101-4070-76\", null, null, null, null], [\"FG-3071\", \"99101-4071-70\", null, null, null, null], [\"FG-3072\", \"99101-4072-53\", null, null, null, null], [\"FG-3073\", \"99101-4073-52\", null, null, null, null], [\"FG-3074\", \"99101-4074-37\", null, null, null, null], [\"FG-3075\", \"99101-4075-93\", null, null, null, null], [\"FG-3076\", \"99101-4076-99\", null, null, null, null], [\"FG-3077\", \"99101-4077-62\", null, null, null, null], [\"FG-3078\", \"99101-4078-60\", null, null, null, null], [\"FG-3079\", \"99101-4079-28\", null, null, null, null], [\"FG-3080\", \"99101-4080-55\", null, null, null, null]], \"row_count\": 85, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.414, \"rows_returned\": 85, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT x.MATERIAL_ID, x.NDC, s.units, s.n_ship, s.min_dt, s.max_dt FROM dbo.MATERIAL_NDC_XREF x FULL OUTER JOIN (SELECT MATERIAL_ID, SUM(CAST(UNITS AS BIGINT)) units, COUNT(*) n_ship, MIN(SHIP_DT) min_dt, MAX(SHIP_DT) max_dt FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID) s ON s.MATERIAL_ID = x.MATERIAL_ID ORDER BY COALESCE(x.MATERIAL_ID, s.MATERIAL_ID)\", \"rows_returned\": 85, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:54:55.139+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Tdqq9wUvq6BW45rbLgHqgb",
+     "content": "{\"result\": [{\"material_id\": \"FG-1001\", \"material\": \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"fabric_ndc\": \"99101-0101-05\", \"databricks_ndc11\": \"99101010105\", \"brand\": \"LACRIVIA\", \"pack\": \"0.1% 5 mL\"}, {\"material_id\": \"FG-1002\", \"material\": \"Lacrivia 0.1% ophthalmic emulsion 10 mL\", \"fabric_ndc\": \"99101-0101-10\", \"databricks_ndc11\": \"99101010110\", \"brand\": \"LACRIVIA\", \"pack\": \"0.1% 10 mL\"}, {\"material_id\": \"FG-1003\", \"material\": \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\", \"fabric_ndc\": \"99101-0202-05\", \"databricks_ndc11\": \"99101020205\", \"brand\": \"CYCLOSPORINE OS\", \"pack\": \"0.05% 5 mL\"}, {\"material_id\": \"FG-2001\", \"material\": \"Oculon 0.005% ophthalmic solution 2.5 mL\", \"fabric_ndc\": \"99101-0303-25\", \"databricks_ndc11\": \"99101030325\", \"brand\": \"OCULON\", \"pack\": \"0.005% 2.5 mL\"}, {\"material_id\": \"FG-2002\", \"material\": \"Oculon 0.005% ophthalmic solution 5 mL\", \"fabric_ndc\": \"99101-0303-50\", \"databricks_ndc11\": \"99101030350\", \"brand\": \"OCULON\", \"pack\": \"0.005% 5 mL\"}], \"meta\": {\"platform\": null, \"latency_s\": 1.0517, \"rows_returned\": 5, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSpwYKEggUEAEYAjgBQgh0aGlua2luZxIMSBS6ivHFAouwf3N+GgwDe3AeV5EVnJWXl9QiMGd7LHoTLaDEwY1RN+ZNAMv46Fs4NjpbA/zNDes9Fs6YKYNtiDRiwlQM/3dXfhYdtirCBaLkJEgoFgFlHRYVEiAQf72na0Kcquy4y0y/ovW4CLJcGKNcJyKtPj3HMVlxx4LLleXNLrIq3O4jkxs6uZ2OMeEppKWnQxS03a86v6HN1aGxP2W3tvawLpuNDmLmReZbiFaWGh+uoh89qvAnp7QRljGKlYk7d4QpnUaJ9cvhW2ZbIarYxBc9gHSyq2Yr4dP/t09gbypH8/25okKvwHG7ZbVv4k//+OoWPp9h/UlgloG8O7/WdC4dkmc+gfoF5voJtsLhKFBZxhxXt/yfgke9LQ4gVk/5K1hdX1kqhasSY3Xc+J1THhjA6RlxvWDjg2Sr9fQBm29HRO5ZqYL//3Ojh5XRjSzyVErnDevshfUtmG7JaH4FfaljsJDi6YUrnhu/aNuO6Fhu/mXZWWwsQAecR3ipTdtIiRpx4zpvkpTRNZScyDIf+Xi2ePKvAV2IUcNyzLmyJeWY9UxA57yyTUDx5tK7WavZelufMZ4eb7zqBH0CK7bQa+xpcxezFatRPSc1fwbN6cPd2yHOgK5/6fBkdvHy5XwCwVQ0qO77Iz+ejNL14HuW3si2g5m2wNXFjhNjBWw7gl1M912W2wo28estB5xI4+7QAi+MZ49TVfR03ODn3fIwpoJm6NlVrnjrJg0XMimZk3QkdVXVJgDAsdpo/To2QYyzXOTaJhmiYtCck4gpT8MBcbkgbftrwqWvGMdEaF4HkE+72lrwCw0uDIhOgnF+aZ3XAk2KFlmpFyTyyTmB3pM7Oj7SaF+V/kdBX+2+XlC68w3BGQFbmhcgKu/uwOTf0izQMuDU3ix/N8UaLG4fTbvvCmx+dN0DxWuIyAeQTCtJObSiHQ5VOJUajqAqQzgjC8HxgmbR8/ecwPmGL1JKQmulCeZ8sxGK+MyepGrISYKFViHhy4/YJWDjNKpmbGq7gc/h5yiy6RnNkVtZVMKxAUAYAQ==",
+     "thinking": "Only 5 FGs actually shipped, but I notice the FG-3xxx items have no shipment data at all, so I should check their TRx too. I'll query TRx for all the 99101 NDCs across the weeks from January 2 to March 27, 2026, making sure that covers a full 13-week span.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01QYtEtbsu4xJiZjx2SkjjfC",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT prod_ndc11, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) n_wks, MIN(wk_end_dt) min_wk, MAX(wk_end_dt) max_wk FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN '2026-01-02' AND '2026-03-27' AND prod_ndc11 LIKE '99101%' GROUP BY prod_ndc11 ORDER BY prod_ndc11"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01QYtEtbsu4xJiZjx2SkjjfC",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"prod_ndc11\", \"trx\", \"n_wks\", \"min_wk\", \"max_wk\"], \"rows\": [[\"99101010105\", 7241, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", 3640, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", 3796, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", 3128, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", 1302, 13, \"2026-01-02\", \"2026-03-27\"]], \"row_count\": 5, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.581, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT prod_ndc11, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) n_wks, MIN(wk_end_dt) min_wk, MAX(wk_end_dt) max_wk FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN '2026-01-02' AND '2026-03-27' AND prod_ndc11 LIKE '99101%' GROUP BY prod_ndc11 ORDER BY prod_ndc11\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:55:00.967+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS0QkKEggUEAEYAjgBQgh0aGlua2luZxIMXur1FZZp3PfRnTdpGgycfiUB7JkbBRoDleYiMKI+kw/ALIQBA+qk3Rlp2C7q6BB7kISDJHi8wz0pDmDVtp0qGP5iWPceTKFMkSo4eyrsCNjYAlCdC6r+BYymQPeiCRa9TlfcjOtSfzH289ZAnqbktaWsEzTX+fiGzUYWOwZVBmepv8+aLC618lNxCGSrBDPujG6dJqU+e5YsuQhoKTdWcdptXl9/WwKTZzOze6XpxmsZvEibRmErqCLtoDo960eFyahLiNcBCG8Fs7L1PESun8Bl1nPVg/Fn3MCB9IGBpvmlF1y+9mqTIW4qaQttHB/mUgKPrN7Y2KpuKZJPF6qzkT67nAOtUn0arPFudIgfx9QuS8U33kE0tsvKoCO22sAPFoyB7wP/L4JTKG+R8lwHtYKcEsL27rIsfEIn4cgbGxI0pQ2kK8R1HJeuBfCGLzTlpXxT1gFWSbUy0RnLKkDXRNj95N5PzqVxIiwzwZ36HmGAou9DMHZaA5F6Q6fphAf9HmATQcIdWmIRXuj9x2+hxSNzdNGhA/k8rnwPj9RFccQxGv7/CuOaf92Es9elQ76JhAEAmJesxRFMEBylfTICocrzqerEHXB2wAaQtQg6vDH1Xxt6vzx+7trEV0HTA0SPTnDxPxhgMEYVUwjdrdmtM1b6wt4mgvn7QgxchgaBaaW5fRbMZzJB221p138peSKmxffAVtX4Z0b7osRb7UOwF3MCkOhVoBJ4S7QWWbJxHmaLkVkEmTzLexky29FBk4S9m+j/f7qlLU3mAUNaa3ODc2RG2evLF2NIijNDu/i+KEDO4XfsjyiZqEIo92lUxke3DSMMj2EW7MS7rfU0p3ufzZd0bp2mjQ1fbyZnM9eii5etlzFGvf2UOuae3Og4vEBijvAfPp97mkAh3ufPDcOsX2SV+8CPUJYX3qY66hZHB6gNbTu1I+vOGrsVXEzOxfRBpBGh5G6ktiPTefdTYAd00o0BIIkEghKiUUQfCqNOQV0f0w7LkOEvqOB52dVYXHSVu/IhaPgtdG8yjCkG3/e8xQemvZKkL6M5ylCLlIUdE5EkS71UzpAFa+aW01KN9iHyn47M3F1fP67OxFuHHAvr/4pgWtMTyJrT10CssbTrmJRFDxm/HbjMlmwg+fq42Jos6h6aHjHNeO/pq9TC6/lc0KRxoGEumguFsN3SPwd1gqGvxvW8lKQR+8poXfwPzQLxIewq/CdFx4OjGpP2RgT78xWUnA49BsHg/ZHOM/LicETd4CkwjuyTafgWfClCTMb+1YZbVECApQ286TurpFeNDX2BV6v0Vv9+QoDwqDev38Dsa5PMlA0ermmx/I6fsATVq+0+LFgb7Oh4h4k5lRk+4icz8PqEz9yO4LsK+/TMwjxMTQRN46HSuKNmNddZfxMKOyNGIHVLw3SFcAD5o2bRxO5qg5gRgvHhx9nI11iRUBd68F9/oGtTcspJP3rh+1m1g/0vBTic3vAvPlfTwgTOJKDB1lWYBIru10yCPn0sWlpXOEaNGo4fiwa9jMf/HqbneUGJ/ZnuXkwbU1MgdANztv+Pm/wgzgsorSmr68awkk3btIWJB+mEy5JsAeiSfK2T+IYgOwSkNJUPeWwYAQ==",
+     "thinking": "I'm assuming one pack equals one TRx for this calculation and computing shipment-to-demand ratios per product: FG-1001 comes out around 1.006, while FG-1002 is slightly short at about 0.995.\n\nContinuing, FG-1003 is roughly 1.015, FG-2001 about 1.006, and FG-2002 near 1.011, with overall totals of 19227 shipped versus 19107 TRx giving an aggregate ratio around 1.006. Shipments begin 2025-12-29, and since \"all DCs\" implies no filtering, I don't need to restrict by distribution center.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Only one finished good shipped fewer units than were dispensed: **FG-1002 (Lacrivia 0.1% 10 mL)**, at a ratio of 0.995. It shipped 3,622 units against 3,640 TRx, a gap of 18 units. The other four finished goods shipped slightly more than was dispensed, with ratios between 1.006 and 1.015.\n\n| Finished good | Product / pack | NDC11 | Units shipped (all DCs to wholesalers, 2025-12-27 to 2026-03-27) | TRx (13 weeks ending 2026-01-02 to 2026-03-27, all channels) | Shipped \u00f7 TRx | Shipped minus TRx |\n|---|---|---|---|---|---|---|\n| FG-1001 | Lacrivia 0.1% 5 mL | 99101010105 | 7,288 | 7,241 | 1.006 | +47 |\n| **FG-1002** | **Lacrivia 0.1% 10 mL** | 99101010110 | **3,622** | **3,640** | **0.995** | **\u221218** |\n| FG-1003 | Cyclosporine 0.05% 5 mL | 99101020205 | 3,853 | 3,796 | 1.015 | +57 |\n| FG-2001 | Oculon 0.005% 2.5 mL | 99101030325 | 3,148 | 3,128 | 1.006 | +20 |\n| FG-2002 | Oculon 0.005% 5 mL | 99101030350 | 1,316 | 1,302 | 1.011 | +14 |\n| **Total** | | | **19,227** | **19,107** | **1.006** | **+120** |\n\nAll the ratios are close to 1.0, so shipments to wholesalers tracked dispensing closely over the 13 weeks. FG-1002's 0.5% shortfall is small. But it means wholesalers would have covered the gap from their existing stock, so it's worth checking against wholesaler and DC inventory. FG-1003 (Cyclosporine) has the biggest surplus, at 1.5% above dispensing.\n\n**Sources and definitions**\n- **Shipments:** `SUPPLY_DEMO.dbo.WHSLR_SHIP` (Fabric, ratified, part of the Supply Execution data). I summed the units for ship dates 2025-12-27 to 2026-03-27 across all DCs and wholesalers. Each finished good had 325 shipment lines, with the first on 2025-12-29 and the last on 2026-03-27.\n- **TRx:** `pharma_demo.raw_3p.rxt_wkly` (Databricks, ratified, part of the Commercial Demand data). I summed the TRx quantity for weeks ending 2026-01-02 to 2026-03-27, with no channel filter. All 13 weeks are present for each NDC.\n- **Linking products across the two systems:** the ratified material-to-NDC table (`dbo.MATERIAL_NDC_XREF`) and the governed NDC crosswalk. Together they convert the dashed NDCs in the supply data to the 11-digit NDCs in the prescription data. The two systems can't be queried together, so I added up each one separately and joined the results by finished good.\n- **Policy:** the access check allowed this role to use these tables for an aggregate comparison. I used no deprecated tables.\n\n**Assumptions**\n- **Scope:** only these 5 finished goods had shipments and TRx in the window. The other 80 finished goods in the linking table (FG-3001 to FG-3080) had no shipments in this period and no matching TRx.\n- **Units:** one shipped unit is treated as one dispensed pack, so one TRx equals one unit. No conversion for pack size or quantity per prescription was applied.\n- **Ratio:** shipped units divided by TRx. A ratio below 1.0 means fewer units shipped than were dispensed.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

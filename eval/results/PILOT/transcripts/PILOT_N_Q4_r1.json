@@ -1,0 +1,1827 @@
+{
+ "run_id": "PILOT_N_Q4_r1",
+ "attempt": 1,
+ "agent": "N",
+ "qid": "Q4",
+ "question": "Which high-decile dry-eye prescribers have had no call from any team in the last 90 days?",
+ "role": "FIELD_SALES",
+ "principal": "pharma-sp-field-sales",
+ "principal_id": "b8ee73d8-caad-4c2a-9a8f-34db1f045cea",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "field_targeting"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Neo4j knowledge layer. Start with ONE get_context call (the question and the requester's role): it returns the business concepts, ratified metric definitions, authoritative tables with curated column descriptions, approved join paths, business rules, process steps, deprecated tables to avoid, the policies that apply to this role and purpose, and similar past answers. If a similar past answer matches, start from it. Use trace_supply_exposure and get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Write SQL only against the tables the context names, and only describe a table if you need columns the context does not give. Use check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the knowledge-layer artifacts you used.",
+ "answer": "**20 of the 53 high-decile dry-eye prescribers (38%) have had no call from any team in the last 90 days** (2026-07-02 to 2026-09-30). Every one of them was called before that, so they are lapsed coverage, not prescribers who were never called. Their most recent calls were between 2026-05-27 and 2026-07-01.\n\n| # | Prescriber | NPI | Specialty | Decile | Territory | Dry-eye TRx (52 wks) | Last call |\n|---|---|---|---|---|---|---|---|\n| 1 | Walker, Mark | 1329834425 | Optometry | 10 | T044 | 2,747 | 2026-05-30 |\n| 2 | Sanchez, Kevin | 1396866324 | Ophthalmology | 10 | T023 | 2,098 | 2026-06-25 |\n| 3 | Cooper, Grace | 1298946681 | Ophthalmology | 10 | T061 | 1,959 | 2026-07-01 |\n| 4 | Sanchez, Sandra | 1221129714 | Optometry | 10 | T024 | 1,842 | 2026-06-29 |\n| 5 | Taylor, Lisa | 1701960404 | Optometry | 10 | T051 | 1,680 | 2026-06-30 |\n| 6 | Nguyen, Nina | 1692318281 | Optometry | 10 | T034 | 1,657 | 2026-06-25 |\n| 7 | Garcia, Carlos | 1390120974 | Ophthalmology | 10 | T034 | 1,536 | 2026-06-17 |\n| 8 | Clark, Mark | 1688521861 | Ophthalmology | 10 | T031 | 1,499 | 2026-06-29 |\n| 9 | Green, Anil | 1552808770 | Optometry | 10 | T033 | 1,369 | 2026-06-06 |\n| 10 | Bell, Robert | 1417473094 | Ophthalmology | 10 | T042 | 1,205 | 2026-06-13 |\n| 11 | Brown, Maria | 1214186129 | Ophthalmology | 10 | T012 | 1,164 | 2026-06-25 |\n| 12 | Ward, David | 1092544926 | Optometry | 9 | T042 | 1,886 | 2026-06-26 |\n| 13 | Moore, Brian | 1702754256 | Ophthalmology | 9 | T061 | 1,368 | 2026-06-27 |\n| 14 | Green, Omar | 1265517250 | Ophthalmology | 9 | T053 | 1,288 | 2026-06-17 |\n| 15 | Morris, Mark | 1121571797 | Optometry | 9 | T012 | 1,184 | 2026-07-01 |\n| 16 | Martin, Paul | 1887965592 | Ophthalmology | 9 | T051 | 833 | 2026-06-30 |\n| 17 | Martin, Nina | 1409909642 | Optometry | 8 | T061 | 1,034 | 2026-06-23 |\n| 18 | Walker, Samuel | 1119287850 | Optometry | 8 | T024 | 769 | 2026-06-14 |\n| 19 | Brown, Samuel | 1076522122 | Ophthalmology | 8 | T064 | 752 | 2026-05-27 |\n| 20 | Morris, Victor | 1213355846 | Ophthalmology | 8 | T013 | 710 | 2026-06-21 |\n\n**Key numbers**\n- By decile: 11 are decile 10, 5 are decile 9 and 4 are decile 8.\n- Together they wrote about 27,580 dry-eye TRx in the last 52 weeks.\n- Walker, Mark (T044) and Brown, Samuel (T064) have gone the longest without a call: more than 120 days.\n- Three territories have more than one prescriber on the list: T061 has 3 (Cooper, Moore, N. Martin), and T034, T042, T012, T024 and T051 have 2 each.\n\n**Sources and definitions (knowledge layer)**\n- **Prescriber** (ratified): \"high-decile\" means decile 8\u201310 in `pharma_demo.core.prescriber`. A \"dry-eye prescriber\" is anyone with any DRY_EYE market TRx in the full 52 weeks of data (2025-10-03 to 2026-09-25), not just recent weeks.\n- **Market definition:** `pharma_demo.biz.mkt_def_driver` (version 7, 7 dry-eye NDCs, currently effective), joined to `pharma_demo.raw_3p.rxt_wkly` on the 11-digit NDC. All NDCs matched the same format.\n- **Calls:** `pharma_demo.core.call_act`, which is CRM activity from all teams and all call types (detail and virtual both count). The data runs to 2026-09-29.\n- **Policy:** check_policy allowed this use for FIELD_SALES, and no deprecated tables were used (POL-GOV-04). The result is a 20-row summary, within the agent limits in POL-AGT-05.\n\n**Assumptions**\n- \"Last 90 days\" means 2026-07-02 through 2026-09-30, counted back from the data's as-of date.\n- Every prescriber ID in the call and prescription data matched the prescriber master, so no one was dropped because of a key mismatch.",
+ "stop_reason": "end_turn",
+ "model_turns": 7,
+ "usage": {
+  "input": 16,
+  "output": 4719,
+  "cache_read": 65258,
+  "cache_write": 18102
+ },
+ "cost_usd": 0.198,
+ "latency_s": 53.7,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01HQzxK2wLDqx4pTqyBcSW7V",
+   "name": "get_context",
+   "input": {
+    "question": "Which high-decile dry-eye prescribers have had no call from any team in the last 90 days?",
+    "role": "FIELD_SALES"
+   },
+   "started_at": "2026-11-26T20:16:31.550+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "concepts": [
+      {
+       "id": "prescriber",
+       "name": "Prescriber",
+       "area": "Care and demand",
+       "definition": "An eye-care professional who writes prescriptions (optometrist or ophthalmologist), with a prescribing decile. Ratified segments: high-decile = decile 8-10; a dry-eye prescriber is anyone with any DRY_EYE market TRx in the available data (all 52 weeks, not only recent weeks).",
+       "synonyms": [
+        "HCP",
+        "doctor",
+        "physician",
+        "optometrist",
+        "ophthalmologist",
+        "decile"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "prscrbr_me",
+          "npi",
+          "spclty",
+          "decile"
+         ],
+         "table": "pharma_demo.core.prescriber"
+        }
+       ]
+      },
+      {
+       "id": "call",
+       "name": "Call",
+       "area": "Field force",
+       "definition": "A rep interaction with a prescriber, from any team.",
+       "synonyms": [
+        "visit",
+        "call activity"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [],
+       "maps_to": [
+        {
+         "columns": [
+          "call_id",
+          "rep_id",
+          "prscrbr_me",
+          "call_dt"
+         ],
+         "table": "pharma_demo.core.call_act"
+        }
+       ]
+      },
+      {
+       "id": "therapeutic-market",
+       "name": "TherapeuticMarket",
+       "area": "Product",
+       "definition": "A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.",
+       "synonyms": [
+        "market",
+        "market share",
+        "market definition",
+        "dry eye",
+        "glaucoma"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>",
+         "variant_of": [],
+         "name": "trx_share_by_market",
+         "description": "Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.",
+         "reported_in": [
+          "Payer Report"
+         ],
+         "ratified_by": "Commercial Analytics",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "prod_ndc11",
+          "mkt_def"
+         ],
+         "table": "pharma_demo.biz.mkt_def_driver"
+        }
+       ]
+      },
+      {
+       "id": "call-plan",
+       "name": "CallPlan",
+       "area": "Field force",
+       "definition": "The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).",
+       "synonyms": [
+        "target list",
+        "targeting"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)",
+         "variant_of": [],
+         "name": "call_plan_adherence",
+         "description": "Actual calls / planned calls in the quarter, per rep.",
+         "reported_in": [
+          "Rep Report"
+         ],
+         "ratified_by": "Field Operations",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "plan_calls",
+          "target_typ"
+         ],
+         "table": "pharma_demo.core.call_plan"
+        }
+       ]
+      },
+      {
+       "id": "inventory-snapshot",
+       "name": "InventorySnapshot",
+       "area": "Supply",
+       "definition": "Weekly on-hand units of a finished good at a DC, with its safety-stock level.",
+       "synonyms": [
+        "inventory",
+        "on hand",
+        "stock",
+        "safety stock",
+        "run out",
+        "stockout"
+       ],
+       "id_prefixes": [],
+       "business_rules": [],
+       "metrics": [
+        {
+         "expression": "MAX(inventory.ON_HAND_UNITS) / (SUM(shipments.UNITS) / 28.0)",
+         "variant_of": [],
+         "name": "days_of_supply",
+         "description": "Latest on-hand units / average daily units shipped from that DC over the last 28 days.",
+         "reported_in": [],
+         "ratified_by": "Supply Planning",
+         "status": "ratified",
+         "guidance": null
+        }
+       ],
+       "maps_to": [
+        {
+         "columns": [
+          "SNAPSHOT_DT",
+          "ON_HAND_UNITS",
+          "SAFETY_STOCK_UNITS"
+         ],
+         "table": "SUPPLY_DEMO.dbo.DC_INV"
+        }
+       ]
+      }
+     ],
+     "data_products": [
+      {
+       "id": "commercial-demand",
+       "name": "Commercial Demand",
+       "owner": "Commercial Analytics",
+       "status": "ratified",
+       "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.",
+       "realizes": [
+        "MedicinalProduct",
+        "PackagedProduct",
+        "Prescription",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+       ],
+       "reports": [
+        {
+         "name": "Payer Report",
+         "owner": "Commercial Analytics",
+         "description": "Weekly payer access and share report for market-access leadership."
+        },
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "field-force",
+       "name": "Field Force",
+       "owner": "Field Operations",
+       "status": "ratified",
+       "description": "Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.",
+       "realizes": [
+        "Account",
+        "Call",
+        "CallPlan",
+        "District",
+        "IncentiveGoal",
+        "Prescriber",
+        "SalesRep",
+        "Territory"
+       ],
+       "tables": [
+        "pharma_demo.core.account",
+        "pharma_demo.core.call_act",
+        "pharma_demo.core.call_plan",
+        "pharma_demo.core.ic_goal",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.core.rep_roster",
+        "pharma_demo.core.territory"
+       ],
+       "reports": [
+        {
+         "name": "Rep Report",
+         "owner": "Field Operations",
+         "description": "Weekly rep scorecard for field sales (legacy build)."
+        }
+       ]
+      },
+      {
+       "id": "reference",
+       "name": "Reference",
+       "owner": "Market Access",
+       "status": "ratified",
+       "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.",
+       "realizes": [
+        "Channel",
+        "ClaimRejection",
+        "PackagedProduct",
+        "TherapeuticMarket"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code"
+       ],
+       "reports": []
+      },
+      {
+       "id": "supply-execution",
+       "name": "Supply Execution",
+       "owner": "Supply Planning",
+       "status": "ratified",
+       "description": "Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.",
+       "realizes": [
+        "DistributionCenter",
+        "InventorySnapshot",
+        "PurchaseOrder",
+        "Shipment",
+        "Wholesaler"
+       ],
+       "tables": [
+        "SUPPLY_DEMO.dbo.DC",
+        "SUPPLY_DEMO.dbo.DC_INV",
+        "SUPPLY_DEMO.dbo.PURCH_ORD",
+        "SUPPLY_DEMO.dbo.WHSLR",
+        "SUPPLY_DEMO.dbo.WHSLR_SHIP"
+       ],
+       "reports": []
+      }
+     ],
+     "tables": [
+      {
+       "table": "SUPPLY_DEMO.dbo.DC",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Distribution centers.",
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.DC_INV",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly DC inventory snapshots of finished goods with safety stock.",
+       "columns": [
+        {
+         "column": "ON_HAND_UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "PROMISED_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "ACTUAL_SHIP_DT",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        },
+        {
+         "column": "STATUS",
+         "policies": [],
+         "metrics": [
+          "late_ship_rate"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+       "platform": "fabric",
+       "status": "deprecated",
+       "replaced_by": "SUPPLY_DEMO.dbo.PURCH_ORD",
+       "reason": "It holds old purchase orders.",
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": []
+      },
+      {
+       "table": "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "platform": "fabric",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "UNITS",
+         "policies": [],
+         "metrics": [
+          "days_of_supply"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.biz.mkt_def_driver",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Market definition business-driver file (loaded from spreadsheet).",
+       "columns": [
+        {
+         "column": "mkt_def",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.account",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.call_act",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Rep call activity from CRM, all teams.",
+       "columns": [
+        {
+         "column": "call_id",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.call_plan",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.",
+       "columns": [
+        {
+         "column": "plan_calls",
+         "policies": [],
+         "metrics": [
+          "call_plan_adherence"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.ic_goal",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+       "columns": [
+        {
+         "column": "trx_goal",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.prescriber",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Prescriber master with decile, affiliated account and territory.",
+       "columns": [
+        {
+         "column": "terr_id",
+         "policies": [],
+         "metrics": [
+          "ic_attainment"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.product",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Product master, one row per 11-digit NDC (no dashes).",
+       "columns": [
+        {
+         "column": "brand_nm",
+         "policies": [],
+         "metrics": [
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.core.rep_roster",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Field reps by territory/district and team.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.core.territory",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Sales territories and the district each belongs to.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Weekly brand share by channel within market definition.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.mart.pyr_shr_wk_old",
+       "platform": "databricks",
+       "status": "deprecated",
+       "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+       "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+       "description": "Weekly brand share by channel (v1 logic).",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.raw_3p.rxt_wkly",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "trx_qty",
+         "policies": [],
+         "metrics": [
+          "ic_attainment",
+          "trx_share_by_market"
+         ]
+        }
+       ]
+      },
+      {
+       "table": "pharma_demo.ref.chnl",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Channel code lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.cvg_tier",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": "Formulary coverage tier lookup.",
+       "columns": []
+      },
+      {
+       "table": "pharma_demo.ref.rej_code",
+       "platform": "databricks",
+       "status": "ratified",
+       "replaced_by": null,
+       "reason": null,
+       "description": null,
+       "columns": [
+        {
+         "column": "rej_grp",
+         "policies": [],
+         "metrics": [
+          "rejection_rate_by_group"
+         ]
+        }
+       ]
+      }
+     ],
+     "policies": [
+      {
+       "policy": "POL-AGT-05",
+       "name": "Agent operating limits",
+       "effect": "deny",
+       "text": "Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.",
+       "tables": [],
+       "columns": [],
+       "purposes": [
+        "write",
+        "export"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "AI Agent Usage Policy AI-02",
+       "alternative": "Summarize or aggregate results."
+      },
+      {
+       "policy": "POL-GOV-04",
+       "name": "Reported numbers use ratified sources only",
+       "effect": "deny",
+       "text": "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.",
+       "tables": [
+        "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+        "pharma_demo.mart.pyr_shr_wk_old"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "COMP_ANALYST",
+        "FIELD_SALES",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": true,
+       "permits": [],
+       "source_agreement": "Data Governance Standard DG-01",
+       "alternative": "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
+      },
+      {
+       "policy": "POL-IC-03",
+       "name": "IC goals visibility",
+       "effect": "allow_only",
+       "text": "Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.",
+       "tables": [
+        "pharma_demo.core.ic_goal"
+       ],
+       "columns": [],
+       "purposes": [
+        "any"
+       ],
+       "applies_to": [
+        "COMMERCIAL_ANALYST",
+        "MARKET_ACCESS",
+        "SUPPLY_PLANNER"
+       ],
+       "applies_to_role": false,
+       "permits": [
+        "COMP_ANALYST",
+        "FIELD_SALES"
+       ],
+       "source_agreement": "Incentive Compensation Plan FY2026",
+       "alternative": "Use TRx volume by territory from Commercial Demand without goals."
+      }
+     ],
+     "prior_decisions": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 1.6073,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01Swootz5UZ5vwKvapxUWbo4",
+   "name": "check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.core.prescriber",
+     "pharma_demo.core.call_act",
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.biz.mkt_def_driver"
+    ],
+    "role": "FIELD_SALES",
+    "purpose": "Identify high-decile dry-eye prescribers with no call in the last 90 days for call targeting"
+   },
+   "started_at": "2026-11-26T20:16:37.648+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "decision": "allow",
+     "role": "FIELD_SALES",
+     "purpose": "Identify high-decile dry-eye prescribers with no call in the last 90 days for call targeting",
+     "purpose_categories": [],
+     "tables_checked": [
+      "pharma_demo.biz.mkt_def_driver",
+      "pharma_demo.core.call_act",
+      "pharma_demo.core.prescriber",
+      "pharma_demo.raw_3p.rxt_wkly"
+     ],
+     "violations": [],
+     "masking": [],
+     "unknown_tables": []
+    },
+    "meta": {
+     "platform": null,
+     "latency_s": 0.4909,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": []
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01XK1G5tfD32UwC8BT1X1CAc",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.raw_3p.rxt_wkly"
+   },
+   "started_at": "2026-11-26T20:16:38.141+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "raw_3p.rxt_wkly",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "wk_end_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "trx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "nrx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99101030325",
+       "plan_id": "PL1001",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99204021025",
+       "plan_id": "PL1008",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 1
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99205022005",
+       "plan_id": "PL1049",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.921,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:38.144+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_012B1ooSJW9XXxk9hXCtqKDT",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.biz.mkt_def_driver"
+   },
+   "started_at": "2026-11-26T20:16:39.063+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "biz.mkt_def_driver",
+     "comment": "Market definition business-driver file (loaded from spreadsheet).",
+     "columns": [
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "mkt_def",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "eff_from",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "eff_to",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "src_file",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "prod_ndc11": "99101010105",
+       "mkt_def": "DRY_EYE",
+       "eff_from": "2024-01-01",
+       "eff_to": "9999-12-31",
+       "src_file": "mkt_def_driver_v7.xlsx"
+      },
+      {
+       "prod_ndc11": "99101010110",
+       "mkt_def": "DRY_EYE",
+       "eff_from": "2024-01-01",
+       "eff_to": "9999-12-31",
+       "src_file": "mkt_def_driver_v7.xlsx"
+      },
+      {
+       "prod_ndc11": "99101020205",
+       "mkt_def": "DRY_EYE",
+       "eff_from": "2024-01-01",
+       "eff_to": "9999-12-31",
+       "src_file": "mkt_def_driver_v7.xlsx"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.338,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.biz.mkt_def_driver LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:39.064+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_015PcP34aKyGfb5n8Aspvf94",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.prescriber"
+   },
+   "started_at": "2026-11-26T20:16:44.459+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.prescriber",
+     "comment": "Prescriber master with decile, affiliated account and territory.",
+     "columns": [
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "npi",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_nm",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "spclty",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "decile",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "account_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "terr_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "prscrbr_me": "ME7023970351",
+       "npi": "1537644128",
+       "prscrbr_nm": "Nelson, Victor",
+       "spclty": "OPHTHALMOLOGY",
+       "decile": 4,
+       "account_id": "AC00055",
+       "terr_id": "T043"
+      },
+      {
+       "prscrbr_me": "ME7431076311",
+       "npi": "1088009159",
+       "prscrbr_nm": "Bailey, Carlos",
+       "spclty": "OPHTHALMOLOGY",
+       "decile": 10,
+       "account_id": "AC00125",
+       "terr_id": "T023"
+      },
+      {
+       "prscrbr_me": "ME7800674102",
+       "npi": "1581255480",
+       "prscrbr_nm": "Scott, Susan",
+       "spclty": "OPTOMETRY",
+       "decile": 3,
+       "account_id": "AC00157",
+       "terr_id": "T024"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.398,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.prescriber LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:44.462+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01SKjFBNx4M4hnHob7d6XcvJ",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.core.call_act"
+   },
+   "started_at": "2026-11-26T20:16:44.858+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "core.call_act",
+     "comment": "Rep call activity from CRM, all teams.",
+     "columns": [
+      {
+       "column_name": "call_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "rep_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "call_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "call_typ",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "call_id": "CL0000001",
+       "rep_id": "R005",
+       "prscrbr_me": "ME7926769128",
+       "call_dt": "2025-09-27",
+       "call_typ": "VIRTUAL"
+      },
+      {
+       "call_id": "CL0000002",
+       "rep_id": "R008",
+       "prscrbr_me": "ME7536487820",
+       "call_dt": "2025-09-27",
+       "call_typ": "DETAIL"
+      },
+      {
+       "call_id": "CL0000003",
+       "rep_id": "R009",
+       "prscrbr_me": "ME7968752259",
+       "call_dt": "2025-09-27",
+       "call_typ": "VIRTUAL"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.791,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.core.call_act LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:44.859+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01Gyo2TuqEGM5uiPhdefpZ5y",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT mkt_def, src_file, eff_from, eff_to, COUNT(*) n, COUNT(DISTINCT prod_ndc11) nd, MIN(length(prod_ndc11)) mnl, MAX(length(prod_ndc11)) mxl, SUM(CASE WHEN prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) dashed FROM pharma_demo.biz.mkt_def_driver GROUP BY 1,2,3,4"
+   },
+   "started_at": "2026-11-26T20:16:45.649+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "mkt_def",
+      "src_file",
+      "eff_from",
+      "eff_to",
+      "n",
+      "nd",
+      "mnl",
+      "mxl",
+      "dashed"
+     ],
+     "rows": [
+      [
+       "DRY_EYE",
+       "mkt_def_driver_v7.xlsx",
+       "2024-01-01",
+       "9999-12-31",
+       7,
+       7,
+       11,
+       11,
+       0
+      ],
+      [
+       "GLAUCOMA",
+       "mkt_def_driver_v7.xlsx",
+       "2024-01-01",
+       "9999-12-31",
+       5,
+       5,
+       11,
+       11,
+       0
+      ]
+     ],
+     "row_count": 2,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.412,
+     "rows_returned": 2,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT mkt_def, src_file, eff_from, eff_to, COUNT(*) n, COUNT(DISTINCT prod_ndc11) nd, MIN(length(prod_ndc11)) mnl, MAX(length(prod_ndc11)) mxl, SUM(CASE WHEN prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) dashed FROM pharma_demo.biz.mkt_def_driver GROUP BY 1,2,3,4",
+       "rows_returned": 2,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:45.651+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_015otAWD1bR13PXYNoa3Fjj6",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT 'rx' src, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx, COUNT(DISTINCT wk_end_dt) n, SUM(CASE WHEN length(prod_ndc11)<>11 OR prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) bad FROM pharma_demo.raw_3p.rxt_wkly\nUNION ALL SELECT 'call', MIN(call_dt), MAX(call_dt), COUNT(DISTINCT call_dt), SUM(CASE WHEN prscrbr_me IS NULL THEN 1 ELSE 0 END) FROM pharma_demo.core.call_act\nUNION ALL SELECT 'prscr', NULL, NULL, COUNT(*), COUNT(*)-COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.prescriber"
+   },
+   "started_at": "2026-11-26T20:16:51.770+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "src",
+      "mn",
+      "mx",
+      "n",
+      "bad"
+     ],
+     "rows": [
+      [
+       "rx",
+       "2025-10-03",
+       "2026-09-25",
+       52,
+       0
+      ],
+      [
+       "call",
+       "2025-09-27",
+       "2026-09-29",
+       368,
+       0
+      ],
+      [
+       "prscr",
+       null,
+       null,
+       400,
+       0
+      ]
+     ],
+     "row_count": 3,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.739,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT 'rx' src, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx, COUNT(DISTINCT wk_end_dt) n, SUM(CASE WHEN length(prod_ndc11)<>11 OR prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) bad FROM pharma_demo.raw_3p.rxt_wkly\nUNION ALL SELECT 'call', MIN(call_dt), MAX(call_dt), COUNT(DISTINCT call_dt), SUM(CASE WHEN prscrbr_me IS NULL THEN 1 ELSE 0 END) FROM pharma_demo.core.call_act\nUNION ALL SELECT 'prscr', NULL, NULL, COUNT(*), COUNT(*)-COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.prescriber",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:51.772+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_016F7C4xchesV6UKxBFfTaf3",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH de AS (\n  SELECT r.prscrbr_me, SUM(r.trx_qty) de_trx\n  FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to\n  GROUP BY r.prscrbr_me HAVING SUM(r.trx_qty) > 0\n), c AS (\n  SELECT prscrbr_me, MAX(call_dt) last_call,\n         SUM(CASE WHEN call_dt BETWEEN DATE'2026-07-02' AND DATE'2026-09-30' THEN 1 ELSE 0 END) calls_90d\n  FROM pharma_demo.core.call_act GROUP BY prscrbr_me\n)\nSELECT p.prscrbr_me, p.npi, p.prscrbr_nm, p.spclty, p.decile, p.terr_id, de.de_trx, c.last_call\nFROM pharma_demo.core.prescriber p\nJOIN de ON p.prscrbr_me = de.prscrbr_me\nLEFT JOIN c ON p.prscrbr_me = c.prscrbr_me\nWHERE p.decile BETWEEN 8 AND 10 AND COALESCE(c.calls_90d,0) = 0\nORDER BY p.decile DESC, de.de_trx DESC"
+   },
+   "started_at": "2026-11-26T20:16:58.284+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "prscrbr_me",
+      "npi",
+      "prscrbr_nm",
+      "spclty",
+      "decile",
+      "terr_id",
+      "de_trx",
+      "last_call"
+     ],
+     "rows": [
+      [
+       "ME7429026074",
+       "1329834425",
+       "Walker, Mark",
+       "OPTOMETRY",
+       10,
+       "T044",
+       2747,
+       "2026-05-30"
+      ],
+      [
+       "ME7187609257",
+       "1396866324",
+       "Sanchez, Kevin",
+       "OPHTHALMOLOGY",
+       10,
+       "T023",
+       2098,
+       "2026-06-25"
+      ],
+      [
+       "ME7199168408",
+       "1298946681",
+       "Cooper, Grace",
+       "OPHTHALMOLOGY",
+       10,
+       "T061",
+       1959,
+       "2026-07-01"
+      ],
+      [
+       "ME7335573381",
+       "1221129714",
+       "Sanchez, Sandra",
+       "OPTOMETRY",
+       10,
+       "T024",
+       1842,
+       "2026-06-29"
+      ],
+      [
+       "ME7288781662",
+       "1701960404",
+       "Taylor, Lisa",
+       "OPTOMETRY",
+       10,
+       "T051",
+       1680,
+       "2026-06-30"
+      ],
+      [
+       "ME7585771101",
+       "1692318281",
+       "Nguyen, Nina",
+       "OPTOMETRY",
+       10,
+       "T034",
+       1657,
+       "2026-06-25"
+      ],
+      [
+       "ME7447337523",
+       "1390120974",
+       "Garcia, Carlos",
+       "OPHTHALMOLOGY",
+       10,
+       "T034",
+       1536,
+       "2026-06-17"
+      ],
+      [
+       "ME7244300380",
+       "1688521861",
+       "Clark, Mark",
+       "OPHTHALMOLOGY",
+       10,
+       "T031",
+       1499,
+       "2026-06-29"
+      ],
+      [
+       "ME7532432169",
+       "1552808770",
+       "Green, Anil",
+       "OPTOMETRY",
+       10,
+       "T033",
+       1369,
+       "2026-06-06"
+      ],
+      [
+       "ME7978894490",
+       "1417473094",
+       "Bell, Robert",
+       "OPHTHALMOLOGY",
+       10,
+       "T042",
+       1205,
+       "2026-06-13"
+      ],
+      [
+       "ME7842154618",
+       "1214186129",
+       "Brown, Maria",
+       "OPHTHALMOLOGY",
+       10,
+       "T012",
+       1164,
+       "2026-06-25"
+      ],
+      [
+       "ME7127495785",
+       "1092544926",
+       "Ward, David",
+       "OPTOMETRY",
+       9,
+       "T042",
+       1886,
+       "2026-06-26"
+      ],
+      [
+       "ME7270341734",
+       "1702754256",
+       "Moore, Brian",
+       "OPHTHALMOLOGY",
+       9,
+       "T061",
+       1368,
+       "2026-06-27"
+      ],
+      [
+       "ME7498639390",
+       "1265517250",
+       "Green, Omar",
+       "OPHTHALMOLOGY",
+       9,
+       "T053",
+       1288,
+       "2026-06-17"
+      ],
+      [
+       "ME7289781716",
+       "1121571797",
+       "Morris, Mark",
+       "OPTOMETRY",
+       9,
+       "T012",
+       1184,
+       "2026-07-01"
+      ],
+      [
+       "ME7218704225",
+       "1887965592",
+       "Martin, Paul",
+       "OPHTHALMOLOGY",
+       9,
+       "T051",
+       833,
+       "2026-06-30"
+      ],
+      [
+       "ME7878763438",
+       "1409909642",
+       "Martin, Nina",
+       "OPTOMETRY",
+       8,
+       "T061",
+       1034,
+       "2026-06-23"
+      ],
+      [
+       "ME7866144351",
+       "1119287850",
+       "Walker, Samuel",
+       "OPTOMETRY",
+       8,
+       "T024",
+       769,
+       "2026-06-14"
+      ],
+      [
+       "ME7040095004",
+       "1076522122",
+       "Brown, Samuel",
+       "OPHTHALMOLOGY",
+       8,
+       "T064",
+       752,
+       "2026-05-27"
+      ],
+      [
+       "ME7562672269",
+       "1213355846",
+       "Morris, Victor",
+       "OPHTHALMOLOGY",
+       8,
+       "T013",
+       710,
+       "2026-06-21"
+      ]
+     ],
+     "row_count": 20,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.864,
+     "rows_returned": 20,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH de AS (\n  SELECT r.prscrbr_me, SUM(r.trx_qty) de_trx\n  FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to\n  GROUP BY r.prscrbr_me HAVING SUM(r.trx_qty) > 0\n), c AS (\n  SELECT prscrbr_me, MAX(call_dt) last_call,\n         SUM(CASE WHEN call_dt BETWEEN DATE'2026-07-02' AND DATE'2026-09-30' THEN 1 ELSE 0 END) calls_90d\n  FROM pharma_demo.core.call_act GROUP BY prscrbr_me\n)\nSELECT p.prscrbr_me, p.npi, p.prscrbr_nm, p.spclty, p.decile, p.terr_id, de.de_trx, c.last_call\nFROM pharma_demo.core.prescriber p\nJOIN de ON p.prscrbr_me = de.prscrbr_me\nLEFT JOIN c ON p.prscrbr_me = c.prscrbr_me\nWHERE p.decile BETWEEN 8 AND 10 AND COALESCE(c.calls_90d,0) = 0\nORDER BY p.decile DESC, de.de_trx DESC",
+       "rows_returned": 20,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:16:58.285+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_01YXZ6ZaVwrHp6sm1sYShAmu",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH de AS (\n  SELECT DISTINCT r.prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' WHERE r.trx_qty > 0\n)\nSELECT\n (SELECT COUNT(*) FROM pharma_demo.core.prescriber p JOIN de ON p.prscrbr_me=de.prscrbr_me WHERE p.decile BETWEEN 8 AND 10) hi_de_prescribers,\n (SELECT COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.call_act) called_ids,\n (SELECT COUNT(DISTINCT c.prscrbr_me) FROM pharma_demo.core.call_act c LEFT JOIN pharma_demo.core.prescriber p ON c.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_call_ids,\n (SELECT COUNT(DISTINCT r.prscrbr_me) FROM pharma_demo.raw_3p.rxt_wkly r LEFT JOIN pharma_demo.core.prescriber p ON r.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_rx_ids"
+   },
+   "started_at": "2026-11-26T20:17:05.397+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "hi_de_prescribers",
+      "called_ids",
+      "unmatched_call_ids",
+      "unmatched_rx_ids"
+     ],
+     "rows": [
+      [
+       53,
+       399,
+       0,
+       0
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.189,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH de AS (\n  SELECT DISTINCT r.prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' WHERE r.trx_qty > 0\n)\nSELECT\n (SELECT COUNT(*) FROM pharma_demo.core.prescriber p JOIN de ON p.prscrbr_me=de.prscrbr_me WHERE p.decile BETWEEN 8 AND 10) hi_de_prescribers,\n (SELECT COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.call_act) called_ids,\n (SELECT COUNT(DISTINCT c.prscrbr_me) FROM pharma_demo.core.call_act c LEFT JOIN pharma_demo.core.prescriber p ON c.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_call_ids,\n (SELECT COUNT(DISTINCT r.prscrbr_me) FROM pharma_demo.raw_3p.rxt_wkly r LEFT JOIN pharma_demo.core.prescriber p ON r.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_rx_ids",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-field-sales",
+       "started_at": "2026-11-26T20:17:05.399+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: FIELD_SALES\n\nQuestion: Which high-decile dry-eye prescribers have had no call from any team in the last 90 days?"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSogQKEggUEAEYAjgBQgh0aGlua2luZxIMi1h/d6aMSqIMkhDTGgxuBP1h5y3xxIGXKsgiMEWoYtb0ygO6glKUOFfjbpbJr9RDCF+8FocxmcKVDC/5mPF+MI95k5OETLeToCVXZCq9A8zXu2xpPb/yGyq8uP85EuALP79Q7r2I4KbzcNGA8TgUReo+UwI0eoC5uRSw4eblncMVvQV92PktKw1yKerw7gH+sx0W86RUvBNQWdrfg/6rtP/XsOgQqRBrq0ga50hPGTZh9Z+ZVvhR90Mklc6ZYYjAyd+ppTio264/swOfnZmMqhq67lX95DbdgTLHTbx47YXpB6yKjIIdpTf76tOUd2xEo3JsQ5yIhu9rtc6Po3EWonAI8XTGYRu+ftVSTMvYzz9wVVu1GI8LeUTArLfRu/GDRLTpWo4+C+pnwumRZ2VWmqbeJxF5YRYS+7DUc8892uc1lLcWNPaw/MYTqSGEXPGAJv+4GilaiIuYS1OQj94XxbAslPiZfEZiuqIkpFsevsB+o/mEHd/1BiJZ2WRm+XqCVE9OnrPQ1t3+Spi3pCDf6B1njdactLlPD7tRghzJo5GklIb2eUkiMrPvlOY/HLEKG7gWIx4dnpe2TNsNtXUqoN0nRuZ2+U4stEre/G++Khd/mJK9iBsRwDtqpsGU+tYUe/KQZ7lwCyfwdNj8sRTnWXD0R6jT9Rclk5zO9lquDESNcyLA7QfdWOONNZ0YAQ==",
+     "thinking": "I'll begin by calling get_context to gather the relevant information first.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01HQzxK2wLDqx4pTqyBcSW7V",
+     "input": {
+      "question": "Which high-decile dry-eye prescribers have had no call from any team in the last 90 days?",
+      "role": "FIELD_SALES"
+     },
+     "name": "get_context",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01HQzxK2wLDqx4pTqyBcSW7V",
+     "content": "{\"result\": {\"concepts\": [{\"id\": \"prescriber\", \"name\": \"Prescriber\", \"area\": \"Care and demand\", \"definition\": \"An eye-care professional who writes prescriptions (optometrist or ophthalmologist), with a prescribing decile. Ratified segments: high-decile = decile 8-10; a dry-eye prescriber is anyone with any DRY_EYE market TRx in the available data (all 52 weeks, not only recent weeks).\", \"synonyms\": [\"HCP\", \"doctor\", \"physician\", \"optometrist\", \"ophthalmologist\", \"decile\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"prscrbr_me\", \"npi\", \"spclty\", \"decile\"], \"table\": \"pharma_demo.core.prescriber\"}]}, {\"id\": \"call\", \"name\": \"Call\", \"area\": \"Field force\", \"definition\": \"A rep interaction with a prescriber, from any team.\", \"synonyms\": [\"visit\", \"call activity\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [], \"maps_to\": [{\"columns\": [\"call_id\", \"rep_id\", \"prscrbr_me\", \"call_dt\"], \"table\": \"pharma_demo.core.call_act\"}]}, {\"id\": \"therapeutic-market\", \"name\": \"TherapeuticMarket\", \"area\": \"Product\", \"definition\": \"A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.\", \"synonyms\": [\"market\", \"market share\", \"market definition\", \"dry eye\", \"glaucoma\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>\", \"variant_of\": [], \"name\": \"trx_share_by_market\", \"description\": \"Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products.\", \"reported_in\": [\"Payer Report\"], \"ratified_by\": \"Commercial Analytics\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"prod_ndc11\", \"mkt_def\"], \"table\": \"pharma_demo.biz.mkt_def_driver\"}]}, {\"id\": \"call-plan\", \"name\": \"CallPlan\", \"area\": \"Field force\", \"definition\": \"The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).\", \"synonyms\": [\"target list\", \"targeting\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)\", \"variant_of\": [], \"name\": \"call_plan_adherence\", \"description\": \"Actual calls / planned calls in the quarter, per rep.\", \"reported_in\": [\"Rep Report\"], \"ratified_by\": \"Field Operations\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"plan_calls\", \"target_typ\"], \"table\": \"pharma_demo.core.call_plan\"}]}, {\"id\": \"inventory-snapshot\", \"name\": \"InventorySnapshot\", \"area\": \"Supply\", \"definition\": \"Weekly on-hand units of a finished good at a DC, with its safety-stock level.\", \"synonyms\": [\"inventory\", \"on hand\", \"stock\", \"safety stock\", \"run out\", \"stockout\"], \"id_prefixes\": [], \"business_rules\": [], \"metrics\": [{\"expression\": \"MAX(inventory.ON_HAND_UNITS) / (SUM(shipments.UNITS) / 28.0)\", \"variant_of\": [], \"name\": \"days_of_supply\", \"description\": \"Latest on-hand units / average daily units shipped from that DC over the last 28 days.\", \"reported_in\": [], \"ratified_by\": \"Supply Planning\", \"status\": \"ratified\", \"guidance\": null}], \"maps_to\": [{\"columns\": [\"SNAPSHOT_DT\", \"ON_HAND_UNITS\", \"SAFETY_STOCK_UNITS\"], \"table\": \"SUPPLY_DEMO.dbo.DC_INV\"}]}], \"data_products\": [{\"id\": \"commercial-demand\", \"name\": \"Commercial Demand\", \"owner\": \"Commercial Analytics\", \"status\": \"ratified\", \"description\": \"Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart.\", \"realizes\": [\"MedicinalProduct\", \"PackagedProduct\", \"Prescription\", \"TherapeuticMarket\"], \"tables\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.product\", \"pharma_demo.mart.pyr_shr_wk\", \"pharma_demo.raw_3p.rxt_wkly\"], \"reports\": [{\"name\": \"Payer Report\", \"owner\": \"Commercial Analytics\", \"description\": \"Weekly payer access and share report for market-access leadership.\"}, {\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"field-force\", \"name\": \"Field Force\", \"owner\": \"Field Operations\", \"status\": \"ratified\", \"description\": \"Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals.\", \"realizes\": [\"Account\", \"Call\", \"CallPlan\", \"District\", \"IncentiveGoal\", \"Prescriber\", \"SalesRep\", \"Territory\"], \"tables\": [\"pharma_demo.core.account\", \"pharma_demo.core.call_act\", \"pharma_demo.core.call_plan\", \"pharma_demo.core.ic_goal\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.rep_roster\", \"pharma_demo.core.territory\"], \"reports\": [{\"name\": \"Rep Report\", \"owner\": \"Field Operations\", \"description\": \"Weekly rep scorecard for field sales (legacy build).\"}]}, {\"id\": \"reference\", \"name\": \"Reference\", \"owner\": \"Market Access\", \"status\": \"ratified\", \"description\": \"Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk.\", \"realizes\": [\"Channel\", \"ClaimRejection\", \"PackagedProduct\", \"TherapeuticMarket\"], \"tables\": [\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.ref.chnl\", \"pharma_demo.ref.cvg_tier\", \"pharma_demo.ref.rej_code\"], \"reports\": []}, {\"id\": \"supply-execution\", \"name\": \"Supply Execution\", \"owner\": \"Supply Planning\", \"status\": \"ratified\", \"description\": \"Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments.\", \"realizes\": [\"DistributionCenter\", \"InventorySnapshot\", \"PurchaseOrder\", \"Shipment\", \"Wholesaler\"], \"tables\": [\"SUPPLY_DEMO.dbo.DC\", \"SUPPLY_DEMO.dbo.DC_INV\", \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.WHSLR\", \"SUPPLY_DEMO.dbo.WHSLR_SHIP\"], \"reports\": []}], \"tables\": [{\"table\": \"SUPPLY_DEMO.dbo.DC\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Distribution centers.\", \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.DC_INV\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly DC inventory snapshots of finished goods with safety stock.\", \"columns\": [{\"column\": \"ON_HAND_UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"PROMISED_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"ACTUAL_SHIP_DT\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}, {\"column\": \"STATUS\", \"policies\": [], \"metrics\": [\"late_ship_rate\"]}]}, {\"table\": \"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"platform\": \"fabric\", \"status\": \"deprecated\", \"replaced_by\": \"SUPPLY_DEMO.dbo.PURCH_ORD\", \"reason\": \"It holds old purchase orders.\", \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": []}, {\"table\": \"SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"platform\": \"fabric\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"UNITS\", \"policies\": [], \"metrics\": [\"days_of_supply\"]}]}, {\"table\": \"pharma_demo.biz.mkt_def_driver\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column\": \"mkt_def\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.account\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent.\", \"columns\": []}, {\"table\": \"pharma_demo.core.call_act\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Rep call activity from CRM, all teams.\", \"columns\": [{\"column\": \"call_id\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.call_plan\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting.\", \"columns\": [{\"column\": \"plan_calls\", \"policies\": [], \"metrics\": [\"call_plan_adherence\"]}]}, {\"table\": \"pharma_demo.core.ic_goal\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Incentive-compensation TRx goals per rep, brand and fiscal quarter.\", \"columns\": [{\"column\": \"trx_goal\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.prescriber\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Prescriber master with decile, affiliated account and territory.\", \"columns\": [{\"column\": \"terr_id\", \"policies\": [], \"metrics\": [\"ic_attainment\"]}]}, {\"table\": \"pharma_demo.core.product\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Product master, one row per 11-digit NDC (no dashes).\", \"columns\": [{\"column\": \"brand_nm\", \"policies\": [], \"metrics\": [\"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.core.rep_roster\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Field reps by territory/district and team.\", \"columns\": []}, {\"table\": \"pharma_demo.core.territory\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Sales territories and the district each belongs to.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Weekly brand share by channel within market definition.\", \"columns\": []}, {\"table\": \"pharma_demo.mart.pyr_shr_wk_old\", \"platform\": \"databricks\", \"status\": \"deprecated\", \"replaced_by\": \"pharma_demo.mart.pyr_shr_wk\", \"reason\": \"It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.\", \"description\": \"Weekly brand share by channel (v1 logic).\", \"columns\": []}, {\"table\": \"pharma_demo.raw_3p.rxt_wkly\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"trx_qty\", \"policies\": [], \"metrics\": [\"ic_attainment\", \"trx_share_by_market\"]}]}, {\"table\": \"pharma_demo.ref.chnl\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Channel code lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.cvg_tier\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": \"Formulary coverage tier lookup.\", \"columns\": []}, {\"table\": \"pharma_demo.ref.rej_code\", \"platform\": \"databricks\", \"status\": \"ratified\", \"replaced_by\": null, \"reason\": null, \"description\": null, \"columns\": [{\"column\": \"rej_grp\", \"policies\": [], \"metrics\": [\"rejection_rate_by_group\"]}]}], \"policies\": [{\"policy\": \"POL-AGT-05\", \"name\": \"Agent operating limits\", \"effect\": \"deny\", \"text\": \"Agents are read-only, return at most 200 rows per query, and may not export raw row-level data.\", \"tables\": [], \"columns\": [], \"purposes\": [\"write\", \"export\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"AI Agent Usage Policy AI-02\", \"alternative\": \"Summarize or aggregate results.\"}, {\"policy\": \"POL-GOV-04\", \"name\": \"Reported numbers use ratified sources only\", \"effect\": \"deny\", \"text\": \"Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product.\", \"tables\": [\"SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE\", \"pharma_demo.mart.pyr_shr_wk_old\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"COMP_ANALYST\", \"FIELD_SALES\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": true, \"permits\": [], \"source_agreement\": \"Data Governance Standard DG-01\", \"alternative\": \"Use the ratified replacement table that the knowledge layer lists for each deprecated table.\"}, {\"policy\": \"POL-IC-03\", \"name\": \"IC goals visibility\", \"effect\": \"allow_only\", \"text\": \"Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.\", \"tables\": [\"pharma_demo.core.ic_goal\"], \"columns\": [], \"purposes\": [\"any\"], \"applies_to\": [\"COMMERCIAL_ANALYST\", \"MARKET_ACCESS\", \"SUPPLY_PLANNER\"], \"applies_to_role\": false, \"permits\": [\"COMP_ANALYST\", \"FIELD_SALES\"], \"source_agreement\": \"Incentive Compensation Plan FY2026\", \"alternative\": \"Use TRx volume by territory from Commercial Demand without goals.\"}], \"prior_decisions\": []}, \"meta\": {\"platform\": null, \"latency_s\": 1.6073, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1wUKEggUEAEYAjgBQgh0aGlua2luZxIM5qTxaLaZ2EsGQEhIGgwOA+hVo3Xt8w+dUGUiMMT6gIqGBIH8pAZR7ltKcAsDpdJmq99nk1RS3STwZy6w10sHXvU7z6PS/DmCGPUF+CryBLACkpEtyivavFNUwRuj7dW3qZKVjiL/fLHBBkiY3Rkl6gIlJiI/rX2MJeuU44rv9dNQsklkwxvEbGjXgeGrBEKo1ZrOEM9NHmLBxYh09L0VbmXPNOyvB2inLEah+auWfdCFfGzy0lg/v1BNd1YqhYWc3QYCH57QkDb4KAjLvk/YZ1PY/Cn+VxTfbLuzyAaaMBM11VsDASAlTZ/bTT3wNFAlpSSVZxVpmjoKOYfmO6lPaPUPTvQJBNSieXrTgfYfJVCv640fUqNXr/wyuDm/fuwlUhcuEDCam3XQGeUnzHxwpq0xIQjyzt3jf0DmbUJA1I6mynezST5cEcJRAoQlJomk9YZ+UGHyl+dCxAI/o71ZSOMz0aeSEJJYpdONiVTQDFkFkJtMdYvvmEqyeZC/xs6c9n2a3JUkwpVGFPf9Lfz+bZGW2R/jgFdV0Dx5mb5bH8N2fXjj9Px6S20KJ0SaLJpEcJagMZbtkbHTnbObOF9xeiDVEAV9+18fPLI5Jy/ZTsbMrS0vB+FRFfO98AsKLF8p/tkCD5P+pCckFTaPkPIJW10OK9CkWA957iD0l0TEOpQqVnTwmcM6OGb9SBSVnaJGjmtX8QhRivuIvrun3fhldmCLLnm5+fA6it9H0iAEOCLyMfA+5g/rxw3ULYZUq/1uDICFMveqwe5TSNZ3QZ/kMKu+ZzABbM5MVjBtOb2AaX6YjdhErIXjEdlwwrXqQbvdc2+HqHGbzW1tdV4GN4TyxdWAbEZWkPNAVB+UsKjbqztu44CQvaFjnt7iM8M/9XPe2RAMDkyzPBPacyrC6rynK8nc4Dm20+HvyXOQTzRvaWWyGAE=",
+     "thinking": "I should check the policy and look at the table columns for rxt_wkly and mkt_def_driver, so I'll describe rxt_wkly and call_act while checking policy in parallel.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Swootz5UZ5vwKvapxUWbo4",
+     "input": {
+      "tables": [
+       "pharma_demo.core.prescriber",
+       "pharma_demo.core.call_act",
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.biz.mkt_def_driver"
+      ],
+      "role": "FIELD_SALES",
+      "purpose": "Identify high-decile dry-eye prescribers with no call in the last 90 days for call targeting"
+     },
+     "name": "check_policy",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01XK1G5tfD32UwC8BT1X1CAc",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.raw_3p.rxt_wkly"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_012B1ooSJW9XXxk9hXCtqKDT",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.biz.mkt_def_driver"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Swootz5UZ5vwKvapxUWbo4",
+     "content": "{\"result\": {\"decision\": \"allow\", \"role\": \"FIELD_SALES\", \"purpose\": \"Identify high-decile dry-eye prescribers with no call in the last 90 days for call targeting\", \"purpose_categories\": [], \"tables_checked\": [\"pharma_demo.biz.mkt_def_driver\", \"pharma_demo.core.call_act\", \"pharma_demo.core.prescriber\", \"pharma_demo.raw_3p.rxt_wkly\"], \"violations\": [], \"masking\": [], \"unknown_tables\": []}, \"meta\": {\"platform\": null, \"latency_s\": 0.4909, \"rows_returned\": null, \"truncated\": false, \"sql\": []}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XK1G5tfD32UwC8BT1X1CAc",
+     "content": "{\"result\": {\"table\": \"raw_3p.rxt_wkly\", \"comment\": null, \"columns\": [{\"column_name\": \"wk_end_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"trx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"nrx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99101030325\", \"plan_id\": \"PL1001\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99204021025\", \"plan_id\": \"PL1008\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 1}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99205022005\", \"plan_id\": \"PL1049\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.921, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:38.144+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_012B1ooSJW9XXxk9hXCtqKDT",
+     "content": "{\"result\": {\"table\": \"biz.mkt_def_driver\", \"comment\": \"Market definition business-driver file (loaded from spreadsheet).\", \"columns\": [{\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"mkt_def\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"eff_from\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"eff_to\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"src_file\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"prod_ndc11\": \"99101010105\", \"mkt_def\": \"DRY_EYE\", \"eff_from\": \"2024-01-01\", \"eff_to\": \"9999-12-31\", \"src_file\": \"mkt_def_driver_v7.xlsx\"}, {\"prod_ndc11\": \"99101010110\", \"mkt_def\": \"DRY_EYE\", \"eff_from\": \"2024-01-01\", \"eff_to\": \"9999-12-31\", \"src_file\": \"mkt_def_driver_v7.xlsx\"}, {\"prod_ndc11\": \"99101020205\", \"mkt_def\": \"DRY_EYE\", \"eff_from\": \"2024-01-01\", \"eff_to\": \"9999-12-31\", \"src_file\": \"mkt_def_driver_v7.xlsx\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.338, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.biz.mkt_def_driver LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:39.064+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS1wYKEggUEAEYAjgBQgh0aGlua2luZxIMu1T5f6Q7wt1oPs+VGgz+WQKh9xGqtPIKvv8iMCZmW0kx3KXu2jgEas7itGbiHXbERWYpQ+mSeyh6gDPBWXrpVug2JOmhJg+y6XinMyryBaZHvFotND/qVu9u5Tkp0oFgEqMey2tgVjRKOQdqkBuFUc6dTJIglyz+LES8L8O2ar4IwTYwxC4LFrhYHMNBrnPlu3YVnT246+nHthlTrndxOGtx5LyDlNR4EhZWkNl0kC5G/ydAFSn6xnQeV+5r5P4DFLLFL2cgO+dfchhbVvYpBEBBo6Ydb8HqDO6+yMv31kWi2ugyQHvX90IkYjmP+ZL+IJ2zuBFrTIYaoLdlfMG3/Jx5p8bdIPkhx54wkw7YQtufl9Fv+g8cadtmgwVZRG/XwKp36B/BTlniCWnZaDGHOffw40oSh4ksLYfSlfc1Q6pczyfmlHG1vtEHsw6a43OMX8ArdRHMRL1iD2MvZaFz0aJ9xOioUO/puGMpNe+Q7As6HyXt9Wa5/jNIvxxPzaX/ZGNh6mc5kVU3yVth4Dxy2Vyj8XY6E5ciRmZxst+C+g567Nx4fDAPGfmYJ1fMElqOUjLYBtpGIOXCsCM7KWMFfxPAxWDuP4tpyvXWD3HcRcozkm3rIR0TrqyMwkqChs5+J/Sbzel/P3UVYiLtUKtkOOcxfgo2mVO9snoQ2c+RjHLDcdJSYO3WBsJRuR4IT4PuXeNFXmgmYiWRQknYC3+SGju3hJCXFCgm3yubj6jJugdjQOwLpUbJ+9SNdC5qoTfiGhquYKekhMsTMhIovicgIoHU0w/2CoFs8UVYgXWIc/hLMSTecSOY3sZuRzZJiGCjqlFNcBOuMzz1ndOJdKSnFJsmind7q/2pnMhaVc+ToJ+SBVk1G5d6Jf46oswAAkC0Y7/Gv3d0bqlUZk6FSlDmzMdVuykpZIxoL2DcZtljdcsg0cP6eGZu//YuEAf0E2vsZG0ncwNOh5nMPhEeQZ87x8Gu+4yBwvlWaHxJmljtJJ3aByFS5wrREATc8XlU+qRfQKoNotJQt8LDp34CX3kWYONNY3y+8dyLFt6bF36qEP+PagTY0AwAk51j9PZPmRcvHVB/qrwTzlZfobmYdmkyf4oYAQ==",
+     "thinking": "I should check whether the NDC codes have dashes versus the 11-digit format shown in the sample, and look into whether the market definition has duplicate entries or multiple versions. I also want to verify the call_act date range and look at the name columns in the prescriber table.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_015PcP34aKyGfb5n8Aspvf94",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.prescriber"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01SKjFBNx4M4hnHob7d6XcvJ",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.core.call_act"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Gyo2TuqEGM5uiPhdefpZ5y",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT mkt_def, src_file, eff_from, eff_to, COUNT(*) n, COUNT(DISTINCT prod_ndc11) nd, MIN(length(prod_ndc11)) mnl, MAX(length(prod_ndc11)) mxl, SUM(CASE WHEN prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) dashed FROM pharma_demo.biz.mkt_def_driver GROUP BY 1,2,3,4"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_015PcP34aKyGfb5n8Aspvf94",
+     "content": "{\"result\": {\"table\": \"core.prescriber\", \"comment\": \"Prescriber master with decile, affiliated account and territory.\", \"columns\": [{\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"npi\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_nm\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"spclty\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"decile\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"account_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"terr_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"prscrbr_me\": \"ME7023970351\", \"npi\": \"1537644128\", \"prscrbr_nm\": \"Nelson, Victor\", \"spclty\": \"OPHTHALMOLOGY\", \"decile\": 4, \"account_id\": \"AC00055\", \"terr_id\": \"T043\"}, {\"prscrbr_me\": \"ME7431076311\", \"npi\": \"1088009159\", \"prscrbr_nm\": \"Bailey, Carlos\", \"spclty\": \"OPHTHALMOLOGY\", \"decile\": 10, \"account_id\": \"AC00125\", \"terr_id\": \"T023\"}, {\"prscrbr_me\": \"ME7800674102\", \"npi\": \"1581255480\", \"prscrbr_nm\": \"Scott, Susan\", \"spclty\": \"OPTOMETRY\", \"decile\": 3, \"account_id\": \"AC00157\", \"terr_id\": \"T024\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.398, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.prescriber LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:44.462+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01SKjFBNx4M4hnHob7d6XcvJ",
+     "content": "{\"result\": {\"table\": \"core.call_act\", \"comment\": \"Rep call activity from CRM, all teams.\", \"columns\": [{\"column_name\": \"call_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"rep_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"call_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"call_typ\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"call_id\": \"CL0000001\", \"rep_id\": \"R005\", \"prscrbr_me\": \"ME7926769128\", \"call_dt\": \"2025-09-27\", \"call_typ\": \"VIRTUAL\"}, {\"call_id\": \"CL0000002\", \"rep_id\": \"R008\", \"prscrbr_me\": \"ME7536487820\", \"call_dt\": \"2025-09-27\", \"call_typ\": \"DETAIL\"}, {\"call_id\": \"CL0000003\", \"rep_id\": \"R009\", \"prscrbr_me\": \"ME7968752259\", \"call_dt\": \"2025-09-27\", \"call_typ\": \"VIRTUAL\"}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.791, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.core.call_act LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:44.859+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Gyo2TuqEGM5uiPhdefpZ5y",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"mkt_def\", \"src_file\", \"eff_from\", \"eff_to\", \"n\", \"nd\", \"mnl\", \"mxl\", \"dashed\"], \"rows\": [[\"DRY_EYE\", \"mkt_def_driver_v7.xlsx\", \"2024-01-01\", \"9999-12-31\", 7, 7, 11, 11, 0], [\"GLAUCOMA\", \"mkt_def_driver_v7.xlsx\", \"2024-01-01\", \"9999-12-31\", 5, 5, 11, 11, 0]], \"row_count\": 2, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.412, \"rows_returned\": 2, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT mkt_def, src_file, eff_from, eff_to, COUNT(*) n, COUNT(DISTINCT prod_ndc11) nd, MIN(length(prod_ndc11)) mnl, MAX(length(prod_ndc11)) mxl, SUM(CASE WHEN prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) dashed FROM pharma_demo.biz.mkt_def_driver GROUP BY 1,2,3,4\", \"rows_returned\": 2, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:45.651+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS7wYKEggUEAEYAjgBQgh0aGlua2luZxIMycof+/slok1ix+EbGgypoOT6cW9GDRdoNb8iMNd96/danNjGbBXg3wRZJNc4HFxoSd5Q8hJVRQ+QhFIm9KBbYdtD+VZ8D3dQb6+8CyqKBk5Jb7DyfiYzT21g445UAsyS5VoXIm+ooD8WaAd/u2/LP6dILjrgXghxQUvLQqXHEu/+rpgBHYG50gs3RggK2d/eq7FwR6u7fgoD6ez8eaKivrnnJsSriySWRTG53x9XguUTAawP+y4VQCLMrYRb6aoqJMMZ3ICK/2vBzP321pwJh1FU5VEVUNFRJtuZkP5ZCFHrsq4Uhh0zkZnmwEXJ5CKyEKWW89YXe3a56/AG9XM/vMfZr5hY2x1Z6th+P1eS9p/PuNOnCFWiJNHknvtb4neOfNUjGMPliEvRw501x+oK8+SHvCei5FjrZpJGEC/+SKYR1XpqUpZwvSpUSnzByvNY8qAHXkd0OOiYSZ0/6lfcLpVbHLHLoOwAFnRxRJUDTyq1sKWpf+ZOwDlzo5gXH/mlw7IZHBdafvmP4wToAp/8n8CJpLi2ZXtCu9yDSBKcRwQ+DZd46Xjny3DEW5eCttlBylJJTKTiJaZWq8E1McS/A19g8qFvaRGvydVhOXOCRboz0cJPJuqLW+aufDbs1hlFkRNCR6JmHbyJ4QeuRjgRS2tfmUPVTLxSSkdIrxZS9pZRMtRWIarRweputsW0nrvaNNhEpdU4Q/WWicVnOCgUGyA764qEPHvK81NLXWZUrgdzTNO+IfuETILahEuvXPrEZbZELdYRM3DC3E7v5oU+9OpqVjLeL0Cu3XWLBU56gWSeyZQ1NBy+fZ3f+WFDfbdDJ7UwEZCSRxRang+pD+GS+KlKUHyHKLAqp2hj5R5HWsH4Cz8EmsVk8EyDrQbFcxLrtrPw6fUJ21uQx5gyZ77w6uzu4rule0h5TWc7bO7dw9gfx91FD3aKV2W2bWOB0AwEocyZ/18ThXdjfvC++ccov6ti/qdUVg86KEV5Sr2xzT/pcqGrOO9usvAWBiMxE01ROa9TOZBaWaj3M6Rxfhp/bH7mndCgGOkpPG5pUhWS4bLL1Gf50J+uiimJHlxCgL1pIlwHhHAZl1/eCdL0pGi3XKBR+zjspPhj+s3O787C2F+Wu7ZazhnQNmIYAQ==",
+     "thinking": "I need to verify the rx NDC format and prescriber duplicates, filtering calls to the last 90 days. Since today is 2026-09-30, that window starts at 2026-07-02, so I'll filter call_dt between those two dates inclusive.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_015otAWD1bR13PXYNoa3Fjj6",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT 'rx' src, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx, COUNT(DISTINCT wk_end_dt) n, SUM(CASE WHEN length(prod_ndc11)<>11 OR prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) bad FROM pharma_demo.raw_3p.rxt_wkly\nUNION ALL SELECT 'call', MIN(call_dt), MAX(call_dt), COUNT(DISTINCT call_dt), SUM(CASE WHEN prscrbr_me IS NULL THEN 1 ELSE 0 END) FROM pharma_demo.core.call_act\nUNION ALL SELECT 'prscr', NULL, NULL, COUNT(*), COUNT(*)-COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.prescriber"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_015otAWD1bR13PXYNoa3Fjj6",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"src\", \"mn\", \"mx\", \"n\", \"bad\"], \"rows\": [[\"rx\", \"2025-10-03\", \"2026-09-25\", 52, 0], [\"call\", \"2025-09-27\", \"2026-09-29\", 368, 0], [\"prscr\", null, null, 400, 0]], \"row_count\": 3, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.739, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT 'rx' src, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx, COUNT(DISTINCT wk_end_dt) n, SUM(CASE WHEN length(prod_ndc11)<>11 OR prod_ndc11 LIKE '%-%' THEN 1 ELSE 0 END) bad FROM pharma_demo.raw_3p.rxt_wkly\\nUNION ALL SELECT 'call', MIN(call_dt), MAX(call_dt), COUNT(DISTINCT call_dt), SUM(CASE WHEN prscrbr_me IS NULL THEN 1 ELSE 0 END) FROM pharma_demo.core.call_act\\nUNION ALL SELECT 'prscr', NULL, NULL, COUNT(*), COUNT(*)-COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.prescriber\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:51.772+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2AUKEggUEAEYAjgBQgh0aGlua2luZxIMZzS/qYq1BmxnJE2pGgxRbqeoGA7f6FS8yYMiMG18K20kDvp6IU6/2mV8zhHzJp5dxes3+D6U1oXPNv09YvDlb5FwXoFEs7LrqWLxeirzBBtSzrr0F25n1AmZ5k3x3dy25QzmHXV0D3NCPhxEgVOpAxlHCzIO/g5ICO3CA1KFTFzDCNQBdwn/f0zc/AsAo7Ral1P6imc6+xSKZXqXGIzrq5tOs1wqJ/qkJl1k+LyxENf2c6zzniOyzCFPJI05ZLQ0TEP/HgQuaksnIT7hnxWW7IU+2vdaJJPSANrdjTsoj8Rf74o36U6BBM3jeKxCw+zXDh2OOGF6j+eVDl/Ky2Yi+3B/a+hj9BfklJ7tAanBr+VJqBD9OfShYTGyOuBLRW33+MjDYo3GDycL3++DnmQpUkPMV0QdF1p6GNq/1EET1tlOdD+dp3mgQQgqHUE4W62MhiKlqUivPC+Z+sS/Lzc3UjXC+sJR45geHR7gv60p/pcWi2iEVN6L4aMZ0/Zqk/u1pafrwjltqvb7D9bUcAUU2CjIZXukHpltLK1pPEr6vH6ESsM/Gkc9gPKX+J5qHPSEv55hi4Xm+XpSWXuRVv3Ft2MPhyg8nZ8GyK5eCDytn3I95RS1AaIz6zJg76/8TmQm63v+A050k8k7XX0tEP+ebI9Dit8lgPY1UDN328olLVcPVjIsJChX+4GVNeYJUYrQssHrBYl2O9QCyvXuhEjPDLCskuhK/sgp648fzMs9V4M5mCFHuTfaXmP5e771xsOuTwgwyvUXH2sGy8vpZ370Md2RNtwCItO/z0Z77j1tMMxqQffIYg5hEJOmezafUIh7GADOA/a12Hh5SB6WnS5aWaXa2N8/3PqtR+mB2kBXtmkGsvOB41oS9+MGXPn1bMzYQK6PfnHNdkuDoLD660veDWHXNP5Q4kcbfkNTgg0koaBMjxgB",
+     "thinking": "Now I'm putting together the main query, pulling in the most recent call date, 52-week dry-eye TRx, decile, and territory.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_016F7C4xchesV6UKxBFfTaf3",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH de AS (\n  SELECT r.prscrbr_me, SUM(r.trx_qty) de_trx\n  FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to\n  GROUP BY r.prscrbr_me HAVING SUM(r.trx_qty) > 0\n), c AS (\n  SELECT prscrbr_me, MAX(call_dt) last_call,\n         SUM(CASE WHEN call_dt BETWEEN DATE'2026-07-02' AND DATE'2026-09-30' THEN 1 ELSE 0 END) calls_90d\n  FROM pharma_demo.core.call_act GROUP BY prscrbr_me\n)\nSELECT p.prscrbr_me, p.npi, p.prscrbr_nm, p.spclty, p.decile, p.terr_id, de.de_trx, c.last_call\nFROM pharma_demo.core.prescriber p\nJOIN de ON p.prscrbr_me = de.prscrbr_me\nLEFT JOIN c ON p.prscrbr_me = c.prscrbr_me\nWHERE p.decile BETWEEN 8 AND 10 AND COALESCE(c.calls_90d,0) = 0\nORDER BY p.decile DESC, de.de_trx DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_016F7C4xchesV6UKxBFfTaf3",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"prscrbr_me\", \"npi\", \"prscrbr_nm\", \"spclty\", \"decile\", \"terr_id\", \"de_trx\", \"last_call\"], \"rows\": [[\"ME7429026074\", \"1329834425\", \"Walker, Mark\", \"OPTOMETRY\", 10, \"T044\", 2747, \"2026-05-30\"], [\"ME7187609257\", \"1396866324\", \"Sanchez, Kevin\", \"OPHTHALMOLOGY\", 10, \"T023\", 2098, \"2026-06-25\"], [\"ME7199168408\", \"1298946681\", \"Cooper, Grace\", \"OPHTHALMOLOGY\", 10, \"T061\", 1959, \"2026-07-01\"], [\"ME7335573381\", \"1221129714\", \"Sanchez, Sandra\", \"OPTOMETRY\", 10, \"T024\", 1842, \"2026-06-29\"], [\"ME7288781662\", \"1701960404\", \"Taylor, Lisa\", \"OPTOMETRY\", 10, \"T051\", 1680, \"2026-06-30\"], [\"ME7585771101\", \"1692318281\", \"Nguyen, Nina\", \"OPTOMETRY\", 10, \"T034\", 1657, \"2026-06-25\"], [\"ME7447337523\", \"1390120974\", \"Garcia, Carlos\", \"OPHTHALMOLOGY\", 10, \"T034\", 1536, \"2026-06-17\"], [\"ME7244300380\", \"1688521861\", \"Clark, Mark\", \"OPHTHALMOLOGY\", 10, \"T031\", 1499, \"2026-06-29\"], [\"ME7532432169\", \"1552808770\", \"Green, Anil\", \"OPTOMETRY\", 10, \"T033\", 1369, \"2026-06-06\"], [\"ME7978894490\", \"1417473094\", \"Bell, Robert\", \"OPHTHALMOLOGY\", 10, \"T042\", 1205, \"2026-06-13\"], [\"ME7842154618\", \"1214186129\", \"Brown, Maria\", \"OPHTHALMOLOGY\", 10, \"T012\", 1164, \"2026-06-25\"], [\"ME7127495785\", \"1092544926\", \"Ward, David\", \"OPTOMETRY\", 9, \"T042\", 1886, \"2026-06-26\"], [\"ME7270341734\", \"1702754256\", \"Moore, Brian\", \"OPHTHALMOLOGY\", 9, \"T061\", 1368, \"2026-06-27\"], [\"ME7498639390\", \"1265517250\", \"Green, Omar\", \"OPHTHALMOLOGY\", 9, \"T053\", 1288, \"2026-06-17\"], [\"ME7289781716\", \"1121571797\", \"Morris, Mark\", \"OPTOMETRY\", 9, \"T012\", 1184, \"2026-07-01\"], [\"ME7218704225\", \"1887965592\", \"Martin, Paul\", \"OPHTHALMOLOGY\", 9, \"T051\", 833, \"2026-06-30\"], [\"ME7878763438\", \"1409909642\", \"Martin, Nina\", \"OPTOMETRY\", 8, \"T061\", 1034, \"2026-06-23\"], [\"ME7866144351\", \"1119287850\", \"Walker, Samuel\", \"OPTOMETRY\", 8, \"T024\", 769, \"2026-06-14\"], [\"ME7040095004\", \"1076522122\", \"Brown, Samuel\", \"OPHTHALMOLOGY\", 8, \"T064\", 752, \"2026-05-27\"], [\"ME7562672269\", \"1213355846\", \"Morris, Victor\", \"OPHTHALMOLOGY\", 8, \"T013\", 710, \"2026-06-21\"]], \"row_count\": 20, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.864, \"rows_returned\": 20, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH de AS (\\n  SELECT r.prscrbr_me, SUM(r.trx_qty) de_trx\\n  FROM pharma_demo.raw_3p.rxt_wkly r\\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to\\n  GROUP BY r.prscrbr_me HAVING SUM(r.trx_qty) > 0\\n), c AS (\\n  SELECT prscrbr_me, MAX(call_dt) last_call,\\n         SUM(CASE WHEN call_dt BETWEEN DATE'2026-07-02' AND DATE'2026-09-30' THEN 1 ELSE 0 END) calls_90d\\n  FROM pharma_demo.core.call_act GROUP BY prscrbr_me\\n)\\nSELECT p.prscrbr_me, p.npi, p.prscrbr_nm, p.spclty, p.decile, p.terr_id, de.de_trx, c.last_call\\nFROM pharma_demo.core.prescriber p\\nJOIN de ON p.prscrbr_me = de.prscrbr_me\\nLEFT JOIN c ON p.prscrbr_me = c.prscrbr_me\\nWHERE p.decile BETWEEN 8 AND 10 AND COALESCE(c.calls_90d,0) = 0\\nORDER BY p.decile DESC, de.de_trx DESC\", \"rows_returned\": 20, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:16:58.285+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS0AYKEggUEAEYAjgBQgh0aGlua2luZxIM2ydBoA9psabc5rT+Ggxzg9svs8ME5xSWTWgiMGSGblvr8/OA8Kqjeejd4vx1e3TtlPZrg2L0bLgRnrO8XboUC3FzRRzwY4dWXFJuoirrBVTCKCblfZ2Id5AJwiqYLPrJCSDG5GolmVqNQtkMA+XLwYK5dcUclHQluAxQiCUcrO1xTdclsN/yvILhp+1aNlIWaQW2NP703ew7CkJP4Umo//OqF7mS+MPDfa2shRxHTx8AjAj6gn6cNKwqzWGKeoLmrDB3NbE8eFKTkyCEuZxgG6Z7fsRNhkIRFl9aPekODY9jXeX5mOXDtHy0++NwZSS0kXGVVT/LkWZTgH4ytdG74M0fz9XcL+DxchDuMYICSagfUdUcVvwFIXCT8E/osIp9mlpO+CQy683BuIYj3kVpMFlgt6mi79PTu4tC4Efvv1e/86tLOSBR4FZTtucozsFYrlPrBB6jzRiBC7PKyrBn0otrfOaPn6Ac7jeu+Fc2PkHGKlaLt2IHn0txo6ffbUtDXzsg3vO2WbGx+b8yCSNVaD/J2SGTJDxGryQm2w6NR3D+ZI1D7Azm/g44VFWiW1jhl2dlONtQIWceP8FsutVMmQ1bwczEkmvzoRcf8A3Y21z+6u5h3LUujyBdNlRJgaNwiSI3VtYMyCvpgX5sCYiSw4gGVuQecGApkI58psybst6fA+rig1xcG4pDODY/9FqBQH9XH0rTR68uXpn5/B/skIGxEFwwdxH9CwcYaExFQutUkhFOWyTgVQGC2j9nw0JpNKxi1kvS5TAeuliLxFNhtk4mKKV+aA3/3qzG6t+6EKRA0VVvISnfB7E4e2Tvzm0bAclGqZRJoKDmxZO8ERIM+B3h/qVbn6sAOtBteA5aPkeybTuPd2UK94hNeLLMHc5C4RMTfvyMuIu+ukhE9S+Ci0Id7nnEHHqMEoSN7i0A5vZsbBa9ffSuZtw3A/4qhp5Qrwp4z3EjSf1T4S9hR48hP9KjXSOo3+bh2Wmx07uxczZ2h/k6quufxfknumzZiWEpMVSMdpA1QX6637DTM/hGVZLVhvpzaMMRg6yg3rPQKoWo53BFm+ov+TcDzoP4AaP1FpVBBtWxBW1aLxgB",
+     "thinking": "I need the total count of high-decile dry-eye prescribers to compute the denominator, and I should double-check whether the prescriber name field has formatting issues like casing or whitespace that could be hurting the join coverage.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01YXZ6ZaVwrHp6sm1sYShAmu",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH de AS (\n  SELECT DISTINCT r.prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly r\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' WHERE r.trx_qty > 0\n)\nSELECT\n (SELECT COUNT(*) FROM pharma_demo.core.prescriber p JOIN de ON p.prscrbr_me=de.prscrbr_me WHERE p.decile BETWEEN 8 AND 10) hi_de_prescribers,\n (SELECT COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.call_act) called_ids,\n (SELECT COUNT(DISTINCT c.prscrbr_me) FROM pharma_demo.core.call_act c LEFT JOIN pharma_demo.core.prescriber p ON c.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_call_ids,\n (SELECT COUNT(DISTINCT r.prscrbr_me) FROM pharma_demo.raw_3p.rxt_wkly r LEFT JOIN pharma_demo.core.prescriber p ON r.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_rx_ids"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01YXZ6ZaVwrHp6sm1sYShAmu",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"hi_de_prescribers\", \"called_ids\", \"unmatched_call_ids\", \"unmatched_rx_ids\"], \"rows\": [[53, 399, 0, 0]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.189, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH de AS (\\n  SELECT DISTINCT r.prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly r\\n  JOIN pharma_demo.biz.mkt_def_driver m ON r.prod_ndc11 = m.prod_ndc11 AND m.mkt_def='DRY_EYE' WHERE r.trx_qty > 0\\n)\\nSELECT\\n (SELECT COUNT(*) FROM pharma_demo.core.prescriber p JOIN de ON p.prscrbr_me=de.prscrbr_me WHERE p.decile BETWEEN 8 AND 10) hi_de_prescribers,\\n (SELECT COUNT(DISTINCT prscrbr_me) FROM pharma_demo.core.call_act) called_ids,\\n (SELECT COUNT(DISTINCT c.prscrbr_me) FROM pharma_demo.core.call_act c LEFT JOIN pharma_demo.core.prescriber p ON c.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_call_ids,\\n (SELECT COUNT(DISTINCT r.prscrbr_me) FROM pharma_demo.raw_3p.rxt_wkly r LEFT JOIN pharma_demo.core.prescriber p ON r.prscrbr_me=p.prscrbr_me WHERE p.prscrbr_me IS NULL) unmatched_rx_ids\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-field-sales\", \"started_at\": \"2026-11-26T20:17:05.399+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS9gUKEggUEAEYAjgBQgh0aGlua2luZxIMDvhSCOqWneDnfswiGgxbAAdF1XJ5BBBIwTwiMFBWPrTCFst4uDLFXNy/86ktQnJ//d7XUkXV9HCh+PG5B7dIpJa2n/jDNPeNv6gy7SqRBYn4kSgboCaq6/oKGayOKNL4oVzTEzQHNFAO/eS0ggnKYRGovhffLS2tutwEKhTXjJ5UUGNkMnxQnWlL4K6cH4mXE/wetYJm+7/YkoDjsj5vqyNNdw3kTF0ycU429AWSyvJ7lVJVBH9iAtU19msenDG5nWEPP/Q/NGoU+M+AdMge8O3AUJM6sahAwJ3OQDe2oNYHyWUji55kWi5mtnTEOPC+XRCpRaL4UjZNBXC0ZO3Qat8bSLDQXYF0WhccJqcD2FzzBxvcxXMCt07RtmLEeDC/r2ikjwulWB5I/doN5Jg+0rDZAyAWnxlSxeT5lTVmNGMasLhaM71TlGesurpvKSw7TVhCm1iIH65iEbwF+xZI6wx5d8SKY6FbhaAY+s9hVBFhzCVbZXJn1dK5eFQ0IrqFVyFoldAx3/PAACGvPcoRpJ2w3rom082FCjdzXo4EkqFK2wNEowgPYslsQBTLl6MG9dRCUSLK7yO943y9VAF+xwXHdLKw+RiGcceeEwcsABCVA2t1vsG1UN+lROsI3eZBTdA9meiZ+bj/CuesN8VE8/O7NP4N8pgXMGMNl7GUlECrGgZ/ioEx4+QN03Yb8bTJdI5ryRGC6N6KC11t9l38R7zaxcDuix/3KXYJghx0a27MTqosN/2aj++ooUR6yL69wYHi9sTMKl0NsbErCZVZYNpXPY891oC2Aw/d8FkpD/wGO1tehFW1aJSkSeTE7A81iiNQVQkgdPGqX/VkUGIj/BxDVUlc8w2kStitOM5lwbiRZBxPcWL+3kFUkJmsEMq8948j5VouwNmNzjURmPDPCIfdqFJToVd2Bk712NDWJnXORJRBNVgZMs0wo5vvLFAmpEIZDvXG4lCtnZyMtE6U3xgB",
+     "thinking": "Checking all 20, each has a last call before July 2, so none of them were never called.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "**20 of the 53 high-decile dry-eye prescribers (38%) have had no call from any team in the last 90 days** (2026-07-02 to 2026-09-30). Every one of them was called before that, so they are lapsed coverage, not prescribers who were never called. Their most recent calls were between 2026-05-27 and 2026-07-01.\n\n| # | Prescriber | NPI | Specialty | Decile | Territory | Dry-eye TRx (52 wks) | Last call |\n|---|---|---|---|---|---|---|---|\n| 1 | Walker, Mark | 1329834425 | Optometry | 10 | T044 | 2,747 | 2026-05-30 |\n| 2 | Sanchez, Kevin | 1396866324 | Ophthalmology | 10 | T023 | 2,098 | 2026-06-25 |\n| 3 | Cooper, Grace | 1298946681 | Ophthalmology | 10 | T061 | 1,959 | 2026-07-01 |\n| 4 | Sanchez, Sandra | 1221129714 | Optometry | 10 | T024 | 1,842 | 2026-06-29 |\n| 5 | Taylor, Lisa | 1701960404 | Optometry | 10 | T051 | 1,680 | 2026-06-30 |\n| 6 | Nguyen, Nina | 1692318281 | Optometry | 10 | T034 | 1,657 | 2026-06-25 |\n| 7 | Garcia, Carlos | 1390120974 | Ophthalmology | 10 | T034 | 1,536 | 2026-06-17 |\n| 8 | Clark, Mark | 1688521861 | Ophthalmology | 10 | T031 | 1,499 | 2026-06-29 |\n| 9 | Green, Anil | 1552808770 | Optometry | 10 | T033 | 1,369 | 2026-06-06 |\n| 10 | Bell, Robert | 1417473094 | Ophthalmology | 10 | T042 | 1,205 | 2026-06-13 |\n| 11 | Brown, Maria | 1214186129 | Ophthalmology | 10 | T012 | 1,164 | 2026-06-25 |\n| 12 | Ward, David | 1092544926 | Optometry | 9 | T042 | 1,886 | 2026-06-26 |\n| 13 | Moore, Brian | 1702754256 | Ophthalmology | 9 | T061 | 1,368 | 2026-06-27 |\n| 14 | Green, Omar | 1265517250 | Ophthalmology | 9 | T053 | 1,288 | 2026-06-17 |\n| 15 | Morris, Mark | 1121571797 | Optometry | 9 | T012 | 1,184 | 2026-07-01 |\n| 16 | Martin, Paul | 1887965592 | Ophthalmology | 9 | T051 | 833 | 2026-06-30 |\n| 17 | Martin, Nina | 1409909642 | Optometry | 8 | T061 | 1,034 | 2026-06-23 |\n| 18 | Walker, Samuel | 1119287850 | Optometry | 8 | T024 | 769 | 2026-06-14 |\n| 19 | Brown, Samuel | 1076522122 | Ophthalmology | 8 | T064 | 752 | 2026-05-27 |\n| 20 | Morris, Victor | 1213355846 | Ophthalmology | 8 | T013 | 710 | 2026-06-21 |\n\n**Key numbers**\n- By decile: 11 are decile 10, 5 are decile 9 and 4 are decile 8.\n- Together they wrote about 27,580 dry-eye TRx in the last 52 weeks.\n- Walker, Mark (T044) and Brown, Samuel (T064) have gone the longest without a call: more than 120 days.\n- Three territories have more than one prescriber on the list: T061 has 3 (Cooper, Moore, N. Martin), and T034, T042, T012, T024 and T051 have 2 each.\n\n**Sources and definitions (knowledge layer)**\n- **Prescriber** (ratified): \"high-decile\" means decile 8\u201310 in `pharma_demo.core.prescriber`. A \"dry-eye prescriber\" is anyone with any DRY_EYE market TRx in the full 52 weeks of data (2025-10-03 to 2026-09-25), not just recent weeks.\n- **Market definition:** `pharma_demo.biz.mkt_def_driver` (version 7, 7 dry-eye NDCs, currently effective), joined to `pharma_demo.raw_3p.rxt_wkly` on the 11-digit NDC. All NDCs matched the same format.\n- **Calls:** `pharma_demo.core.call_act`, which is CRM activity from all teams and all call types (detail and virtual both count). The data runs to 2026-09-29.\n- **Policy:** check_policy allowed this use for FIELD_SALES, and no deprecated tables were used (POL-GOV-04). The result is a 20-row summary, within the agent limits in POL-AGT-05.\n\n**Assumptions**\n- \"Last 90 days\" means 2026-07-02 through 2026-09-30, counted back from the data's as-of date.\n- Every prescriber ID in the call and prescription data matched the prescriber master, so no one was dropped because of a key mismatch.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

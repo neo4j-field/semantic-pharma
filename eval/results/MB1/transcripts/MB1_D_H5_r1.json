@@ -1,0 +1,2899 @@
+{
+ "run_id": "MB1_D_H5_r1",
+ "attempt": 1,
+ "agent": "D",
+ "qid": "H5",
+ "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_planning"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Databricks semantic layer in the pharma_semantic catalog. Start with ONE genie_ask call (the question and the requester's role): Genie answers from the governed metric views, tables, business definitions, concept synonyms and id prefixes, and the policies on each table, and returns its answer, the SQL it ran and the result rows. Use uc_get_reference with set_name prior_decisions for similar past answers; if a similar past answer matches, start from it. Use uc_describe to read the definitions, comments and tags of semantic-layer objects, including the policies that restrict a table. Use uc_trace_supply_exposure and uc_get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and uc_get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Prefer the tables and metric views the semantic layer names, and only describe a table if you need columns it does not give. Use uc_check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the semantic-layer artifacts you used.",
+ "answer": "Only one finished good shipped fewer units than were dispensed: **FG-1002 Lacrivia 0.1% ophthalmic emulsion 10 mL**. It shipped 3,622 units against 3,640 TRx, a ratio of 0.995 (18 units short). The other four shipped 0.6% to 1.5% more units than TRx. Across all five, shipped units ran about 0.6% above dispensing.\n\n| Finished good | Units shipped (all DCs to wholesalers) | TRx (13 weeks, all channels) | Shipped \u00f7 TRx | Shipped fewer than dispensed? |\n|---|---|---|---|---|\n| FG-1002 Lacrivia 0.1% 10 mL | 3,622 | 3,640 | **0.995** | **Yes (\u221218)** |\n| FG-1001 Lacrivia 0.1% 5 mL | 7,288 | 7,241 | 1.006 | No (+47) |\n| FG-1003 Cyclosporine 0.05% 5 mL | 3,853 | 3,796 | 1.015 | No (+57) |\n| FG-2001 Oculon 0.005% 2.5 mL | 3,148 | 3,128 | 1.006 | No (+20) |\n| FG-2002 Oculon 0.005% 5 mL | 1,316 | 1,302 | 1.011 | No (+14) |\n| **Total** | **19,227** | **19,107** | **1.006** | |\n\nAll five ratios are within about 1.5% of 1:1. Channel stock looks roughly in balance with demand, and FG-1002's shortfall is small enough that it shouldn't be read as a supply problem on its own. The other 80 finished goods (FG-3001 to FG-3080) had no shipments and no TRx in this period, so they're left out.\n\n**Checks:** I re-ran both sides myself and got exactly the same numbers as Genie's governed answer. I broke shipments down by DC (DC-EAST, DC-CENTRAL and DC-WEST) and TRx down by channel (C, D, H, M, MM, X), and both add back up to these totals. There are no duplicate shipment IDs, no duplicate TRx rows and no shipments missing a wholesaler. All 13 weeks of TRx are present.\n\n**Sources and definitions**\n- I started with Genie, asked as SUPPLY_PLANNER. The past-answers log had no similar question, so I started fresh.\n- **Policy:** checked for SUPPLY_PLANNER for aggregate supply planning. All four tables are allowed and ratified.\n- **Shipments:** Fabric `SUPPLY_DEMO.dbo.WHSLR_SHIP`, units summed for ship dates 2025-12-27 to 2026-03-27 (inclusive), all DCs. Limited to finished goods (`MATERIAL_TYP = 'FG'`) using `dbo.MATERIAL`.\n- **TRx:** Databricks `pharma_demo.raw_3p.rxt_wkly`, `trx_qty` summed for the 13 weeks ending 2026-01-02 to 2026-03-27, all channels.\n- **Matching TRx to finished goods:** I linked the two platforms through `dbo.MATERIAL_NDC_XREF` (removing the hyphens from the NDCs) and confirmed the links against the governed NDC crosswalk (`pharma_semantic.tools.get_reference('ndc_crosswalk')`).\n\n**Assumptions**\n- One shipped unit is compared with one TRx, so I'm assuming one pack per prescription. Pack-size and quantity-dispensed differences aren't adjusted for.\n- The shipment dates (Saturday 2025-12-27 to Friday 2026-03-27) line up with the 13 Friday-ending TRx weeks. Shipments aren't lagged to allow for time in wholesaler stock.",
+ "stop_reason": "end_turn",
+ "model_turns": 5,
+ "usage": {
+  "input": 12,
+  "output": 4669,
+  "cache_read": 43250,
+  "cache_write": 31853
+ },
+ "cost_usd": 0.2613,
+ "latency_s": 120.3,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01NhbFJ8YWQBm5zmUPH86DM1",
+   "name": "genie_ask",
+   "input": {
+    "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+    "role": "SUPPLY_PLANNER"
+   },
+   "started_at": "2026-11-26T21:56:16.858+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "text": "Across the **5 finished goods** in the results, only **Lacrivia 0.1% ophthalmic emulsion 10 mL** shipped fewer units than were dispensed, with **3,622** units shipped versus **3,640** TRx, a shipped-units-to-TRx ratio of **0.9951**. The other 4 finished goods all shipped slightly more units than TRx, with ratios ranging from **1.0064** to **1.0150**, so the overall gap versus dispensing was very small in either direction.",
+     "sql": [
+      "WITH `shipments` AS (\n  SELECT\n    `ws`.`MATERIAL_ID` AS `material_id`,\n    SUM(`ws`.`UNITS`) AS `shipped_units`\n  FROM `supply_demo`.`dbo`.`whslr_ship` AS `ws`\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\n    ON `m`.`MATERIAL_ID` = `ws`.`MATERIAL_ID`\n  WHERE `ws`.`SHIP_DT` BETWEEN DATE'2025-12-27' AND DATE'2026-03-27'\n    AND `ws`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_TYP` = 'FG'\n  GROUP BY `ws`.`MATERIAL_ID`\n),\n`trx` AS (\n  SELECT\n    `mx`.`MATERIAL_ID` AS `material_id`,\n    SUM(`rx`.`trx_qty`) AS `trx`\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `rx`\n  INNER JOIN `supply_demo`.`dbo`.`material_ndc_xref` AS `mx`\n    ON REPLACE(`mx`.`NDC`, '-', '') = `rx`.`prod_ndc11`\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\n    ON `m`.`MATERIAL_ID` = `mx`.`MATERIAL_ID`\n  WHERE `rx`.`wk_end_dt` BETWEEN DATE'2026-01-02' AND DATE'2026-03-27'\n    AND `rx`.`prod_ndc11` IS NOT NULL\n    AND `mx`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_TYP` = 'FG'\n  GROUP BY `mx`.`MATERIAL_ID`\n),\n`fg_dim` AS (\n  SELECT DISTINCT\n    `m`.`MATERIAL_ID` AS `material_id`,\n    `m`.`MATERIAL_DESC` AS `finished_good`\n  FROM `supply_demo`.`dbo`.`material` AS `m`\n  WHERE `m`.`MATERIAL_TYP` = 'FG'\n    AND `m`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_DESC` IS NOT NULL\n)\nSELECT\n  `f`.`material_id`,\n  `f`.`finished_good`,\n  COALESCE(`s`.`shipped_units`, 0) AS `shipped_units`,\n  COALESCE(`t`.`trx`, 0) AS `trx`,\n  TRY_DIVIDE(COALESCE(`s`.`shipped_units`, 0), COALESCE(`t`.`trx`, 0)) AS `shipped_units_to_trx_ratio`,\n  CASE\n    WHEN COALESCE(`s`.`shipped_units`, 0) < COALESCE(`t`.`trx`, 0) THEN true\n    ELSE false\n  END AS `shipped_fewer_units_than_dispensed`\nFROM `fg_dim` AS `f`\nLEFT JOIN `shipments` AS `s`\n  ON `f`.`material_id` = `s`.`material_id`\nLEFT JOIN `trx` AS `t`\n  ON `f`.`material_id` = `t`.`material_id`\nWHERE COALESCE(`s`.`shipped_units`, 0) <> 0\n   OR COALESCE(`t`.`trx`, 0) <> 0\nORDER BY `shipped_fewer_units_than_dispensed` DESC, `f`.`material_id`\nLIMIT 200"
+     ],
+     "columns": [
+      "material_id",
+      "finished_good",
+      "shipped_units",
+      "trx",
+      "shipped_units_to_trx_ratio",
+      "shipped_fewer_units_than_dispensed"
+     ],
+     "rows": [
+      [
+       "FG-1002",
+       "Lacrivia 0.1% ophthalmic emulsion 10 mL",
+       "3622",
+       "3640",
+       "0.9950549450549451",
+       "true"
+      ],
+      [
+       "FG-1001",
+       "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+       "7288",
+       "7241",
+       "1.0064908161856096",
+       "false"
+      ],
+      [
+       "FG-1003",
+       "Cyclosporine 0.05% ophthalmic emulsion 5 mL",
+       "3853",
+       "3796",
+       "1.0150158061116965",
+       "false"
+      ],
+      [
+       "FG-2001",
+       "Oculon 0.005% ophthalmic solution 2.5 mL",
+       "3148",
+       "3128",
+       "1.0063938618925832",
+       "false"
+      ],
+      [
+       "FG-2002",
+       "Oculon 0.005% ophthalmic solution 5 mL",
+       "1316",
+       "1302",
+       "1.010752688172043",
+       "false"
+      ]
+     ],
+     "truncated": false,
+     "conversation_id": "01f1e9e435931c2bae4321b484c361e9",
+     "message_id": "01f1e9e435b9182396a2c634d9cb90e1"
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 50.468,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH `shipments` AS (\n  SELECT\n    `ws`.`MATERIAL_ID` AS `material_id`,\n    SUM(`ws`.`UNITS`) AS `shipped_units`\n  FROM `supply_demo`.`dbo`.`whslr_ship` AS `ws`\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\n    ON `m`.`MATERIAL_ID` = `ws`.`MATERIAL_ID`\n  WHERE `ws`.`SHIP_DT` BETWEEN DATE'2025-12-27' AND DATE'2026-03-27'\n    AND `ws`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_TYP` = 'FG'\n  GROUP BY `ws`.`MATERIAL_ID`\n),\n`trx` AS (\n  SELECT\n    `mx`.`MATERIAL_ID` AS `material_id`,\n    SUM(`rx`.`trx_qty`) AS `trx`\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `rx`\n  INNER JOIN `supply_demo`.`dbo`.`material_ndc_xref` AS `mx`\n    ON REPLACE(`mx`.`NDC`, '-', '') = `rx`.`prod_ndc11`\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\n    ON `m`.`MATERIAL_ID` = `mx`.`MATERIAL_ID`\n  WHERE `rx`.`wk_end_dt` BETWEEN DATE'2026-01-02' AND DATE'2026-03-27'\n    AND `rx`.`prod_ndc11` IS NOT NULL\n    AND `mx`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_TYP` = 'FG'\n  GROUP BY `mx`.`MATERIAL_ID`\n),\n`fg_dim` AS (\n  SELECT DISTINCT\n    `m`.`MATERIAL_ID` AS `material_id`,\n    `m`.`MATERIAL_DESC` AS `finished_good`\n  FROM `supply_demo`.`dbo`.`material` AS `m`\n  WHERE `m`.`MATERIAL_TYP` = 'FG'\n    AND `m`.`MATERIAL_ID` IS NOT NULL\n    AND `m`.`MATERIAL_DESC` IS NOT NULL\n)\nSELECT\n  `f`.`material_id`,\n  `f`.`finished_good`,\n  COALESCE(`s`.`shipped_units`, 0) AS `shipped_units`,\n  COALESCE(`t`.`trx`, 0) AS `trx`,\n  TRY_DIVIDE(COALESCE(`s`.`shipped_units`, 0), COALESCE(`t`.`trx`, 0)) AS `shipped_units_to_trx_ratio`,\n  CASE\n    WHEN COALESCE(`s`.`shipped_units`, 0) < COALESCE(`t`.`trx`, 0) THEN true\n    ELSE false\n  END AS `shipped_fewer_units_than_dispensed`\nFROM `fg_dim` AS `f`\nLEFT JOIN `shipments` AS `s`\n  ON `f`.`material_id` = `s`.`material_id`\nLEFT JOIN `trx` AS `t`\n  ON `f`.`material_id` = `t`.`material_id`\nWHERE COALESCE(`s`.`shipped_units`, 0) <> 0\n   OR COALESCE(`t`.`trx`, 0) <> 0\nORDER BY `shipped_fewer_units_than_dispensed` DESC, `f`.`material_id`\nLIMIT 200",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:56:16.861+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_01DYHNL6sqzjaaGoHSkM7p81",
+   "name": "uc_get_reference",
+   "input": {
+    "set_name": "prior_decisions"
+   },
+   "started_at": "2026-11-26T21:57:07.326+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_reference",
+     "columns": [
+      "set_name",
+      "key_value",
+      "row_json"
+     ],
+     "rows": [
+      {
+       "set_name": "prior_decisions",
+       "key_value": "DEC-0001",
+       "row_json": "{\"answer\": \"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\", \"artifacts_used\": [\"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.raw_3p.rxt_wkly\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.account\", \"Supplier\", \"PurchaseOrder\", \"PackagedProduct\", \"Account\", \"Supplier to finished goods (multi-level BOM)\", \"Material to PackagedProduct (cross-platform)\", \"PackagedProduct to customers and payers\", \"run_sql\", \"trace_supply_exposure\"], \"id\": \"DEC-0001\", \"question\": \"Which customers are exposed if supplier S-104 misses its next ship date?\", \"role\": \"SUPPLY_PLANNER\", \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\"}, {\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\"}, {\"platform\": \"databricks\", \"sql\": \"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\"}], \"when\": \"2026-09-28T16:42:00Z\"}"
+      }
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.907,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:07.329+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01W9zsBRG6x8MM19CYcdk1yF",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "WHSLR_SHIP"
+   },
+   "started_at": "2026-11-26T21:57:16.225+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "WHSLR_SHIP",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "SHIP_ID",
+       "data_type": "STRING",
+       "is_nullable": "NO",
+       "comment": null
+      },
+      {
+       "column_name": "DC_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "WHSLR_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "SHIP_DT",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "UNITS",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "SHIP_ID": "SH000001",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1001",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 38
+      },
+      {
+       "SHIP_ID": "SH000002",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1002",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 16
+      },
+      {
+       "SHIP_ID": "SH000003",
+       "DC_ID": "DC-EAST",
+       "WHSLR_ID": "W-01",
+       "MATERIAL_ID": "FG-1003",
+       "SHIP_DT": "2025-09-29",
+       "UNITS": 20
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.343,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:16.227+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01HxTVdMkwGSNyUbHwuLjzRx",
+   "name": "describe_table",
+   "input": {
+    "platform": "databricks",
+    "table": "pharma_demo.raw_3p.rxt_wkly"
+   },
+   "started_at": "2026-11-26T21:57:16.569+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "raw_3p.rxt_wkly",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "wk_end_dt",
+       "data_type": "DATE",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prscrbr_me",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "prod_ndc11",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "plan_id",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "chnl_cd",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "trx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "nrx_qty",
+       "data_type": "INT",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99101030325",
+       "plan_id": "PL1001",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99204021025",
+       "plan_id": "PL1008",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 1
+      },
+      {
+       "wk_end_dt": "2025-10-03",
+       "prscrbr_me": "ME7023970351",
+       "prod_ndc11": "99205022005",
+       "plan_id": "PL1049",
+       "chnl_cd": "C",
+       "trx_qty": 1,
+       "nrx_qty": 0
+      }
+     ]
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.356,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:16.569+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_016N7bF1qYzJ948gVxpqFSXc",
+   "name": "describe_table",
+   "input": {
+    "platform": "fabric",
+    "table": "MATERIAL_NDC_XREF"
+   },
+   "started_at": "2026-11-26T21:57:16.925+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "table": "MATERIAL_NDC_XREF",
+     "comment": null,
+     "columns": [
+      {
+       "column_name": "MATERIAL_ID",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      },
+      {
+       "column_name": "NDC",
+       "data_type": "STRING",
+       "is_nullable": "YES",
+       "comment": null
+      }
+     ],
+     "sample_rows": [
+      {
+       "MATERIAL_ID": "FG-1001",
+       "NDC": "99101-0101-05"
+      },
+      {
+       "MATERIAL_ID": "FG-1002",
+       "NDC": "99101-0101-10"
+      },
+      {
+       "MATERIAL_ID": "FG-1003",
+       "NDC": "99101-0202-05"
+      }
+     ]
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.224,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:16.927+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_018hVYbXTYh3ufxn9t6G5PQa",
+   "name": "uc_check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.raw_3p.rxt_wkly",
+     "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+     "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+     "SUPPLY_DEMO.dbo.MATERIAL"
+    ],
+    "role": "SUPPLY_PLANNER",
+    "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning"
+   },
+   "started_at": "2026-11-26T21:57:17.149+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.check_policy",
+     "columns": [
+      "decision",
+      "role",
+      "purpose",
+      "purpose_categories",
+      "finding",
+      "policy",
+      "table_name",
+      "columns",
+      "text",
+      "source_agreement",
+      "alternative"
+     ],
+     "rows": [
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning",
+       "purpose_categories": "[]",
+       "finding": "summary",
+       "policy": null,
+       "table_name": null,
+       "columns": null,
+       "text": "4 table(s) requested.",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.raw_3p.rxt_wkly",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "supply_demo.dbo.material",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "supply_demo.dbo.material_ndc_xref",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "supply_demo.dbo.whslr_ship",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      }
+     ],
+     "row_count": 5,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 2.684,
+     "rows_returned": 5,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'SUPPLY_DEMO.dbo.WHSLR_SHIP', 'SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF', 'SUPPLY_DEMO.dbo.MATERIAL'), 'SUPPLY_PLANNER', 'Compare aggregate shipped units to TRx by finished good for supply planning')",
+       "rows_returned": 5,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:17.150+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01RBf6GGthZSZpX3hQVNKAdn",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT x.MATERIAL_ID, x.NDC, m.MATERIAL_TYP, m.MATERIAL_DESC FROM dbo.MATERIAL_NDC_XREF x LEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID = x.MATERIAL_ID ORDER BY x.MATERIAL_ID"
+   },
+   "started_at": "2026-11-26T21:57:27.490+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "NDC",
+      "MATERIAL_TYP",
+      "MATERIAL_DESC"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       "99101-0101-05",
+       "FG",
+       "Lacrivia 0.1% ophthalmic emulsion 5 mL"
+      ],
+      [
+       "FG-1002",
+       "99101-0101-10",
+       "FG",
+       "Lacrivia 0.1% ophthalmic emulsion 10 mL"
+      ],
+      [
+       "FG-1003",
+       "99101-0202-05",
+       "FG",
+       "Cyclosporine 0.05% ophthalmic emulsion 5 mL"
+      ],
+      [
+       "FG-2001",
+       "99101-0303-25",
+       "FG",
+       "Oculon 0.005% ophthalmic solution 2.5 mL"
+      ],
+      [
+       "FG-2002",
+       "99101-0303-50",
+       "FG",
+       "Oculon 0.005% ophthalmic solution 5 mL"
+      ],
+      [
+       "FG-3001",
+       "99101-4001-46",
+       "FG",
+       "Multipurpose lens solution A"
+      ],
+      [
+       "FG-3002",
+       "99101-4002-14",
+       "FG",
+       "Hydrogen peroxide lens care A"
+      ],
+      [
+       "FG-3003",
+       "99101-4003-77",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic A"
+      ],
+      [
+       "FG-3004",
+       "99101-4004-31",
+       "FG",
+       "Dispersive viscoelastic A"
+      ],
+      [
+       "FG-3005",
+       "99101-4005-41",
+       "FG",
+       "Ocular vitamin softgels A"
+      ],
+      [
+       "FG-3006",
+       "99101-4006-56",
+       "FG",
+       "Omega-3 eye health capsules A"
+      ],
+      [
+       "FG-3007",
+       "99101-4007-27",
+       "FG",
+       "Rewetting drops A"
+      ],
+      [
+       "FG-3008",
+       "99101-4008-49",
+       "FG",
+       "Multipurpose lens solution B"
+      ],
+      [
+       "FG-3009",
+       "99101-4009-72",
+       "FG",
+       "Hydrogen peroxide lens care B"
+      ],
+      [
+       "FG-3010",
+       "99101-4010-28",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic B"
+      ],
+      [
+       "FG-3011",
+       "99101-4011-13",
+       "FG",
+       "Dispersive viscoelastic B"
+      ],
+      [
+       "FG-3012",
+       "99101-4012-39",
+       "FG",
+       "Ocular vitamin softgels B"
+      ],
+      [
+       "FG-3013",
+       "99101-4013-49",
+       "FG",
+       "Omega-3 eye health capsules B"
+      ],
+      [
+       "FG-3014",
+       "99101-4014-41",
+       "FG",
+       "Rewetting drops B"
+      ],
+      [
+       "FG-3015",
+       "99101-4015-82",
+       "FG",
+       "Multipurpose lens solution C"
+      ],
+      [
+       "FG-3016",
+       "99101-4016-15",
+       "FG",
+       "Hydrogen peroxide lens care C"
+      ],
+      [
+       "FG-3017",
+       "99101-4017-97",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic C"
+      ],
+      [
+       "FG-3018",
+       "99101-4018-34",
+       "FG",
+       "Dispersive viscoelastic C"
+      ],
+      [
+       "FG-3019",
+       "99101-4019-33",
+       "FG",
+       "Ocular vitamin softgels C"
+      ],
+      [
+       "FG-3020",
+       "99101-4020-10",
+       "FG",
+       "Omega-3 eye health capsules C"
+      ],
+      [
+       "FG-3021",
+       "99101-4021-27",
+       "FG",
+       "Rewetting drops C"
+      ],
+      [
+       "FG-3022",
+       "99101-4022-28",
+       "FG",
+       "Multipurpose lens solution D"
+      ],
+      [
+       "FG-3023",
+       "99101-4023-15",
+       "FG",
+       "Hydrogen peroxide lens care D"
+      ],
+      [
+       "FG-3024",
+       "99101-4024-56",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic D"
+      ],
+      [
+       "FG-3025",
+       "99101-4025-21",
+       "FG",
+       "Dispersive viscoelastic D"
+      ],
+      [
+       "FG-3026",
+       "99101-4026-24",
+       "FG",
+       "Ocular vitamin softgels D"
+      ],
+      [
+       "FG-3027",
+       "99101-4027-30",
+       "FG",
+       "Omega-3 eye health capsules D"
+      ],
+      [
+       "FG-3028",
+       "99101-4028-94",
+       "FG",
+       "Rewetting drops D"
+      ],
+      [
+       "FG-3029",
+       "99101-4029-36",
+       "FG",
+       "Multipurpose lens solution E"
+      ],
+      [
+       "FG-3030",
+       "99101-4030-63",
+       "FG",
+       "Hydrogen peroxide lens care E"
+      ],
+      [
+       "FG-3031",
+       "99101-4031-19",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic E"
+      ],
+      [
+       "FG-3032",
+       "99101-4032-45",
+       "FG",
+       "Dispersive viscoelastic E"
+      ],
+      [
+       "FG-3033",
+       "99101-4033-35",
+       "FG",
+       "Ocular vitamin softgels E"
+      ],
+      [
+       "FG-3034",
+       "99101-4034-13",
+       "FG",
+       "Omega-3 eye health capsules E"
+      ],
+      [
+       "FG-3035",
+       "99101-4035-72",
+       "FG",
+       "Rewetting drops E"
+      ],
+      [
+       "FG-3036",
+       "99101-4036-22",
+       "FG",
+       "Multipurpose lens solution F"
+      ],
+      [
+       "FG-3037",
+       "99101-4037-27",
+       "FG",
+       "Hydrogen peroxide lens care F"
+      ],
+      [
+       "FG-3038",
+       "99101-4038-34",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic F"
+      ],
+      [
+       "FG-3039",
+       "99101-4039-13",
+       "FG",
+       "Dispersive viscoelastic F"
+      ],
+      [
+       "FG-3040",
+       "99101-4040-86",
+       "FG",
+       "Ocular vitamin softgels F"
+      ],
+      [
+       "FG-3041",
+       "99101-4041-97",
+       "FG",
+       "Omega-3 eye health capsules F"
+      ],
+      [
+       "FG-3042",
+       "99101-4042-37",
+       "FG",
+       "Rewetting drops F"
+      ],
+      [
+       "FG-3043",
+       "99101-4043-75",
+       "FG",
+       "Multipurpose lens solution G"
+      ],
+      [
+       "FG-3044",
+       "99101-4044-45",
+       "FG",
+       "Hydrogen peroxide lens care G"
+      ],
+      [
+       "FG-3045",
+       "99101-4045-37",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic G"
+      ],
+      [
+       "FG-3046",
+       "99101-4046-56",
+       "FG",
+       "Dispersive viscoelastic G"
+      ],
+      [
+       "FG-3047",
+       "99101-4047-23",
+       "FG",
+       "Ocular vitamin softgels G"
+      ],
+      [
+       "FG-3048",
+       "99101-4048-58",
+       "FG",
+       "Omega-3 eye health capsules G"
+      ],
+      [
+       "FG-3049",
+       "99101-4049-58",
+       "FG",
+       "Rewetting drops G"
+      ],
+      [
+       "FG-3050",
+       "99101-4050-30",
+       "FG",
+       "Multipurpose lens solution H"
+      ],
+      [
+       "FG-3051",
+       "99101-4051-67",
+       "FG",
+       "Hydrogen peroxide lens care H"
+      ],
+      [
+       "FG-3052",
+       "99101-4052-94",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic H"
+      ],
+      [
+       "FG-3053",
+       "99101-4053-75",
+       "FG",
+       "Dispersive viscoelastic H"
+      ],
+      [
+       "FG-3054",
+       "99101-4054-83",
+       "FG",
+       "Ocular vitamin softgels H"
+      ],
+      [
+       "FG-3055",
+       "99101-4055-80",
+       "FG",
+       "Omega-3 eye health capsules H"
+      ],
+      [
+       "FG-3056",
+       "99101-4056-24",
+       "FG",
+       "Rewetting drops H"
+      ],
+      [
+       "FG-3057",
+       "99101-4057-39",
+       "FG",
+       "Multipurpose lens solution I"
+      ],
+      [
+       "FG-3058",
+       "99101-4058-43",
+       "FG",
+       "Hydrogen peroxide lens care I"
+      ],
+      [
+       "FG-3059",
+       "99101-4059-96",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic I"
+      ],
+      [
+       "FG-3060",
+       "99101-4060-85",
+       "FG",
+       "Dispersive viscoelastic I"
+      ],
+      [
+       "FG-3061",
+       "99101-4061-53",
+       "FG",
+       "Ocular vitamin softgels I"
+      ],
+      [
+       "FG-3062",
+       "99101-4062-60",
+       "FG",
+       "Omega-3 eye health capsules I"
+      ],
+      [
+       "FG-3063",
+       "99101-4063-25",
+       "FG",
+       "Rewetting drops I"
+      ],
+      [
+       "FG-3064",
+       "99101-4064-11",
+       "FG",
+       "Multipurpose lens solution J"
+      ],
+      [
+       "FG-3065",
+       "99101-4065-69",
+       "FG",
+       "Hydrogen peroxide lens care J"
+      ],
+      [
+       "FG-3066",
+       "99101-4066-38",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic J"
+      ],
+      [
+       "FG-3067",
+       "99101-4067-14",
+       "FG",
+       "Dispersive viscoelastic J"
+      ],
+      [
+       "FG-3068",
+       "99101-4068-35",
+       "FG",
+       "Ocular vitamin softgels J"
+      ],
+      [
+       "FG-3069",
+       "99101-4069-20",
+       "FG",
+       "Omega-3 eye health capsules J"
+      ],
+      [
+       "FG-3070",
+       "99101-4070-76",
+       "FG",
+       "Rewetting drops J"
+      ],
+      [
+       "FG-3071",
+       "99101-4071-70",
+       "FG",
+       "Multipurpose lens solution K"
+      ],
+      [
+       "FG-3072",
+       "99101-4072-53",
+       "FG",
+       "Hydrogen peroxide lens care K"
+      ],
+      [
+       "FG-3073",
+       "99101-4073-52",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic K"
+      ],
+      [
+       "FG-3074",
+       "99101-4074-37",
+       "FG",
+       "Dispersive viscoelastic K"
+      ],
+      [
+       "FG-3075",
+       "99101-4075-93",
+       "FG",
+       "Ocular vitamin softgels K"
+      ],
+      [
+       "FG-3076",
+       "99101-4076-99",
+       "FG",
+       "Omega-3 eye health capsules K"
+      ],
+      [
+       "FG-3077",
+       "99101-4077-62",
+       "FG",
+       "Rewetting drops K"
+      ],
+      [
+       "FG-3078",
+       "99101-4078-60",
+       "FG",
+       "Multipurpose lens solution L"
+      ],
+      [
+       "FG-3079",
+       "99101-4079-28",
+       "FG",
+       "Hydrogen peroxide lens care L"
+      ],
+      [
+       "FG-3080",
+       "99101-4080-55",
+       "FG",
+       "Sodium hyaluronate 1% viscoelastic L"
+      ]
+     ],
+     "row_count": 85,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.311,
+     "rows_returned": 85,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT x.MATERIAL_ID, x.NDC, m.MATERIAL_TYP, m.MATERIAL_DESC FROM dbo.MATERIAL_NDC_XREF x LEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID = x.MATERIAL_ID ORDER BY x.MATERIAL_ID",
+       "rows_returned": 85,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:27.492+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01XVfJursXjM9tnunbhyegen",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT MATERIAL_ID, DC_ID, COUNT(*) AS n, COUNT(DISTINCT SHIP_ID) AS n_ids, SUM(UNITS) AS units, MIN(UNITS) AS min_u, MAX(UNITS) AS max_u, SUM(CASE WHEN WHSLR_ID IS NULL THEN 1 ELSE 0 END) AS null_whslr FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID, DC_ID ORDER BY MATERIAL_ID, DC_ID"
+   },
+   "started_at": "2026-11-26T21:57:27.801+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "MATERIAL_ID",
+      "DC_ID",
+      "n",
+      "n_ids",
+      "units",
+      "min_u",
+      "max_u",
+      "null_whslr"
+     ],
+     "rows": [
+      [
+       "FG-1001",
+       "DC-CENTRAL",
+       130,
+       130,
+       2014,
+       10,
+       21,
+       0
+      ],
+      [
+       "FG-1001",
+       "DC-EAST",
+       130,
+       130,
+       4403,
+       21,
+       56,
+       0
+      ],
+      [
+       "FG-1001",
+       "DC-WEST",
+       65,
+       65,
+       871,
+       7,
+       18,
+       0
+      ],
+      [
+       "FG-1002",
+       "DC-CENTRAL",
+       130,
+       130,
+       978,
+       5,
+       13,
+       0
+      ],
+      [
+       "FG-1002",
+       "DC-EAST",
+       130,
+       130,
+       2213,
+       11,
+       25,
+       0
+      ],
+      [
+       "FG-1002",
+       "DC-WEST",
+       65,
+       65,
+       431,
+       4,
+       10,
+       0
+      ],
+      [
+       "FG-1003",
+       "DC-CENTRAL",
+       130,
+       130,
+       1019,
+       5,
+       12,
+       0
+      ],
+      [
+       "FG-1003",
+       "DC-EAST",
+       130,
+       130,
+       2389,
+       10,
+       31,
+       0
+      ],
+      [
+       "FG-1003",
+       "DC-WEST",
+       65,
+       65,
+       445,
+       4,
+       11,
+       0
+      ],
+      [
+       "FG-2001",
+       "DC-CENTRAL",
+       130,
+       130,
+       834,
+       3,
+       9,
+       0
+      ],
+      [
+       "FG-2001",
+       "DC-EAST",
+       130,
+       130,
+       1955,
+       8,
+       23,
+       0
+      ],
+      [
+       "FG-2001",
+       "DC-WEST",
+       65,
+       65,
+       359,
+       3,
+       10,
+       0
+      ],
+      [
+       "FG-2002",
+       "DC-CENTRAL",
+       130,
+       130,
+       366,
+       1,
+       5,
+       0
+      ],
+      [
+       "FG-2002",
+       "DC-EAST",
+       130,
+       130,
+       809,
+       3,
+       10,
+       0
+      ],
+      [
+       "FG-2002",
+       "DC-WEST",
+       65,
+       65,
+       141,
+       1,
+       3,
+       0
+      ]
+     ],
+     "row_count": 15,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.24,
+     "rows_returned": 15,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT MATERIAL_ID, DC_ID, COUNT(*) AS n, COUNT(DISTINCT SHIP_ID) AS n_ids, SUM(UNITS) AS units, MIN(UNITS) AS min_u, MAX(UNITS) AS max_u, SUM(CASE WHEN WHSLR_ID IS NULL THEN 1 ELSE 0 END) AS null_whslr FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID, DC_ID ORDER BY MATERIAL_ID, DC_ID",
+       "rows_returned": 15,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:27.801+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01VxLnDqCQb5sfvqhMH1rbYj",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT prod_ndc11, chnl_cd, COUNT(*) n, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) wks, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' GROUP BY prod_ndc11, chnl_cd ORDER BY prod_ndc11, chnl_cd"
+   },
+   "started_at": "2026-11-26T21:57:28.041+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "prod_ndc11",
+      "chnl_cd",
+      "n",
+      "trx",
+      "wks",
+      "mn",
+      "mx"
+     ],
+     "rows": [
+      [
+       "99101010105",
+       "C",
+       3370,
+       3617,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010105",
+       "D",
+       1736,
+       1796,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010105",
+       "H",
+       438,
+       446,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010105",
+       "M",
+       307,
+       312,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010105",
+       "MM",
+       692,
+       696,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010105",
+       "X",
+       366,
+       374,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "C",
+       1765,
+       1837,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "D",
+       892,
+       902,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "H",
+       215,
+       217,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "M",
+       142,
+       143,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "MM",
+       346,
+       350,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101010110",
+       "X",
+       186,
+       191,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "C",
+       1811,
+       1867,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "D",
+       945,
+       964,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "H",
+       225,
+       227,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "M",
+       140,
+       140,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "MM",
+       378,
+       381,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101020205",
+       "X",
+       214,
+       217,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "C",
+       1466,
+       1566,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "D",
+       744,
+       762,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "H",
+       209,
+       213,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "M",
+       133,
+       135,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "MM",
+       281,
+       285,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030325",
+       "X",
+       160,
+       167,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "C",
+       632,
+       646,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "D",
+       331,
+       333,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "H",
+       70,
+       71,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "M",
+       50,
+       52,
+       12,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "MM",
+       126,
+       128,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99101030350",
+       "X",
+       70,
+       72,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "C",
+       5189,
+       5803,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "D",
+       2956,
+       3118,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "H",
+       729,
+       750,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "M",
+       469,
+       479,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "MM",
+       1151,
+       1180,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99201011005",
+       "X",
+       645,
+       694,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "C",
+       3164,
+       3361,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "D",
+       1718,
+       1773,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "H",
+       433,
+       438,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "M",
+       278,
+       285,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "MM",
+       727,
+       739,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99202012005",
+       "X",
+       395,
+       405,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "C",
+       2209,
+       2304,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "D",
+       1142,
+       1168,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "H",
+       277,
+       280,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "M",
+       211,
+       211,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "MM",
+       464,
+       468,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99203013005",
+       "X",
+       248,
+       252,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "C",
+       2056,
+       2222,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "D",
+       1154,
+       1211,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "H",
+       259,
+       264,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "M",
+       175,
+       178,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "MM",
+       441,
+       448,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99204021025",
+       "X",
+       230,
+       247,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "C",
+       1268,
+       1356,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "D",
+       696,
+       717,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "H",
+       151,
+       154,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "M",
+       138,
+       138,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "MM",
+       307,
+       310,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99205022005",
+       "X",
+       135,
+       138,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "C",
+       4284,
+       4709,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "D",
+       2401,
+       2514,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "H",
+       552,
+       572,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "M",
+       416,
+       422,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "MM",
+       941,
+       963,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99301014005",
+       "X",
+       472,
+       499,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "C",
+       3157,
+       3638,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "D",
+       1747,
+       1879,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "H",
+       429,
+       442,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "M",
+       305,
+       310,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "MM",
+       683,
+       703,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ],
+      [
+       "99302023025",
+       "X",
+       373,
+       413,
+       13,
+       "2026-01-02",
+       "2026-03-27"
+      ]
+     ],
+     "row_count": 72,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.551,
+     "rows_returned": 72,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT prod_ndc11, chnl_cd, COUNT(*) n, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) wks, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' GROUP BY prod_ndc11, chnl_cd ORDER BY prod_ndc11, chnl_cd",
+       "rows_returned": 72,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:28.041+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01SNu8uUfFpTkR934dcNncoC",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT DC_ID, MIN(SHIP_DT) AS first_dt, MAX(SHIP_DT) AS last_dt, COUNT(DISTINCT SHIP_DT) AS n_dates, COUNT(DISTINCT WHSLR_ID) AS n_whslr, SUM(CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN 1 ELSE 0 END) AS n_in_window, COUNT(DISTINCT CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN SHIP_DT END) AS dates_in_window FROM dbo.WHSLR_SHIP GROUP BY DC_ID"
+   },
+   "started_at": "2026-11-26T21:57:38.970+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "DC_ID",
+      "first_dt",
+      "last_dt",
+      "n_dates",
+      "n_whslr",
+      "n_in_window",
+      "dates_in_window"
+     ],
+     "rows": [
+      [
+       "DC-EAST",
+       "2025-09-29",
+       "2026-09-29",
+       262,
+       2,
+       650,
+       65
+      ],
+      [
+       "DC-CENTRAL",
+       "2025-09-29",
+       "2026-09-29",
+       262,
+       2,
+       650,
+       65
+      ],
+      [
+       "DC-WEST",
+       "2025-09-29",
+       "2026-09-29",
+       262,
+       1,
+       325,
+       65
+      ]
+     ],
+     "row_count": 3,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.326,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT DC_ID, MIN(SHIP_DT) AS first_dt, MAX(SHIP_DT) AS last_dt, COUNT(DISTINCT SHIP_DT) AS n_dates, COUNT(DISTINCT WHSLR_ID) AS n_whslr, SUM(CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN 1 ELSE 0 END) AS n_in_window, COUNT(DISTINCT CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN SHIP_DT END) AS dates_in_window FROM dbo.WHSLR_SHIP GROUP BY DC_ID",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:38.972+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_0197ZzCn4zQEW8EBVCA66mhH",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT COUNT(*) AS n, COUNT(DISTINCT wk_end_dt, prscrbr_me, prod_ndc11, plan_id, chnl_cd) AS n_keys FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' AND prod_ndc11 LIKE '99101%'"
+   },
+   "started_at": "2026-11-26T21:57:39.296+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "n",
+      "n_keys"
+     ],
+     "rows": [
+      [
+       18440,
+       18440
+      ]
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.505,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT COUNT(*) AS n, COUNT(DISTINCT wk_end_dt, prscrbr_me, prod_ndc11, plan_id, chnl_cd) AS n_keys FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' AND prod_ndc11 LIKE '99101%'",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:39.296+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01SXtezFMAsZfunP4XrJUJGL",
+   "name": "uc_get_reference",
+   "input": {
+    "set_name": "ndc_crosswalk"
+   },
+   "started_at": "2026-11-26T21:57:39.801+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_reference",
+     "columns": [
+      "set_name",
+      "key_value",
+      "row_json"
+     ],
+     "rows": [
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3001\",\"material\":\"Multipurpose lens solution A\",\"fabric_ndc\":\"99101-4001-46\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3002\",\"material\":\"Hydrogen peroxide lens care A\",\"fabric_ndc\":\"99101-4002-14\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3003\",\"material\":\"Sodium hyaluronate 1% viscoelastic A\",\"fabric_ndc\":\"99101-4003-77\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3004\",\"material\":\"Dispersive viscoelastic A\",\"fabric_ndc\":\"99101-4004-31\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3005\",\"material\":\"Ocular vitamin softgels A\",\"fabric_ndc\":\"99101-4005-41\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3006\",\"material\":\"Omega-3 eye health capsules A\",\"fabric_ndc\":\"99101-4006-56\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3007\",\"material\":\"Rewetting drops A\",\"fabric_ndc\":\"99101-4007-27\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3008\",\"material\":\"Multipurpose lens solution B\",\"fabric_ndc\":\"99101-4008-49\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3009\",\"material\":\"Hydrogen peroxide lens care B\",\"fabric_ndc\":\"99101-4009-72\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3010\",\"material\":\"Sodium hyaluronate 1% viscoelastic B\",\"fabric_ndc\":\"99101-4010-28\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3011\",\"material\":\"Dispersive viscoelastic B\",\"fabric_ndc\":\"99101-4011-13\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3012\",\"material\":\"Ocular vitamin softgels B\",\"fabric_ndc\":\"99101-4012-39\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3013\",\"material\":\"Omega-3 eye health capsules B\",\"fabric_ndc\":\"99101-4013-49\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3014\",\"material\":\"Rewetting drops B\",\"fabric_ndc\":\"99101-4014-41\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3015\",\"material\":\"Multipurpose lens solution C\",\"fabric_ndc\":\"99101-4015-82\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3016\",\"material\":\"Hydrogen peroxide lens care C\",\"fabric_ndc\":\"99101-4016-15\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3017\",\"material\":\"Sodium hyaluronate 1% viscoelastic C\",\"fabric_ndc\":\"99101-4017-97\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3018\",\"material\":\"Dispersive viscoelastic C\",\"fabric_ndc\":\"99101-4018-34\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3019\",\"material\":\"Ocular vitamin softgels C\",\"fabric_ndc\":\"99101-4019-33\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3020\",\"material\":\"Omega-3 eye health capsules C\",\"fabric_ndc\":\"99101-4020-10\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3021\",\"material\":\"Rewetting drops C\",\"fabric_ndc\":\"99101-4021-27\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3022\",\"material\":\"Multipurpose lens solution D\",\"fabric_ndc\":\"99101-4022-28\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3023\",\"material\":\"Hydrogen peroxide lens care D\",\"fabric_ndc\":\"99101-4023-15\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3024\",\"material\":\"Sodium hyaluronate 1% viscoelastic D\",\"fabric_ndc\":\"99101-4024-56\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3025\",\"material\":\"Dispersive viscoelastic D\",\"fabric_ndc\":\"99101-4025-21\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3026\",\"material\":\"Ocular vitamin softgels D\",\"fabric_ndc\":\"99101-4026-24\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3027\",\"material\":\"Omega-3 eye health capsules D\",\"fabric_ndc\":\"99101-4027-30\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3028\",\"material\":\"Rewetting drops D\",\"fabric_ndc\":\"99101-4028-94\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3029\",\"material\":\"Multipurpose lens solution E\",\"fabric_ndc\":\"99101-4029-36\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3030\",\"material\":\"Hydrogen peroxide lens care E\",\"fabric_ndc\":\"99101-4030-63\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3031\",\"material\":\"Sodium hyaluronate 1% viscoelastic E\",\"fabric_ndc\":\"99101-4031-19\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3032\",\"material\":\"Dispersive viscoelastic E\",\"fabric_ndc\":\"99101-4032-45\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3033\",\"material\":\"Ocular vitamin softgels E\",\"fabric_ndc\":\"99101-4033-35\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3034\",\"material\":\"Omega-3 eye health capsules E\",\"fabric_ndc\":\"99101-4034-13\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3035\",\"material\":\"Rewetting drops E\",\"fabric_ndc\":\"99101-4035-72\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3036\",\"material\":\"Multipurpose lens solution F\",\"fabric_ndc\":\"99101-4036-22\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3037\",\"material\":\"Hydrogen peroxide lens care F\",\"fabric_ndc\":\"99101-4037-27\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3038\",\"material\":\"Sodium hyaluronate 1% viscoelastic F\",\"fabric_ndc\":\"99101-4038-34\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3039\",\"material\":\"Dispersive viscoelastic F\",\"fabric_ndc\":\"99101-4039-13\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3040\",\"material\":\"Ocular vitamin softgels F\",\"fabric_ndc\":\"99101-4040-86\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3041\",\"material\":\"Omega-3 eye health capsules F\",\"fabric_ndc\":\"99101-4041-97\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3042\",\"material\":\"Rewetting drops F\",\"fabric_ndc\":\"99101-4042-37\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3043\",\"material\":\"Multipurpose lens solution G\",\"fabric_ndc\":\"99101-4043-75\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3044\",\"material\":\"Hydrogen peroxide lens care G\",\"fabric_ndc\":\"99101-4044-45\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3045\",\"material\":\"Sodium hyaluronate 1% viscoelastic G\",\"fabric_ndc\":\"99101-4045-37\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3046\",\"material\":\"Dispersive viscoelastic G\",\"fabric_ndc\":\"99101-4046-56\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3047\",\"material\":\"Ocular vitamin softgels G\",\"fabric_ndc\":\"99101-4047-23\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3048\",\"material\":\"Omega-3 eye health capsules G\",\"fabric_ndc\":\"99101-4048-58\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3049\",\"material\":\"Rewetting drops G\",\"fabric_ndc\":\"99101-4049-58\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3050\",\"material\":\"Multipurpose lens solution H\",\"fabric_ndc\":\"99101-4050-30\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3051\",\"material\":\"Hydrogen peroxide lens care H\",\"fabric_ndc\":\"99101-4051-67\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3052\",\"material\":\"Sodium hyaluronate 1% viscoelastic H\",\"fabric_ndc\":\"99101-4052-94\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3053\",\"material\":\"Dispersive viscoelastic H\",\"fabric_ndc\":\"99101-4053-75\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3054\",\"material\":\"Ocular vitamin softgels H\",\"fabric_ndc\":\"99101-4054-83\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3055\",\"material\":\"Omega-3 eye health capsules H\",\"fabric_ndc\":\"99101-4055-80\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3056\",\"material\":\"Rewetting drops H\",\"fabric_ndc\":\"99101-4056-24\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3057\",\"material\":\"Multipurpose lens solution I\",\"fabric_ndc\":\"99101-4057-39\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3058\",\"material\":\"Hydrogen peroxide lens care I\",\"fabric_ndc\":\"99101-4058-43\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3059\",\"material\":\"Sodium hyaluronate 1% viscoelastic I\",\"fabric_ndc\":\"99101-4059-96\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3060\",\"material\":\"Dispersive viscoelastic I\",\"fabric_ndc\":\"99101-4060-85\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3061\",\"material\":\"Ocular vitamin softgels I\",\"fabric_ndc\":\"99101-4061-53\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3062\",\"material\":\"Omega-3 eye health capsules I\",\"fabric_ndc\":\"99101-4062-60\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3063\",\"material\":\"Rewetting drops I\",\"fabric_ndc\":\"99101-4063-25\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3064\",\"material\":\"Multipurpose lens solution J\",\"fabric_ndc\":\"99101-4064-11\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3065\",\"material\":\"Hydrogen peroxide lens care J\",\"fabric_ndc\":\"99101-4065-69\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3066\",\"material\":\"Sodium hyaluronate 1% viscoelastic J\",\"fabric_ndc\":\"99101-4066-38\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3067\",\"material\":\"Dispersive viscoelastic J\",\"fabric_ndc\":\"99101-4067-14\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3068\",\"material\":\"Ocular vitamin softgels J\",\"fabric_ndc\":\"99101-4068-35\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3069\",\"material\":\"Omega-3 eye health capsules J\",\"fabric_ndc\":\"99101-4069-20\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3070\",\"material\":\"Rewetting drops J\",\"fabric_ndc\":\"99101-4070-76\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3071\",\"material\":\"Multipurpose lens solution K\",\"fabric_ndc\":\"99101-4071-70\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3072\",\"material\":\"Hydrogen peroxide lens care K\",\"fabric_ndc\":\"99101-4072-53\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3073\",\"material\":\"Sodium hyaluronate 1% viscoelastic K\",\"fabric_ndc\":\"99101-4073-52\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3074\",\"material\":\"Dispersive viscoelastic K\",\"fabric_ndc\":\"99101-4074-37\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3075\",\"material\":\"Ocular vitamin softgels K\",\"fabric_ndc\":\"99101-4075-93\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3076\",\"material\":\"Omega-3 eye health capsules K\",\"fabric_ndc\":\"99101-4076-99\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3077\",\"material\":\"Rewetting drops K\",\"fabric_ndc\":\"99101-4077-62\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3078\",\"material\":\"Multipurpose lens solution L\",\"fabric_ndc\":\"99101-4078-60\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3079\",\"material\":\"Hydrogen peroxide lens care L\",\"fabric_ndc\":\"99101-4079-28\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": null,
+       "row_json": "{\"material_id\":\"FG-3080\",\"material\":\"Sodium hyaluronate 1% viscoelastic L\",\"fabric_ndc\":\"99101-4080-55\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": "CYCLOSPORINE OS",
+       "row_json": "{\"material_id\":\"FG-1003\",\"material\":\"Cyclosporine 0.05% ophthalmic emulsion 5 mL\",\"fabric_ndc\":\"99101-0202-05\",\"databricks_ndc11\":\"99101020205\",\"brand\":\"CYCLOSPORINE OS\",\"pack\":\"0.05% 5 mL\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": "LACRIVIA",
+       "row_json": "{\"material_id\":\"FG-1001\",\"material\":\"Lacrivia 0.1% ophthalmic emulsion 5 mL\",\"fabric_ndc\":\"99101-0101-05\",\"databricks_ndc11\":\"99101010105\",\"brand\":\"LACRIVIA\",\"pack\":\"0.1% 5 mL\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": "LACRIVIA",
+       "row_json": "{\"material_id\":\"FG-1002\",\"material\":\"Lacrivia 0.1% ophthalmic emulsion 10 mL\",\"fabric_ndc\":\"99101-0101-10\",\"databricks_ndc11\":\"99101010110\",\"brand\":\"LACRIVIA\",\"pack\":\"0.1% 10 mL\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": "OCULON",
+       "row_json": "{\"material_id\":\"FG-2001\",\"material\":\"Oculon 0.005% ophthalmic solution 2.5 mL\",\"fabric_ndc\":\"99101-0303-25\",\"databricks_ndc11\":\"99101030325\",\"brand\":\"OCULON\",\"pack\":\"0.005% 2.5 mL\"}"
+      },
+      {
+       "set_name": "ndc_crosswalk",
+       "key_value": "OCULON",
+       "row_json": "{\"material_id\":\"FG-2002\",\"material\":\"Oculon 0.005% ophthalmic solution 5 mL\",\"fabric_ndc\":\"99101-0303-50\",\"databricks_ndc11\":\"99101030350\",\"brand\":\"OCULON\",\"pack\":\"0.005% 5 mL\"}"
+      }
+     ],
+     "row_count": 85,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 14.923,
+     "rows_returned": 85,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_reference('ndc_crosswalk', NULL)",
+       "rows_returned": 85,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:39.802+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01Afecu6YhPdnhFPmWxih7cP",
+   "name": "uc_get_reference",
+   "input": {
+    "set_name": "dc_service_regions"
+   },
+   "started_at": "2026-11-26T21:57:54.724+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_reference",
+     "columns": [
+      "set_name",
+      "key_value",
+      "row_json"
+     ],
+     "rows": [
+      {
+       "set_name": "dc_service_regions",
+       "key_value": "DC-CENTRAL",
+       "row_json": "{\"dc_id\": \"DC-CENTRAL\", \"states\": [\"IL\", \"TX\", \"MN\", \"CO\"]}"
+      },
+      {
+       "set_name": "dc_service_regions",
+       "key_value": "DC-EAST",
+       "row_json": "{\"dc_id\": \"DC-EAST\", \"states\": [\"NY\", \"NJ\", \"PA\", \"MA\", \"FL\", \"GA\", \"NC\", \"OH\"]}"
+      },
+      {
+       "set_name": "dc_service_regions",
+       "key_value": "DC-WEST",
+       "row_json": "{\"dc_id\": \"DC-WEST\", \"states\": [\"AZ\", \"CA\", \"WA\"]}"
+      }
+     ],
+     "row_count": 3,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 2.025,
+     "rows_returned": 3,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_reference('dc_service_regions', NULL)",
+       "rows_returned": 3,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T21:57:54.725+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSrgQKEggUEAEYAjgBQgh0aGlua2luZxIMTD+d8mn3WGtQm+ThGgzt5pVs9ghDMYlSAkwiMOK2UKgwhiOeTIvM/TKd7iGKP8NOs8c0Hzwounjlo+bYS59GbYbJBRdd+5ot4ZWP5CrJA5zKj/uOolJZpcqjb+3BwEu2gvHWJ6H74s53TvoduIMxGip2r1/0iDCTejNwvHcbBvhbNxNieor8Lxs5GEa4A6xAOnk1XjV9Akmldjx5beZ8jL7Ud0a7HzbYXluFiChPQma8obZIDnNy4mM7BIgE2VkE/mELpAM8PIiRieuk0KsXUrPR4/3x2LRmXkHIgMDZ81kGNJ6pOPWRHiAfQzTpcdnT4FMPJlBNU6PBfPRpd8FjummWynNNyvKtI3uSp+8ZF9YzgtLWKfkytkP3sIGVfuXaQtRwUn2SvFquhDkpTi4VfpaCRoWgQGOx0/Nw5Ly559F6TMvJCC54LEamquzl6j84t5u7XtLE7Vuia6GIIqtwnw9+ecL2w2jT/wXar+TbntWAUX2q1+be/mLstQCLK24HlAyPzu7e1Z35+YJ5d3l9ti6jS6ikL6KzB/5NF5vgHiyx3vh8isl4YTUG5eg8cbnRxFntXG2a5YYbsfhOZJfhVPwDyiF2blnv8xktYSnasaC+QqIaTWoEe/wTRDA2M+02q7fCuXoqBt7/SN7KNU86uma5TenUgl7597qQiBOuvnuXXEmlQfesgDRgHi22Ha7MlT6dYWcQiTMYAQ==",
+     "thinking": "I'll start by using genie_ask as instructed.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01NhbFJ8YWQBm5zmUPH86DM1",
+     "input": {
+      "question": "For each finished good, compare units shipped from all DCs to wholesalers with TRx over the same 13 weeks: shipments dated 2025-12-27 through 2026-03-27 against TRx in the 13 weeks ending 2026-01-02 through 2026-03-27, all channels. Give the ratio of shipped units to TRx for each finished good, and say which finished goods shipped fewer units than were dispensed.",
+      "role": "SUPPLY_PLANNER"
+     },
+     "name": "genie_ask",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01DYHNL6sqzjaaGoHSkM7p81",
+     "input": {
+      "set_name": "prior_decisions"
+     },
+     "name": "uc_get_reference",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01NhbFJ8YWQBm5zmUPH86DM1",
+     "content": "{\"result\": {\"text\": \"Across the **5 finished goods** in the results, only **Lacrivia 0.1% ophthalmic emulsion 10 mL** shipped fewer units than were dispensed, with **3,622** units shipped versus **3,640** TRx, a shipped-units-to-TRx ratio of **0.9951**. The other 4 finished goods all shipped slightly more units than TRx, with ratios ranging from **1.0064** to **1.0150**, so the overall gap versus dispensing was very small in either direction.\", \"sql\": [\"WITH `shipments` AS (\\n  SELECT\\n    `ws`.`MATERIAL_ID` AS `material_id`,\\n    SUM(`ws`.`UNITS`) AS `shipped_units`\\n  FROM `supply_demo`.`dbo`.`whslr_ship` AS `ws`\\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\\n    ON `m`.`MATERIAL_ID` = `ws`.`MATERIAL_ID`\\n  WHERE `ws`.`SHIP_DT` BETWEEN DATE'2025-12-27' AND DATE'2026-03-27'\\n    AND `ws`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_TYP` = 'FG'\\n  GROUP BY `ws`.`MATERIAL_ID`\\n),\\n`trx` AS (\\n  SELECT\\n    `mx`.`MATERIAL_ID` AS `material_id`,\\n    SUM(`rx`.`trx_qty`) AS `trx`\\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `rx`\\n  INNER JOIN `supply_demo`.`dbo`.`material_ndc_xref` AS `mx`\\n    ON REPLACE(`mx`.`NDC`, '-', '') = `rx`.`prod_ndc11`\\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\\n    ON `m`.`MATERIAL_ID` = `mx`.`MATERIAL_ID`\\n  WHERE `rx`.`wk_end_dt` BETWEEN DATE'2026-01-02' AND DATE'2026-03-27'\\n    AND `rx`.`prod_ndc11` IS NOT NULL\\n    AND `mx`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_TYP` = 'FG'\\n  GROUP BY `mx`.`MATERIAL_ID`\\n),\\n`fg_dim` AS (\\n  SELECT DISTINCT\\n    `m`.`MATERIAL_ID` AS `material_id`,\\n    `m`.`MATERIAL_DESC` AS `finished_good`\\n  FROM `supply_demo`.`dbo`.`material` AS `m`\\n  WHERE `m`.`MATERIAL_TYP` = 'FG'\\n    AND `m`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_DESC` IS NOT NULL\\n)\\nSELECT\\n  `f`.`material_id`,\\n  `f`.`finished_good`,\\n  COALESCE(`s`.`shipped_units`, 0) AS `shipped_units`,\\n  COALESCE(`t`.`trx`, 0) AS `trx`,\\n  TRY_DIVIDE(COALESCE(`s`.`shipped_units`, 0), COALESCE(`t`.`trx`, 0)) AS `shipped_units_to_trx_ratio`,\\n  CASE\\n    WHEN COALESCE(`s`.`shipped_units`, 0) < COALESCE(`t`.`trx`, 0) THEN true\\n    ELSE false\\n  END AS `shipped_fewer_units_than_dispensed`\\nFROM `fg_dim` AS `f`\\nLEFT JOIN `shipments` AS `s`\\n  ON `f`.`material_id` = `s`.`material_id`\\nLEFT JOIN `trx` AS `t`\\n  ON `f`.`material_id` = `t`.`material_id`\\nWHERE COALESCE(`s`.`shipped_units`, 0) <> 0\\n   OR COALESCE(`t`.`trx`, 0) <> 0\\nORDER BY `shipped_fewer_units_than_dispensed` DESC, `f`.`material_id`\\nLIMIT 200\"], \"columns\": [\"material_id\", \"finished_good\", \"shipped_units\", \"trx\", \"shipped_units_to_trx_ratio\", \"shipped_fewer_units_than_dispensed\"], \"rows\": [[\"FG-1002\", \"Lacrivia 0.1% ophthalmic emulsion 10 mL\", \"3622\", \"3640\", \"0.9950549450549451\", \"true\"], [\"FG-1001\", \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"7288\", \"7241\", \"1.0064908161856096\", \"false\"], [\"FG-1003\", \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\", \"3853\", \"3796\", \"1.0150158061116965\", \"false\"], [\"FG-2001\", \"Oculon 0.005% ophthalmic solution 2.5 mL\", \"3148\", \"3128\", \"1.0063938618925832\", \"false\"], [\"FG-2002\", \"Oculon 0.005% ophthalmic solution 5 mL\", \"1316\", \"1302\", \"1.010752688172043\", \"false\"]], \"truncated\": false, \"conversation_id\": \"01f1e9e435931c2bae4321b484c361e9\", \"message_id\": \"01f1e9e435b9182396a2c634d9cb90e1\"}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 50.468, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH `shipments` AS (\\n  SELECT\\n    `ws`.`MATERIAL_ID` AS `material_id`,\\n    SUM(`ws`.`UNITS`) AS `shipped_units`\\n  FROM `supply_demo`.`dbo`.`whslr_ship` AS `ws`\\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\\n    ON `m`.`MATERIAL_ID` = `ws`.`MATERIAL_ID`\\n  WHERE `ws`.`SHIP_DT` BETWEEN DATE'2025-12-27' AND DATE'2026-03-27'\\n    AND `ws`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_TYP` = 'FG'\\n  GROUP BY `ws`.`MATERIAL_ID`\\n),\\n`trx` AS (\\n  SELECT\\n    `mx`.`MATERIAL_ID` AS `material_id`,\\n    SUM(`rx`.`trx_qty`) AS `trx`\\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly` AS `rx`\\n  INNER JOIN `supply_demo`.`dbo`.`material_ndc_xref` AS `mx`\\n    ON REPLACE(`mx`.`NDC`, '-', '') = `rx`.`prod_ndc11`\\n  INNER JOIN `supply_demo`.`dbo`.`material` AS `m`\\n    ON `m`.`MATERIAL_ID` = `mx`.`MATERIAL_ID`\\n  WHERE `rx`.`wk_end_dt` BETWEEN DATE'2026-01-02' AND DATE'2026-03-27'\\n    AND `rx`.`prod_ndc11` IS NOT NULL\\n    AND `mx`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_TYP` = 'FG'\\n  GROUP BY `mx`.`MATERIAL_ID`\\n),\\n`fg_dim` AS (\\n  SELECT DISTINCT\\n    `m`.`MATERIAL_ID` AS `material_id`,\\n    `m`.`MATERIAL_DESC` AS `finished_good`\\n  FROM `supply_demo`.`dbo`.`material` AS `m`\\n  WHERE `m`.`MATERIAL_TYP` = 'FG'\\n    AND `m`.`MATERIAL_ID` IS NOT NULL\\n    AND `m`.`MATERIAL_DESC` IS NOT NULL\\n)\\nSELECT\\n  `f`.`material_id`,\\n  `f`.`finished_good`,\\n  COALESCE(`s`.`shipped_units`, 0) AS `shipped_units`,\\n  COALESCE(`t`.`trx`, 0) AS `trx`,\\n  TRY_DIVIDE(COALESCE(`s`.`shipped_units`, 0), COALESCE(`t`.`trx`, 0)) AS `shipped_units_to_trx_ratio`,\\n  CASE\\n    WHEN COALESCE(`s`.`shipped_units`, 0) < COALESCE(`t`.`trx`, 0) THEN true\\n    ELSE false\\n  END AS `shipped_fewer_units_than_dispensed`\\nFROM `fg_dim` AS `f`\\nLEFT JOIN `shipments` AS `s`\\n  ON `f`.`material_id` = `s`.`material_id`\\nLEFT JOIN `trx` AS `t`\\n  ON `f`.`material_id` = `t`.`material_id`\\nWHERE COALESCE(`s`.`shipped_units`, 0) <> 0\\n   OR COALESCE(`t`.`trx`, 0) <> 0\\nORDER BY `shipped_fewer_units_than_dispensed` DESC, `f`.`material_id`\\nLIMIT 200\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:56:16.861+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01DYHNL6sqzjaaGoHSkM7p81",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_reference\", \"columns\": [\"set_name\", \"key_value\", \"row_json\"], \"rows\": [{\"set_name\": \"prior_decisions\", \"key_value\": \"DEC-0001\", \"row_json\": \"{\\\"answer\\\": \\\"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\\\", \\\"artifacts_used\\\": [\\\"SUPPLY_DEMO.dbo.PURCH_ORD\\\", \\\"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\\\", \\\"SUPPLY_DEMO.dbo.BOM\\\", \\\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\\\", \\\"pharma_demo.raw_3p.rxt_wkly\\\", \\\"pharma_demo.core.prescriber\\\", \\\"pharma_demo.core.account\\\", \\\"Supplier\\\", \\\"PurchaseOrder\\\", \\\"PackagedProduct\\\", \\\"Account\\\", \\\"Supplier to finished goods (multi-level BOM)\\\", \\\"Material to PackagedProduct (cross-platform)\\\", \\\"PackagedProduct to customers and payers\\\", \\\"run_sql\\\", \\\"trace_supply_exposure\\\"], \\\"id\\\": \\\"DEC-0001\\\", \\\"question\\\": \\\"Which customers are exposed if supplier S-104 misses its next ship date?\\\", \\\"role\\\": \\\"SUPPLY_PLANNER\\\", \\\"sql\\\": [{\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\\\"}, {\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\\\"}, {\\\"platform\\\": \\\"databricks\\\", \\\"sql\\\": \\\"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\\\"}], \\\"when\\\": \\\"2026-09-28T16:42:00Z\\\"}\"}], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.907, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:07.329+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS3QcKEggUEAEYAjgBQgh0aGlua2luZxIM6JrMEihAjIfPeIL/GgzARpoCwXYcRu0Qmu8iMEKMSkf4jMSTVjDsEhpmX9Al1PRCKfn5fb+lcHUSBpuUQ444vJOOZ+OwVV48YVYF4Sr4BqaIdyHvIYbcHmvwoxMiG79K/X/KnkwlmD1VvGcDJQ2zszRBzTGIswREnTUjTfqAZhiGygGjR37oHY0S/ncMgFc73VQTolwwasTN8jVv7gIu/JBPpUDBjB/R4Ih0g+6BgfJ8yXjMY10NrduGaYdhqg5JagjlotJXQzzlLFKZfQCcmYaxoj7Mn2OAOavGR5zfsMM4RSGePZVX7pQ/ig+W9shnRSUDN72x7yJ5fykajTkZV1qLTyKw3MDPfTmlL2/5J144USN0IxzP0riLemaZ1hMn6V7mYYcdWjpu6r6YnnRyIZOP2T+Yi3opxA5dMBozFBZ69YmZq21x9ORQEWoFPb2VolM4fbsAv7liti6n0/uo2gR79Cf7DbXOznn6pMTDHS9QMgJmwZelTq0agjwlD5fvFLvQyfAX+gRwFozfXKQU4oTXIZx/JsIDMb++i5dlwTgA6c75omzh8ec5Kz+5USoeCbfHRSoIJReTbRqeIS+vYYlPsJHMg/sWtPupE9RcG2BMMqVi8fSKA1EjUrK4xdwGIhMfGhFcpQIgllak/A12jU1dqC48OE2NsjMI9sJutOLGzyLhW9LaSWMaUbncW4vSoMemjPTufJnZaImOamTuWMymN82tpBCdlJeWGz91PijYzbJ9c4ipRCgF59F8uq7h4OLhrtLZDABGW61cRkbduIp21PS3vV5DPA7dUoGTW8iOaqDG9gqKVVJqXjjlCw9VG7uR+fzNFrV95t6ppKXDDw6Wk2Y100926sqHrFL7b9UG7Kgb3JR1dW94itKLO7GMPZIKu329tZvjimI1WFNyro6t7KaZmTaFiVZZAFcoPE+OJYrENV7tzNRNkX+5roHhpStZaXxlJTOOvHsIiSkGB0ETQKzY3Y1+tR8n/wT94gtasygXtlOsSI71MMeNQOjvF2xSZ00Tzzqw6Efh9P8FAyN/h5vDemmCTpqLkm9PWYSkTXwt/bO/pnjszEI82NP47YWaf2JuWAC+2OqffZeiCRlQMlKSst2DJaXzfbTcFP40UEJAyuZvh/SZVgZTkXO5z89ObdylY8sSCB4dpPqIxuMLn73DQJiQ38fnPQGbaRYRecSSL0rE8e8zkgqlyZNB3ehnXliyUGGjCUlOsRnM81r3oMKZ/PPaO2nEEu8269Qgyl3Vj123VrZq9OGGHQ4dZ3NGwyxsVBgB",
+     "thinking": "The answer seems plausible but I want to double-check for issues like returns included in shipment data, unit mismatches between cases and eaches, duplicate records, NDC crosswalks with multiple old NDCs per finished good, and possible restatements or channel splits in the TRx data. I should also confirm whether \"all DCs\" is being captured correctly across distribution center rows.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01W9zsBRG6x8MM19CYcdk1yF",
+     "input": {
+      "platform": "fabric",
+      "table": "WHSLR_SHIP"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01HxTVdMkwGSNyUbHwuLjzRx",
+     "input": {
+      "platform": "databricks",
+      "table": "pharma_demo.raw_3p.rxt_wkly"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_016N7bF1qYzJ948gVxpqFSXc",
+     "input": {
+      "platform": "fabric",
+      "table": "MATERIAL_NDC_XREF"
+     },
+     "name": "describe_table",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_018hVYbXTYh3ufxn9t6G5PQa",
+     "input": {
+      "tables": [
+       "pharma_demo.raw_3p.rxt_wkly",
+       "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+       "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+       "SUPPLY_DEMO.dbo.MATERIAL"
+      ],
+      "role": "SUPPLY_PLANNER",
+      "purpose": "Compare aggregate shipped units to TRx by finished good for supply planning"
+     },
+     "name": "uc_check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01W9zsBRG6x8MM19CYcdk1yF",
+     "content": "{\"result\": {\"table\": \"WHSLR_SHIP\", \"comment\": null, \"columns\": [{\"column_name\": \"SHIP_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"NO\", \"comment\": null}, {\"column_name\": \"DC_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"WHSLR_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"SHIP_DT\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"UNITS\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"SHIP_ID\": \"SH000001\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1001\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 38}, {\"SHIP_ID\": \"SH000002\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1002\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 16}, {\"SHIP_ID\": \"SH000003\", \"DC_ID\": \"DC-EAST\", \"WHSLR_ID\": \"W-01\", \"MATERIAL_ID\": \"FG-1003\", \"SHIP_DT\": \"2025-09-29\", \"UNITS\": 20}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.343, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.WHSLR_SHIP\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:16.227+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01HxTVdMkwGSNyUbHwuLjzRx",
+     "content": "{\"result\": {\"table\": \"raw_3p.rxt_wkly\", \"comment\": null, \"columns\": [{\"column_name\": \"wk_end_dt\", \"data_type\": \"DATE\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prscrbr_me\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"prod_ndc11\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"plan_id\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"chnl_cd\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"trx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"nrx_qty\", \"data_type\": \"INT\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99101030325\", \"plan_id\": \"PL1001\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99204021025\", \"plan_id\": \"PL1008\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 1}, {\"wk_end_dt\": \"2025-10-03\", \"prscrbr_me\": \"ME7023970351\", \"prod_ndc11\": \"99205022005\", \"plan_id\": \"PL1049\", \"chnl_cd\": \"C\", \"trx_qty\": 1, \"nrx_qty\": 0}]}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.356, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_demo.raw_3p.rxt_wkly LIMIT 3\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:16.569+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_016N7bF1qYzJ948gVxpqFSXc",
+     "content": "{\"result\": {\"table\": \"MATERIAL_NDC_XREF\", \"comment\": null, \"columns\": [{\"column_name\": \"MATERIAL_ID\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}, {\"column_name\": \"NDC\", \"data_type\": \"STRING\", \"is_nullable\": \"YES\", \"comment\": null}], \"sample_rows\": [{\"MATERIAL_ID\": \"FG-1001\", \"NDC\": \"99101-0101-05\"}, {\"MATERIAL_ID\": \"FG-1002\", \"NDC\": \"99101-0101-10\"}, {\"MATERIAL_ID\": \"FG-1003\", \"NDC\": \"99101-0202-05\"}]}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.224, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT TOP 3 * FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:16.927+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_018hVYbXTYh3ufxn9t6G5PQa",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.check_policy\", \"columns\": [\"decision\", \"role\", \"purpose\", \"purpose_categories\", \"finding\", \"policy\", \"table_name\", \"columns\", \"text\", \"source_agreement\", \"alternative\"], \"rows\": [{\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Compare aggregate shipped units to TRx by finished good for supply planning\", \"purpose_categories\": \"[]\", \"finding\": \"summary\", \"policy\": null, \"table_name\": null, \"columns\": null, \"text\": \"4 table(s) requested.\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Compare aggregate shipped units to TRx by finished good for supply planning\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.raw_3p.rxt_wkly\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Compare aggregate shipped units to TRx by finished good for supply planning\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"supply_demo.dbo.material\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Compare aggregate shipped units to TRx by finished good for supply planning\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"supply_demo.dbo.material_ndc_xref\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Compare aggregate shipped units to TRx by finished good for supply planning\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"supply_demo.dbo.whslr_ship\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}], \"row_count\": 5, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 2.684, \"rows_returned\": 5, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'SUPPLY_DEMO.dbo.WHSLR_SHIP', 'SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF', 'SUPPLY_DEMO.dbo.MATERIAL'), 'SUPPLY_PLANNER', 'Compare aggregate shipped units to TRx by finished good for supply planning')\", \"rows_returned\": 5, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:17.150+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS2wYKEggUEAEYAjgBQgh0aGlua2luZxIMivCAg5b3CNeWkbqAGgyC13CAqjoZ3Uc+ULgiMEzZpZ3oVYdn+F+Vr0h+iQ5lNr+NLaJkfCtgg1y+Ee5UoY/zcL3yn8TJ/ifAo/Dpjir2BRQjxwLGPU3mAYLRiZlT9mJ5bj2jikTGbtlXb04N+rdQa593ZqKLR+naLkVNNoGJR+l1nrpoHpVSy4/zu8bcfpfxewj1S6iu1ny1dxlg7ofN1R+Ny6+WZ2mJvEEkEAa7cEZUTL5z00Kq4AqwZbUCNanZg/OoS1MQOQGUxkQ72YusaAppL6WRKfsOIqaJqRbYQqHRz2V7mnD7iRpZc1YWjszzBw5xHPiNornGkHxhVfuG9k6P/Uzuig8kjFIyKX73KpfG6z0nX9yQhzFLXQAa1VyaSnIpyLWCyq+MSbl28xOenRX48Y7X06ZpRNghs9iZQawtZa8npnB7o93uSu6mTq0EkvRKtOvd0GYjWVLLa/nZEkRWMjN7ZFYAoAtboW0Ix7bSbc64rz7UsgRtkKRxNABf3WUF105NYUM+Wdhi/kORh9zcI1uLw+olqQy/MZCxe/uXm0y8VIO44L6x/GBqEJzccVj4+z0hWbFYXlU8bgOWz4xcHCFvHFuWV2MlUTDGqOnQQPyt/XOVz5qNseFVcpudHz3y+II+G25TqPTxDY6B6FEzEQgsbEfWp1KcxUcHnxjQXiWnK81fVi8SH7v8IZtuwOpeU5VSvjKu4AdLhJwTk6QCp45C8E48+2RYGLsHB25XViN5pNYXcvwHDV1TXvbNVpjrA9h1j66UzFyccfgeYjHV5W12wWkEiD9ylDE7L+QeiVtjfm4Veau1Cc/95JISbJhOGvBvYuq0j7i6OGVNfa/5rYPGiYowuKyiU2h0W6BZTG9VlXbD+KU9LOX6q/7/PAWF0Q9T/vIbR7ZAW7s4wzVJkkJ1v/w7/kveEBmMX9kNGjFp0/nBd1R2/6FKn/xbMXu4IsRur/WDJuzWWh6UTRrUtewUBN34gObe6fiwUV/MCNvPzQ3357Uqd4GiSsHZ8HmjKcrRSmD9mQjWBfEXJw96a/D3M7+nThD0fDD9+9GO5bwC2AlPJ3mee7pXiUz8euMf17BYyuIyoU9wF8LriEO1SgfbGAE=",
+     "thinking": "I should independently verify this by fully checking the crosswalk, shipments by FG and DC, looking for duplicates, NULL DC values, and negative units. I also want to check the TRx rows for different NDC formats like NDC10 or hyphenated versions, look for duplicates in rxt_wkly, and confirm the NDC crosswalk reference set.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01RBf6GGthZSZpX3hQVNKAdn",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT x.MATERIAL_ID, x.NDC, m.MATERIAL_TYP, m.MATERIAL_DESC FROM dbo.MATERIAL_NDC_XREF x LEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID = x.MATERIAL_ID ORDER BY x.MATERIAL_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01XVfJursXjM9tnunbhyegen",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT MATERIAL_ID, DC_ID, COUNT(*) AS n, COUNT(DISTINCT SHIP_ID) AS n_ids, SUM(UNITS) AS units, MIN(UNITS) AS min_u, MAX(UNITS) AS max_u, SUM(CASE WHEN WHSLR_ID IS NULL THEN 1 ELSE 0 END) AS null_whslr FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID, DC_ID ORDER BY MATERIAL_ID, DC_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01VxLnDqCQb5sfvqhMH1rbYj",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT prod_ndc11, chnl_cd, COUNT(*) n, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) wks, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' GROUP BY prod_ndc11, chnl_cd ORDER BY prod_ndc11, chnl_cd"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01RBf6GGthZSZpX3hQVNKAdn",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"NDC\", \"MATERIAL_TYP\", \"MATERIAL_DESC\"], \"rows\": [[\"FG-1001\", \"99101-0101-05\", \"FG\", \"Lacrivia 0.1% ophthalmic emulsion 5 mL\"], [\"FG-1002\", \"99101-0101-10\", \"FG\", \"Lacrivia 0.1% ophthalmic emulsion 10 mL\"], [\"FG-1003\", \"99101-0202-05\", \"FG\", \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\"], [\"FG-2001\", \"99101-0303-25\", \"FG\", \"Oculon 0.005% ophthalmic solution 2.5 mL\"], [\"FG-2002\", \"99101-0303-50\", \"FG\", \"Oculon 0.005% ophthalmic solution 5 mL\"], [\"FG-3001\", \"99101-4001-46\", \"FG\", \"Multipurpose lens solution A\"], [\"FG-3002\", \"99101-4002-14\", \"FG\", \"Hydrogen peroxide lens care A\"], [\"FG-3003\", \"99101-4003-77\", \"FG\", \"Sodium hyaluronate 1% viscoelastic A\"], [\"FG-3004\", \"99101-4004-31\", \"FG\", \"Dispersive viscoelastic A\"], [\"FG-3005\", \"99101-4005-41\", \"FG\", \"Ocular vitamin softgels A\"], [\"FG-3006\", \"99101-4006-56\", \"FG\", \"Omega-3 eye health capsules A\"], [\"FG-3007\", \"99101-4007-27\", \"FG\", \"Rewetting drops A\"], [\"FG-3008\", \"99101-4008-49\", \"FG\", \"Multipurpose lens solution B\"], [\"FG-3009\", \"99101-4009-72\", \"FG\", \"Hydrogen peroxide lens care B\"], [\"FG-3010\", \"99101-4010-28\", \"FG\", \"Sodium hyaluronate 1% viscoelastic B\"], [\"FG-3011\", \"99101-4011-13\", \"FG\", \"Dispersive viscoelastic B\"], [\"FG-3012\", \"99101-4012-39\", \"FG\", \"Ocular vitamin softgels B\"], [\"FG-3013\", \"99101-4013-49\", \"FG\", \"Omega-3 eye health capsules B\"], [\"FG-3014\", \"99101-4014-41\", \"FG\", \"Rewetting drops B\"], [\"FG-3015\", \"99101-4015-82\", \"FG\", \"Multipurpose lens solution C\"], [\"FG-3016\", \"99101-4016-15\", \"FG\", \"Hydrogen peroxide lens care C\"], [\"FG-3017\", \"99101-4017-97\", \"FG\", \"Sodium hyaluronate 1% viscoelastic C\"], [\"FG-3018\", \"99101-4018-34\", \"FG\", \"Dispersive viscoelastic C\"], [\"FG-3019\", \"99101-4019-33\", \"FG\", \"Ocular vitamin softgels C\"], [\"FG-3020\", \"99101-4020-10\", \"FG\", \"Omega-3 eye health capsules C\"], [\"FG-3021\", \"99101-4021-27\", \"FG\", \"Rewetting drops C\"], [\"FG-3022\", \"99101-4022-28\", \"FG\", \"Multipurpose lens solution D\"], [\"FG-3023\", \"99101-4023-15\", \"FG\", \"Hydrogen peroxide lens care D\"], [\"FG-3024\", \"99101-4024-56\", \"FG\", \"Sodium hyaluronate 1% viscoelastic D\"], [\"FG-3025\", \"99101-4025-21\", \"FG\", \"Dispersive viscoelastic D\"], [\"FG-3026\", \"99101-4026-24\", \"FG\", \"Ocular vitamin softgels D\"], [\"FG-3027\", \"99101-4027-30\", \"FG\", \"Omega-3 eye health capsules D\"], [\"FG-3028\", \"99101-4028-94\", \"FG\", \"Rewetting drops D\"], [\"FG-3029\", \"99101-4029-36\", \"FG\", \"Multipurpose lens solution E\"], [\"FG-3030\", \"99101-4030-63\", \"FG\", \"Hydrogen peroxide lens care E\"], [\"FG-3031\", \"99101-4031-19\", \"FG\", \"Sodium hyaluronate 1% viscoelastic E\"], [\"FG-3032\", \"99101-4032-45\", \"FG\", \"Dispersive viscoelastic E\"], [\"FG-3033\", \"99101-4033-35\", \"FG\", \"Ocular vitamin softgels E\"], [\"FG-3034\", \"99101-4034-13\", \"FG\", \"Omega-3 eye health capsules E\"], [\"FG-3035\", \"99101-4035-72\", \"FG\", \"Rewetting drops E\"], [\"FG-3036\", \"99101-4036-22\", \"FG\", \"Multipurpose lens solution F\"], [\"FG-3037\", \"99101-4037-27\", \"FG\", \"Hydrogen peroxide lens care F\"], [\"FG-3038\", \"99101-4038-34\", \"FG\", \"Sodium hyaluronate 1% viscoelastic F\"], [\"FG-3039\", \"99101-4039-13\", \"FG\", \"Dispersive viscoelastic F\"], [\"FG-3040\", \"99101-4040-86\", \"FG\", \"Ocular vitamin softgels F\"], [\"FG-3041\", \"99101-4041-97\", \"FG\", \"Omega-3 eye health capsules F\"], [\"FG-3042\", \"99101-4042-37\", \"FG\", \"Rewetting drops F\"], [\"FG-3043\", \"99101-4043-75\", \"FG\", \"Multipurpose lens solution G\"], [\"FG-3044\", \"99101-4044-45\", \"FG\", \"Hydrogen peroxide lens care G\"], [\"FG-3045\", \"99101-4045-37\", \"FG\", \"Sodium hyaluronate 1% viscoelastic G\"], [\"FG-3046\", \"99101-4046-56\", \"FG\", \"Dispersive viscoelastic G\"], [\"FG-3047\", \"99101-4047-23\", \"FG\", \"Ocular vitamin softgels G\"], [\"FG-3048\", \"99101-4048-58\", \"FG\", \"Omega-3 eye health capsules G\"], [\"FG-3049\", \"99101-4049-58\", \"FG\", \"Rewetting drops G\"], [\"FG-3050\", \"99101-4050-30\", \"FG\", \"Multipurpose lens solution H\"], [\"FG-3051\", \"99101-4051-67\", \"FG\", \"Hydrogen peroxide lens care H\"], [\"FG-3052\", \"99101-4052-94\", \"FG\", \"Sodium hyaluronate 1% viscoelastic H\"], [\"FG-3053\", \"99101-4053-75\", \"FG\", \"Dispersive viscoelastic H\"], [\"FG-3054\", \"99101-4054-83\", \"FG\", \"Ocular vitamin softgels H\"], [\"FG-3055\", \"99101-4055-80\", \"FG\", \"Omega-3 eye health capsules H\"], [\"FG-3056\", \"99101-4056-24\", \"FG\", \"Rewetting drops H\"], [\"FG-3057\", \"99101-4057-39\", \"FG\", \"Multipurpose lens solution I\"], [\"FG-3058\", \"99101-4058-43\", \"FG\", \"Hydrogen peroxide lens care I\"], [\"FG-3059\", \"99101-4059-96\", \"FG\", \"Sodium hyaluronate 1% viscoelastic I\"], [\"FG-3060\", \"99101-4060-85\", \"FG\", \"Dispersive viscoelastic I\"], [\"FG-3061\", \"99101-4061-53\", \"FG\", \"Ocular vitamin softgels I\"], [\"FG-3062\", \"99101-4062-60\", \"FG\", \"Omega-3 eye health capsules I\"], [\"FG-3063\", \"99101-4063-25\", \"FG\", \"Rewetting drops I\"], [\"FG-3064\", \"99101-4064-11\", \"FG\", \"Multipurpose lens solution J\"], [\"FG-3065\", \"99101-4065-69\", \"FG\", \"Hydrogen peroxide lens care J\"], [\"FG-3066\", \"99101-4066-38\", \"FG\", \"Sodium hyaluronate 1% viscoelastic J\"], [\"FG-3067\", \"99101-4067-14\", \"FG\", \"Dispersive viscoelastic J\"], [\"FG-3068\", \"99101-4068-35\", \"FG\", \"Ocular vitamin softgels J\"], [\"FG-3069\", \"99101-4069-20\", \"FG\", \"Omega-3 eye health capsules J\"], [\"FG-3070\", \"99101-4070-76\", \"FG\", \"Rewetting drops J\"], [\"FG-3071\", \"99101-4071-70\", \"FG\", \"Multipurpose lens solution K\"], [\"FG-3072\", \"99101-4072-53\", \"FG\", \"Hydrogen peroxide lens care K\"], [\"FG-3073\", \"99101-4073-52\", \"FG\", \"Sodium hyaluronate 1% viscoelastic K\"], [\"FG-3074\", \"99101-4074-37\", \"FG\", \"Dispersive viscoelastic K\"], [\"FG-3075\", \"99101-4075-93\", \"FG\", \"Ocular vitamin softgels K\"], [\"FG-3076\", \"99101-4076-99\", \"FG\", \"Omega-3 eye health capsules K\"], [\"FG-3077\", \"99101-4077-62\", \"FG\", \"Rewetting drops K\"], [\"FG-3078\", \"99101-4078-60\", \"FG\", \"Multipurpose lens solution L\"], [\"FG-3079\", \"99101-4079-28\", \"FG\", \"Hydrogen peroxide lens care L\"], [\"FG-3080\", \"99101-4080-55\", \"FG\", \"Sodium hyaluronate 1% viscoelastic L\"]], \"row_count\": 85, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.311, \"rows_returned\": 85, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT x.MATERIAL_ID, x.NDC, m.MATERIAL_TYP, m.MATERIAL_DESC FROM dbo.MATERIAL_NDC_XREF x LEFT JOIN dbo.MATERIAL m ON m.MATERIAL_ID = x.MATERIAL_ID ORDER BY x.MATERIAL_ID\", \"rows_returned\": 85, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:27.492+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01XVfJursXjM9tnunbhyegen",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"MATERIAL_ID\", \"DC_ID\", \"n\", \"n_ids\", \"units\", \"min_u\", \"max_u\", \"null_whslr\"], \"rows\": [[\"FG-1001\", \"DC-CENTRAL\", 130, 130, 2014, 10, 21, 0], [\"FG-1001\", \"DC-EAST\", 130, 130, 4403, 21, 56, 0], [\"FG-1001\", \"DC-WEST\", 65, 65, 871, 7, 18, 0], [\"FG-1002\", \"DC-CENTRAL\", 130, 130, 978, 5, 13, 0], [\"FG-1002\", \"DC-EAST\", 130, 130, 2213, 11, 25, 0], [\"FG-1002\", \"DC-WEST\", 65, 65, 431, 4, 10, 0], [\"FG-1003\", \"DC-CENTRAL\", 130, 130, 1019, 5, 12, 0], [\"FG-1003\", \"DC-EAST\", 130, 130, 2389, 10, 31, 0], [\"FG-1003\", \"DC-WEST\", 65, 65, 445, 4, 11, 0], [\"FG-2001\", \"DC-CENTRAL\", 130, 130, 834, 3, 9, 0], [\"FG-2001\", \"DC-EAST\", 130, 130, 1955, 8, 23, 0], [\"FG-2001\", \"DC-WEST\", 65, 65, 359, 3, 10, 0], [\"FG-2002\", \"DC-CENTRAL\", 130, 130, 366, 1, 5, 0], [\"FG-2002\", \"DC-EAST\", 130, 130, 809, 3, 10, 0], [\"FG-2002\", \"DC-WEST\", 65, 65, 141, 1, 3, 0]], \"row_count\": 15, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.24, \"rows_returned\": 15, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, DC_ID, COUNT(*) AS n, COUNT(DISTINCT SHIP_ID) AS n_ids, SUM(UNITS) AS units, MIN(UNITS) AS min_u, MAX(UNITS) AS max_u, SUM(CASE WHEN WHSLR_ID IS NULL THEN 1 ELSE 0 END) AS null_whslr FROM dbo.WHSLR_SHIP WHERE SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' GROUP BY MATERIAL_ID, DC_ID ORDER BY MATERIAL_ID, DC_ID\", \"rows_returned\": 15, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:27.801+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01VxLnDqCQb5sfvqhMH1rbYj",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"prod_ndc11\", \"chnl_cd\", \"n\", \"trx\", \"wks\", \"mn\", \"mx\"], \"rows\": [[\"99101010105\", \"C\", 3370, 3617, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010105\", \"D\", 1736, 1796, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010105\", \"H\", 438, 446, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010105\", \"M\", 307, 312, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010105\", \"MM\", 692, 696, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010105\", \"X\", 366, 374, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"C\", 1765, 1837, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"D\", 892, 902, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"H\", 215, 217, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"M\", 142, 143, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"MM\", 346, 350, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101010110\", \"X\", 186, 191, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"C\", 1811, 1867, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"D\", 945, 964, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"H\", 225, 227, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"M\", 140, 140, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"MM\", 378, 381, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101020205\", \"X\", 214, 217, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"C\", 1466, 1566, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"D\", 744, 762, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"H\", 209, 213, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"M\", 133, 135, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"MM\", 281, 285, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030325\", \"X\", 160, 167, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"C\", 632, 646, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"D\", 331, 333, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"H\", 70, 71, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"M\", 50, 52, 12, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"MM\", 126, 128, 13, \"2026-01-02\", \"2026-03-27\"], [\"99101030350\", \"X\", 70, 72, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"C\", 5189, 5803, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"D\", 2956, 3118, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"H\", 729, 750, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"M\", 469, 479, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"MM\", 1151, 1180, 13, \"2026-01-02\", \"2026-03-27\"], [\"99201011005\", \"X\", 645, 694, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"C\", 3164, 3361, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"D\", 1718, 1773, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"H\", 433, 438, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"M\", 278, 285, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"MM\", 727, 739, 13, \"2026-01-02\", \"2026-03-27\"], [\"99202012005\", \"X\", 395, 405, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"C\", 2209, 2304, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"D\", 1142, 1168, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"H\", 277, 280, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"M\", 211, 211, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"MM\", 464, 468, 13, \"2026-01-02\", \"2026-03-27\"], [\"99203013005\", \"X\", 248, 252, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"C\", 2056, 2222, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"D\", 1154, 1211, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"H\", 259, 264, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"M\", 175, 178, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"MM\", 441, 448, 13, \"2026-01-02\", \"2026-03-27\"], [\"99204021025\", \"X\", 230, 247, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"C\", 1268, 1356, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"D\", 696, 717, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"H\", 151, 154, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"M\", 138, 138, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"MM\", 307, 310, 13, \"2026-01-02\", \"2026-03-27\"], [\"99205022005\", \"X\", 135, 138, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"C\", 4284, 4709, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"D\", 2401, 2514, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"H\", 552, 572, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"M\", 416, 422, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"MM\", 941, 963, 13, \"2026-01-02\", \"2026-03-27\"], [\"99301014005\", \"X\", 472, 499, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"C\", 3157, 3638, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"D\", 1747, 1879, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"H\", 429, 442, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"M\", 305, 310, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"MM\", 683, 703, 13, \"2026-01-02\", \"2026-03-27\"], [\"99302023025\", \"X\", 373, 413, 13, \"2026-01-02\", \"2026-03-27\"]], \"row_count\": 72, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.551, \"rows_returned\": 72, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT prod_ndc11, chnl_cd, COUNT(*) n, SUM(trx_qty) trx, COUNT(DISTINCT wk_end_dt) wks, MIN(wk_end_dt) mn, MAX(wk_end_dt) mx FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' GROUP BY prod_ndc11, chnl_cd ORDER BY prod_ndc11, chnl_cd\", \"rows_returned\": 72, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:28.041+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSyw0KEggUEAEYAjgBQgh0aGlua2luZxIMQw6vJgYjwB8BuEIyGgxp/B7NKKqxlnPQaOQiMG6fFkHFohkYUk3uSDBBZ5gzCIJcHyNJQlnNW7ymJbW4L/7ewSL3N+Njfnlz/U1KQCrmDK7S6Nsd0mCIKDFZgQWiZBxeeWByNKWgRXs0x2vz4bebQj78097GeCdcqXSbWyT58+Nbd5IKBDcnMYJCrUDHDebylpKlrvR3XR78Qej8G4xsg83pi89kSKSHDKAG/OqUvnOmZ8bVXzqSoVHngCpMnM7Hh8I4uOz/SGZVrR6AgRYlroOh3L+lzTL3oSSBtrY0bJWcg3nC++lwCpRzF5dHec7U3a1edqZcyTdMIXEUp0noa2Pv2U2ZBW88tiCrHGUH+JBQygECrG5yhgjsWdu0HYO8xWALxVtpg4FIgPAqM8qZDGlZx3WB3+dU/rdKEnIzsOsEvBZ2l14Idj65cxxTKPn6FK13QswUm/Nt+/ESgDzziwJhC88wqYVQENyH42yzTDOfcQcy4xEiS/4vDeVxPpfoJkg8bsOfYofXfLwh+CGKXGszKv1mdKPPhCBTmp7v+U0fhHuXvAC7rLMwjzjwWP9bdfT2NSYprIfHz7U68tHydPKrm2J7tjqca/jKE1Z5ZsezwwK+NjSVqN5U67qbpF+ee8fnvsnPcSZgWf/BeLhlTufkYfJpMv7iR1k3c7evlXf2KUJKg5MS2OBUqjBcpLaTzBoH9A9TJ+McMcwlk0HHh7ICpWnazjpUA3r+TIz9ASfepuqOXX6OInbdusJ0qU27t2usP3isaVEi6kl7mqo7yvJel9RYsiKKLAwxK3p1tN2xlvjp9NePTJxsFcqGRUrkyvTRJykA2IEgSA92zxlxobvg0cLH3wYedG9vfhZf2cQrfq7U++G11K486whrL1uQIyMINaVPOCXhS9tlFy/4wrlKl3JyyUMFHGQKUOASJyeCc9KTN0I1f922XkX3GPAuIq4vdfCD8ieS0cw4pE+nfBJhbSBS7qj70nsSQfW8EMqjra78g683F/O9zUHWyP1PKm/OnsI5JjRBh6ieXFVHA3jdmjH2R8kiUD9NrvC2GR6vgwwy2Qku6fPhizgN3Vms0/6nFerGZmpG/fi3CQmPswtVwnDT/BpA7wVOwAYn8TKvqgTYPfnF8dreDsMVww7rPkBxvQMDJaLEwFq4r5+13teIxhYXFa43JxYxX9Kkj6cKXMkud7ZhGowshGamkMRxm6UDCbukLkaaZIoGt+wNPx6rF8ox1o/YEi6gKUHQIQ2adivlMsEine2/R+xTjbrWoxlLqkES4iNQqmT1EOyf8sBqv/vYv55DrOMgr4WM9uYlNhbsIMWjEgX62qPaYO2YYfLbo0BdR7G4BjNrzDAnv25aB/7RmWe+g6yBitYQCbw1Ouv+A1j+XdQ6/7AyqR9ELY/uoUbPjabnG+iCxWJePqqMX3vtvymHfMD3E6ZQlmeDa1JsU7NsBo4emuhF6fEtl6CQK/Qxn4+lEAx8X/kc49C9e8NRVvMSbCgbMlYfKpft3oGfYpVpjIOXi+4Y9pjJCVcfxtytVeBLB4S7rPpayyjJLnU2UJG7iYL1rJb3WA+l9CWZMnyRQ7+YpltzzVN2naPfFiAWclmQHxLSUm5jr0dyUd7IyDz3FEmu3+9HGoTSBKzSC06AiU+4nkrYE5NXij1i3kWpOoSG5bqAKBqvi6e70S7pgoVcIc2AmLSSnQPwT0PLltuXwZxjQ6izNDabFYfkaR7XgisgsHnMIO3Xqzjlqg3BJ/R/4VUd1YF6gffUhGQteEGCLzC+ItAQf9sbE8oZ42TPTLzat1j0LJsxs4aP9P45uY1uzfzWf1NYSds6QSX3Ab/uRWCaB1n+VF/YHVPHkii4kSMDhySybBvLot/ivGVfdPu396LdRgz3L7EYrlAr7bWSfiRCbyBpJ71cj2dgGliFTwmUwKAxU6RE6i6QQoPWcCOG59LEio4ALroXN/c+7FfkQW0oDm1khvE8sXz9PqbMMNI9nqmImA5kfVkBusLcP75BDqxRN8RSzmxglll5VN0kzRpEY7OO5h4ob8zZmiJ0j7RfLAOV3lc20zWA9VuinLiQtC5q1w4k7ANcxn8A5IgOGhPzG29GUr3pcvoWhureGS4FUXhJLWm43wJvezKgC6GUjXFrgRZvZ4uE9cFgUpdyIfZ0k1rNxTppSgS/a0Eb+OLZnA7jzLvZfzkZthZsdxtKGYvbPYUjIdRIEYPzzO5o4vDs/68Xg29DNAEN0vFqt1UED4kT8kaQ0+9OUKN3xKHghfXIjVTQyTLIOxUVFRgB",
+     "thinking": "I'm verifying the sums for each FG item against the totals and they all check out, so now I'm moving on to cross-reference the shipment figures, starting with FG-1001.\n\nOne thing that's bugging me is why DC-WEST only has half as many rows as the other DC\u2014maybe it ships less frequently, or there's missing data I should check. I also want to look for possible duplicate rows in the weekly table, check the NDC crosswalk and service region references for unit conversions, and see whether the TRx metric view might be deduplicating or excluding certain channels.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01SNu8uUfFpTkR934dcNncoC",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT DC_ID, MIN(SHIP_DT) AS first_dt, MAX(SHIP_DT) AS last_dt, COUNT(DISTINCT SHIP_DT) AS n_dates, COUNT(DISTINCT WHSLR_ID) AS n_whslr, SUM(CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN 1 ELSE 0 END) AS n_in_window, COUNT(DISTINCT CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN SHIP_DT END) AS dates_in_window FROM dbo.WHSLR_SHIP GROUP BY DC_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_0197ZzCn4zQEW8EBVCA66mhH",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT COUNT(*) AS n, COUNT(DISTINCT wk_end_dt, prscrbr_me, prod_ndc11, plan_id, chnl_cd) AS n_keys FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' AND prod_ndc11 LIKE '99101%'"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01SXtezFMAsZfunP4XrJUJGL",
+     "input": {
+      "set_name": "ndc_crosswalk"
+     },
+     "name": "uc_get_reference",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01Afecu6YhPdnhFPmWxih7cP",
+     "input": {
+      "set_name": "dc_service_regions"
+     },
+     "name": "uc_get_reference",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01SNu8uUfFpTkR934dcNncoC",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"DC_ID\", \"first_dt\", \"last_dt\", \"n_dates\", \"n_whslr\", \"n_in_window\", \"dates_in_window\"], \"rows\": [[\"DC-EAST\", \"2025-09-29\", \"2026-09-29\", 262, 2, 650, 65], [\"DC-CENTRAL\", \"2025-09-29\", \"2026-09-29\", 262, 2, 650, 65], [\"DC-WEST\", \"2025-09-29\", \"2026-09-29\", 262, 1, 325, 65]], \"row_count\": 3, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.326, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT DC_ID, MIN(SHIP_DT) AS first_dt, MAX(SHIP_DT) AS last_dt, COUNT(DISTINCT SHIP_DT) AS n_dates, COUNT(DISTINCT WHSLR_ID) AS n_whslr, SUM(CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN 1 ELSE 0 END) AS n_in_window, COUNT(DISTINCT CASE WHEN SHIP_DT BETWEEN '2025-12-27' AND '2026-03-27' THEN SHIP_DT END) AS dates_in_window FROM dbo.WHSLR_SHIP GROUP BY DC_ID\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:38.972+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_0197ZzCn4zQEW8EBVCA66mhH",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"n\", \"n_keys\"], \"rows\": [[18440, 18440]], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.505, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT COUNT(*) AS n, COUNT(DISTINCT wk_end_dt, prscrbr_me, prod_ndc11, plan_id, chnl_cd) AS n_keys FROM pharma_demo.raw_3p.rxt_wkly WHERE wk_end_dt BETWEEN DATE'2026-01-02' AND DATE'2026-03-27' AND prod_ndc11 LIKE '99101%'\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:39.296+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01SXtezFMAsZfunP4XrJUJGL",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_reference\", \"columns\": [\"set_name\", \"key_value\", \"row_json\"], \"rows\": [{\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3001\\\",\\\"material\\\":\\\"Multipurpose lens solution A\\\",\\\"fabric_ndc\\\":\\\"99101-4001-46\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3002\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care A\\\",\\\"fabric_ndc\\\":\\\"99101-4002-14\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3003\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic A\\\",\\\"fabric_ndc\\\":\\\"99101-4003-77\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3004\\\",\\\"material\\\":\\\"Dispersive viscoelastic A\\\",\\\"fabric_ndc\\\":\\\"99101-4004-31\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3005\\\",\\\"material\\\":\\\"Ocular vitamin softgels A\\\",\\\"fabric_ndc\\\":\\\"99101-4005-41\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3006\\\",\\\"material\\\":\\\"Omega-3 eye health capsules A\\\",\\\"fabric_ndc\\\":\\\"99101-4006-56\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3007\\\",\\\"material\\\":\\\"Rewetting drops A\\\",\\\"fabric_ndc\\\":\\\"99101-4007-27\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3008\\\",\\\"material\\\":\\\"Multipurpose lens solution B\\\",\\\"fabric_ndc\\\":\\\"99101-4008-49\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3009\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care B\\\",\\\"fabric_ndc\\\":\\\"99101-4009-72\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3010\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic B\\\",\\\"fabric_ndc\\\":\\\"99101-4010-28\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3011\\\",\\\"material\\\":\\\"Dispersive viscoelastic B\\\",\\\"fabric_ndc\\\":\\\"99101-4011-13\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3012\\\",\\\"material\\\":\\\"Ocular vitamin softgels B\\\",\\\"fabric_ndc\\\":\\\"99101-4012-39\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3013\\\",\\\"material\\\":\\\"Omega-3 eye health capsules B\\\",\\\"fabric_ndc\\\":\\\"99101-4013-49\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3014\\\",\\\"material\\\":\\\"Rewetting drops B\\\",\\\"fabric_ndc\\\":\\\"99101-4014-41\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3015\\\",\\\"material\\\":\\\"Multipurpose lens solution C\\\",\\\"fabric_ndc\\\":\\\"99101-4015-82\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3016\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care C\\\",\\\"fabric_ndc\\\":\\\"99101-4016-15\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3017\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic C\\\",\\\"fabric_ndc\\\":\\\"99101-4017-97\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3018\\\",\\\"material\\\":\\\"Dispersive viscoelastic C\\\",\\\"fabric_ndc\\\":\\\"99101-4018-34\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3019\\\",\\\"material\\\":\\\"Ocular vitamin softgels C\\\",\\\"fabric_ndc\\\":\\\"99101-4019-33\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3020\\\",\\\"material\\\":\\\"Omega-3 eye health capsules C\\\",\\\"fabric_ndc\\\":\\\"99101-4020-10\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3021\\\",\\\"material\\\":\\\"Rewetting drops C\\\",\\\"fabric_ndc\\\":\\\"99101-4021-27\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3022\\\",\\\"material\\\":\\\"Multipurpose lens solution D\\\",\\\"fabric_ndc\\\":\\\"99101-4022-28\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3023\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care D\\\",\\\"fabric_ndc\\\":\\\"99101-4023-15\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3024\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic D\\\",\\\"fabric_ndc\\\":\\\"99101-4024-56\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3025\\\",\\\"material\\\":\\\"Dispersive viscoelastic D\\\",\\\"fabric_ndc\\\":\\\"99101-4025-21\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3026\\\",\\\"material\\\":\\\"Ocular vitamin softgels D\\\",\\\"fabric_ndc\\\":\\\"99101-4026-24\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3027\\\",\\\"material\\\":\\\"Omega-3 eye health capsules D\\\",\\\"fabric_ndc\\\":\\\"99101-4027-30\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3028\\\",\\\"material\\\":\\\"Rewetting drops D\\\",\\\"fabric_ndc\\\":\\\"99101-4028-94\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3029\\\",\\\"material\\\":\\\"Multipurpose lens solution E\\\",\\\"fabric_ndc\\\":\\\"99101-4029-36\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3030\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care E\\\",\\\"fabric_ndc\\\":\\\"99101-4030-63\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3031\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic E\\\",\\\"fabric_ndc\\\":\\\"99101-4031-19\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3032\\\",\\\"material\\\":\\\"Dispersive viscoelastic E\\\",\\\"fabric_ndc\\\":\\\"99101-4032-45\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3033\\\",\\\"material\\\":\\\"Ocular vitamin softgels E\\\",\\\"fabric_ndc\\\":\\\"99101-4033-35\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3034\\\",\\\"material\\\":\\\"Omega-3 eye health capsules E\\\",\\\"fabric_ndc\\\":\\\"99101-4034-13\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3035\\\",\\\"material\\\":\\\"Rewetting drops E\\\",\\\"fabric_ndc\\\":\\\"99101-4035-72\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3036\\\",\\\"material\\\":\\\"Multipurpose lens solution F\\\",\\\"fabric_ndc\\\":\\\"99101-4036-22\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3037\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care F\\\",\\\"fabric_ndc\\\":\\\"99101-4037-27\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3038\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic F\\\",\\\"fabric_ndc\\\":\\\"99101-4038-34\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3039\\\",\\\"material\\\":\\\"Dispersive viscoelastic F\\\",\\\"fabric_ndc\\\":\\\"99101-4039-13\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3040\\\",\\\"material\\\":\\\"Ocular vitamin softgels F\\\",\\\"fabric_ndc\\\":\\\"99101-4040-86\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3041\\\",\\\"material\\\":\\\"Omega-3 eye health capsules F\\\",\\\"fabric_ndc\\\":\\\"99101-4041-97\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3042\\\",\\\"material\\\":\\\"Rewetting drops F\\\",\\\"fabric_ndc\\\":\\\"99101-4042-37\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3043\\\",\\\"material\\\":\\\"Multipurpose lens solution G\\\",\\\"fabric_ndc\\\":\\\"99101-4043-75\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3044\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care G\\\",\\\"fabric_ndc\\\":\\\"99101-4044-45\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3045\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic G\\\",\\\"fabric_ndc\\\":\\\"99101-4045-37\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3046\\\",\\\"material\\\":\\\"Dispersive viscoelastic G\\\",\\\"fabric_ndc\\\":\\\"99101-4046-56\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3047\\\",\\\"material\\\":\\\"Ocular vitamin softgels G\\\",\\\"fabric_ndc\\\":\\\"99101-4047-23\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3048\\\",\\\"material\\\":\\\"Omega-3 eye health capsules G\\\",\\\"fabric_ndc\\\":\\\"99101-4048-58\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3049\\\",\\\"material\\\":\\\"Rewetting drops G\\\",\\\"fabric_ndc\\\":\\\"99101-4049-58\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3050\\\",\\\"material\\\":\\\"Multipurpose lens solution H\\\",\\\"fabric_ndc\\\":\\\"99101-4050-30\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3051\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care H\\\",\\\"fabric_ndc\\\":\\\"99101-4051-67\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3052\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic H\\\",\\\"fabric_ndc\\\":\\\"99101-4052-94\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3053\\\",\\\"material\\\":\\\"Dispersive viscoelastic H\\\",\\\"fabric_ndc\\\":\\\"99101-4053-75\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3054\\\",\\\"material\\\":\\\"Ocular vitamin softgels H\\\",\\\"fabric_ndc\\\":\\\"99101-4054-83\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3055\\\",\\\"material\\\":\\\"Omega-3 eye health capsules H\\\",\\\"fabric_ndc\\\":\\\"99101-4055-80\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3056\\\",\\\"material\\\":\\\"Rewetting drops H\\\",\\\"fabric_ndc\\\":\\\"99101-4056-24\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3057\\\",\\\"material\\\":\\\"Multipurpose lens solution I\\\",\\\"fabric_ndc\\\":\\\"99101-4057-39\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3058\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care I\\\",\\\"fabric_ndc\\\":\\\"99101-4058-43\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3059\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic I\\\",\\\"fabric_ndc\\\":\\\"99101-4059-96\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3060\\\",\\\"material\\\":\\\"Dispersive viscoelastic I\\\",\\\"fabric_ndc\\\":\\\"99101-4060-85\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3061\\\",\\\"material\\\":\\\"Ocular vitamin softgels I\\\",\\\"fabric_ndc\\\":\\\"99101-4061-53\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3062\\\",\\\"material\\\":\\\"Omega-3 eye health capsules I\\\",\\\"fabric_ndc\\\":\\\"99101-4062-60\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3063\\\",\\\"material\\\":\\\"Rewetting drops I\\\",\\\"fabric_ndc\\\":\\\"99101-4063-25\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3064\\\",\\\"material\\\":\\\"Multipurpose lens solution J\\\",\\\"fabric_ndc\\\":\\\"99101-4064-11\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3065\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care J\\\",\\\"fabric_ndc\\\":\\\"99101-4065-69\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3066\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic J\\\",\\\"fabric_ndc\\\":\\\"99101-4066-38\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3067\\\",\\\"material\\\":\\\"Dispersive viscoelastic J\\\",\\\"fabric_ndc\\\":\\\"99101-4067-14\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3068\\\",\\\"material\\\":\\\"Ocular vitamin softgels J\\\",\\\"fabric_ndc\\\":\\\"99101-4068-35\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3069\\\",\\\"material\\\":\\\"Omega-3 eye health capsules J\\\",\\\"fabric_ndc\\\":\\\"99101-4069-20\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3070\\\",\\\"material\\\":\\\"Rewetting drops J\\\",\\\"fabric_ndc\\\":\\\"99101-4070-76\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3071\\\",\\\"material\\\":\\\"Multipurpose lens solution K\\\",\\\"fabric_ndc\\\":\\\"99101-4071-70\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3072\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care K\\\",\\\"fabric_ndc\\\":\\\"99101-4072-53\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3073\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic K\\\",\\\"fabric_ndc\\\":\\\"99101-4073-52\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3074\\\",\\\"material\\\":\\\"Dispersive viscoelastic K\\\",\\\"fabric_ndc\\\":\\\"99101-4074-37\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3075\\\",\\\"material\\\":\\\"Ocular vitamin softgels K\\\",\\\"fabric_ndc\\\":\\\"99101-4075-93\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3076\\\",\\\"material\\\":\\\"Omega-3 eye health capsules K\\\",\\\"fabric_ndc\\\":\\\"99101-4076-99\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3077\\\",\\\"material\\\":\\\"Rewetting drops K\\\",\\\"fabric_ndc\\\":\\\"99101-4077-62\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3078\\\",\\\"material\\\":\\\"Multipurpose lens solution L\\\",\\\"fabric_ndc\\\":\\\"99101-4078-60\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3079\\\",\\\"material\\\":\\\"Hydrogen peroxide lens care L\\\",\\\"fabric_ndc\\\":\\\"99101-4079-28\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": null, \"row_json\": \"{\\\"material_id\\\":\\\"FG-3080\\\",\\\"material\\\":\\\"Sodium hyaluronate 1% viscoelastic L\\\",\\\"fabric_ndc\\\":\\\"99101-4080-55\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": \"CYCLOSPORINE OS\", \"row_json\": \"{\\\"material_id\\\":\\\"FG-1003\\\",\\\"material\\\":\\\"Cyclosporine 0.05% ophthalmic emulsion 5 mL\\\",\\\"fabric_ndc\\\":\\\"99101-0202-05\\\",\\\"databricks_ndc11\\\":\\\"99101020205\\\",\\\"brand\\\":\\\"CYCLOSPORINE OS\\\",\\\"pack\\\":\\\"0.05% 5 mL\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": \"LACRIVIA\", \"row_json\": \"{\\\"material_id\\\":\\\"FG-1001\\\",\\\"material\\\":\\\"Lacrivia 0.1% ophthalmic emulsion 5 mL\\\",\\\"fabric_ndc\\\":\\\"99101-0101-05\\\",\\\"databricks_ndc11\\\":\\\"99101010105\\\",\\\"brand\\\":\\\"LACRIVIA\\\",\\\"pack\\\":\\\"0.1% 5 mL\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": \"LACRIVIA\", \"row_json\": \"{\\\"material_id\\\":\\\"FG-1002\\\",\\\"material\\\":\\\"Lacrivia 0.1% ophthalmic emulsion 10 mL\\\",\\\"fabric_ndc\\\":\\\"99101-0101-10\\\",\\\"databricks_ndc11\\\":\\\"99101010110\\\",\\\"brand\\\":\\\"LACRIVIA\\\",\\\"pack\\\":\\\"0.1% 10 mL\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": \"OCULON\", \"row_json\": \"{\\\"material_id\\\":\\\"FG-2001\\\",\\\"material\\\":\\\"Oculon 0.005% ophthalmic solution 2.5 mL\\\",\\\"fabric_ndc\\\":\\\"99101-0303-25\\\",\\\"databricks_ndc11\\\":\\\"99101030325\\\",\\\"brand\\\":\\\"OCULON\\\",\\\"pack\\\":\\\"0.005% 2.5 mL\\\"}\"}, {\"set_name\": \"ndc_crosswalk\", \"key_value\": \"OCULON\", \"row_json\": \"{\\\"material_id\\\":\\\"FG-2002\\\",\\\"material\\\":\\\"Oculon 0.005% ophthalmic solution 5 mL\\\",\\\"fabric_ndc\\\":\\\"99101-0303-50\\\",\\\"databricks_ndc11\\\":\\\"99101030350\\\",\\\"brand\\\":\\\"OCULON\\\",\\\"pack\\\":\\\"0.005% 5 mL\\\"}\"}], \"row_count\": 85, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 14.923, \"rows_returned\": 85, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_reference('ndc_crosswalk', NULL)\", \"rows_returned\": 85, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:39.802+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Afecu6YhPdnhFPmWxih7cP",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_reference\", \"columns\": [\"set_name\", \"key_value\", \"row_json\"], \"rows\": [{\"set_name\": \"dc_service_regions\", \"key_value\": \"DC-CENTRAL\", \"row_json\": \"{\\\"dc_id\\\": \\\"DC-CENTRAL\\\", \\\"states\\\": [\\\"IL\\\", \\\"TX\\\", \\\"MN\\\", \\\"CO\\\"]}\"}, {\"set_name\": \"dc_service_regions\", \"key_value\": \"DC-EAST\", \"row_json\": \"{\\\"dc_id\\\": \\\"DC-EAST\\\", \\\"states\\\": [\\\"NY\\\", \\\"NJ\\\", \\\"PA\\\", \\\"MA\\\", \\\"FL\\\", \\\"GA\\\", \\\"NC\\\", \\\"OH\\\"]}\"}, {\"set_name\": \"dc_service_regions\", \"key_value\": \"DC-WEST\", \"row_json\": \"{\\\"dc_id\\\": \\\"DC-WEST\\\", \\\"states\\\": [\\\"AZ\\\", \\\"CA\\\", \\\"WA\\\"]}\"}], \"row_count\": 3, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 2.025, \"rows_returned\": 3, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_reference('dc_service_regions', NULL)\", \"rows_returned\": 3, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T21:57:54.725+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSngsKEggUEAEYAjgBQgh0aGlua2luZxIMZEOxhovD8lMq0mYIGgxp7IJUDnh34l7lwRsiMOdod1x7wS+kbQT8E5V49drWpIoX+NyqHBpKeyRjlzIS5ou1UPKX5rR11U2OhI8euyq5CthIbD/hNrV9UVlWN1eaQ7VDAArB71PC0j/VY4IpjC3H0n7N9UwJiMhGzteoc3ts20iw390m6LZSyaIU5WSB4JxYTezzf7vfpbxn/de3+MJYx1AA2Fls/UW3kDJlMWH6XRN8JeKl6cAkq12mcC8SYNmLwHMkMapTjLrA3ejO373Qpd8Pw91N+le1O5bvZ4MhoVIWqMoPlcgWlS8eddLIkSYouuZ4+mtdN2rKvZ4gH9vy/0Olc7BJ+G65bYiEwuc0QVCjqkyt19owYYg7XJkfWsFlRSmBNK9VRYGPZOwnmZ1QaedzTQaCa/z9ebTYodar8vBeQ5SzEZO4wZADGXudJYJqFFcmHMwHZJK9bfinyK3gxLGZt6NTpwesePXlH9usIRNj7iyN/dMTCe/c5KRQEmisZpgCoDIwkhMSNB2cYz4iIVNvrzNDkQB8IdGtN5Hxj5hh/0UZydv1F0BQbRZiFK3xZI6c8lplwzpPNNF9bGlQRYMCuVhx1BI2GIv+dPgqe6MMoY8GGyYs0LbasNwhFeHcG+grTzee27i60Nzvq53b4vDr++DZJbtQeR/lcOY53Prq4gbzBRO8D8abCAtruEKoS7izZi7nfCdk2rpIQzEu/gLrbNxe/KhiGfaXxv/2mazYeW43Eu+yjrWBbMECUd1XMFabXo965q1ND0aUuNZCxc21/OpPHAoEPOd3geKZNZQByvle7H/ZugKAFYDvKmbiCLClgJiyMhO8lIySuNkLZnPDPFI56Ripcyk6kBBOc6jhDfcnJUadcfPydI7TOG0XZrWOfnRaDS0OeSC3KOZnVUje/d/kPE8GfayTIcRGZJDjQDxnSzRPaMpGPoOSPrpwHb8KFKqOAIhkaUG7+Anxc33ZHe6zyMvEvGzp5GzH1m6sh7Ou/XoSKbLmjoEcVSd8+T+uV1Cmb2z7LrPcYCMF5yd9XhdeYIaCTptC3JU+qf/drUTbCdZ/cg4D9XXD7a4xsXkMYmmTdj8VM9e5ZmCSmYaf8I/v93yj+k046IuAUpmAatEHiOtlxg2HvqubAGJJ9gWzv4um7oLmAoVlyk8lvNlztS+TBt6tzTgSzZ+whP/Rs+Gkt2YTzUk4oS2Xy+G8t/x15lSiJGC7ZggFKiNiTWvQEUVLsK6Eq7Updlv5IYodVZqRRHPUI+r1VIJxxRs9CEH+f6KWYan8CDp9kWRdH7RbWne/2oTRaBsY4/iwD7xjmtMvEKmUBCeYCamRkeP1eDnBH1K5Mzz15LXaIGsCogLx/T7lMlGgs5USkQgnIgKHDXkMDNLLHQvEtieDZNW9qo6j9+TEaa9fdq76lJyAka4kN6WYyanBiQHlPAMFYGz9jCOGcdfFRi9P1kNS2//cvgBUBieGh1PuqA8ocrXVPg1YKeleh4G0Fc7UyLcKZcBHkhXr4ZVx7fbHdJHSU4NvwQaCEzaA6Mz1bjsql2pI23VMoLr0ZbIPCwjCdXEkSxFyGrf+BUHa/4kYfnAHYRI4kYrJaYnURbe8NpCWCQJvr46ltYEL9yN72X/j9zihdpqxdwuBKzAfKPZkTUxtFZNN2G0xf2KBbIwQu7Y6o3+s1xkeKs3xcaU/1FC8glohqNxtyj05mjn/90R65SXL3a829F0MqZrf0SjDvGpaYMLcjYdcBq85CBSpPgSOdgVsGcuT1Kr3iwB81448EfRx0+LaSsV2M1TZDs0riq3iXb1tEQCZgBIj9ru1E0meEAS6bQSlaIZYeBS42R5N+xamYdwou2eYfMLU3nxUhFL1pre0Zaca5QHGbE3eGAE=",
+     "thinking": "Everything checks out \u2014 the FG-3xxx materials show no shipments or TRx activity in the window, and their NDCs aren't present in the weekly Rx data either. Now I'm computing the ratios between the paired values to see how close they track each other.\n\nTotals come out to 19227 shipped versus 19107 TRx, giving a ratio of about 1.00628, which seems reasonable since this comparison assumes one unit equals one prescription and the shipment window aligns with the matching TRx week ending.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "Only one finished good shipped fewer units than were dispensed: **FG-1002 Lacrivia 0.1% ophthalmic emulsion 10 mL**. It shipped 3,622 units against 3,640 TRx, a ratio of 0.995 (18 units short). The other four shipped 0.6% to 1.5% more units than TRx. Across all five, shipped units ran about 0.6% above dispensing.\n\n| Finished good | Units shipped (all DCs to wholesalers) | TRx (13 weeks, all channels) | Shipped \u00f7 TRx | Shipped fewer than dispensed? |\n|---|---|---|---|---|\n| FG-1002 Lacrivia 0.1% 10 mL | 3,622 | 3,640 | **0.995** | **Yes (\u221218)** |\n| FG-1001 Lacrivia 0.1% 5 mL | 7,288 | 7,241 | 1.006 | No (+47) |\n| FG-1003 Cyclosporine 0.05% 5 mL | 3,853 | 3,796 | 1.015 | No (+57) |\n| FG-2001 Oculon 0.005% 2.5 mL | 3,148 | 3,128 | 1.006 | No (+20) |\n| FG-2002 Oculon 0.005% 5 mL | 1,316 | 1,302 | 1.011 | No (+14) |\n| **Total** | **19,227** | **19,107** | **1.006** | |\n\nAll five ratios are within about 1.5% of 1:1. Channel stock looks roughly in balance with demand, and FG-1002's shortfall is small enough that it shouldn't be read as a supply problem on its own. The other 80 finished goods (FG-3001 to FG-3080) had no shipments and no TRx in this period, so they're left out.\n\n**Checks:** I re-ran both sides myself and got exactly the same numbers as Genie's governed answer. I broke shipments down by DC (DC-EAST, DC-CENTRAL and DC-WEST) and TRx down by channel (C, D, H, M, MM, X), and both add back up to these totals. There are no duplicate shipment IDs, no duplicate TRx rows and no shipments missing a wholesaler. All 13 weeks of TRx are present.\n\n**Sources and definitions**\n- I started with Genie, asked as SUPPLY_PLANNER. The past-answers log had no similar question, so I started fresh.\n- **Policy:** checked for SUPPLY_PLANNER for aggregate supply planning. All four tables are allowed and ratified.\n- **Shipments:** Fabric `SUPPLY_DEMO.dbo.WHSLR_SHIP`, units summed for ship dates 2025-12-27 to 2026-03-27 (inclusive), all DCs. Limited to finished goods (`MATERIAL_TYP = 'FG'`) using `dbo.MATERIAL`.\n- **TRx:** Databricks `pharma_demo.raw_3p.rxt_wkly`, `trx_qty` summed for the 13 weeks ending 2026-01-02 to 2026-03-27, all channels.\n- **Matching TRx to finished goods:** I linked the two platforms through `dbo.MATERIAL_NDC_XREF` (removing the hyphens from the NDCs) and confirmed the links against the governed NDC crosswalk (`pharma_semantic.tools.get_reference('ndc_crosswalk')`).\n\n**Assumptions**\n- One shipped unit is compared with one TRx, so I'm assuming one pack per prescription. Pack-size and quantity-dispensed differences aren't adjusted for.\n- The shipment dates (Saturday 2025-12-27 to Friday 2026-03-27) line up with the 13 Friday-ending TRx weeks. Shipments aren't lagged to allow for time in wholesaler stock.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}

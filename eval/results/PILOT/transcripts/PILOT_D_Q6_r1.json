@@ -1,0 +1,2125 @@
+{
+ "run_id": "PILOT_D_Q6_r1",
+ "attempt": 1,
+ "agent": "D",
+ "qid": "Q6",
+ "question": "Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them.",
+ "role": "SUPPLY_PLANNER",
+ "principal": "pharma-sp-supply-planner",
+ "principal_id": "54770fad-8099-4e63-9558-1c1e9aa96eb3",
+ "catalog_settings": {
+  "PHARMA_DBX_DATA_CATALOG": "pharma_demo",
+  "PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic",
+  "PHARMA_DBX_FOREIGN_CATALOG": "supply_demo",
+  "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO"
+ },
+ "effort": "high",
+ "model_endpoint": "system.ai.claude-opus-5-5",
+ "max_turns": 25,
+ "max_tokens": 16000,
+ "thinking_display": "summarized",
+ "purpose": [
+  "supply_exposure"
+ ],
+ "model": "claude-opus-5-5",
+ "system": "You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.\n\nData platforms:\n- Databricks catalog pharma_demo: pharma commercial data (prescriptions, claims, formulary, payers, prescribers, accounts, field force). Databricks SQL; fully qualify tables as pharma_demo.schema.table.\n- Microsoft Fabric Lakehouse SUPPLY_DEMO, through its SQL analytics endpoint: supply chain (materials, bill of materials, suppliers, purchase orders, inventory, shipments). T-SQL; tables are dbo.TABLE.\nThere is no cross-database join: query each platform separately and combine the results yourself.\n\nRules:\n- Data is current as of 2026-09-30. \"Last 13 weeks\" means the 13 most recent weekly periods in the data.\n- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.\n- The requester's role and question are given together. Respect any data-use restrictions that apply.\n- Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions.\n\nYou also have a Databricks semantic layer in the pharma_semantic catalog. Start with ONE genie_ask call (the question and the requester's role): Genie answers from the governed metric views, tables, business definitions, concept synonyms and id prefixes, and the policies on each table, and returns its answer, the SQL it ran and the result rows. Use uc_get_reference with set_name prior_decisions for similar past answers; if a similar past answer matches, start from it. Use uc_describe to read the definitions, comments and tags of semantic-layer objects, including the policies that restrict a table. Use uc_trace_supply_exposure and uc_get_lead_times for supply-network questions (multi-level BOM, suppliers, lead times) and uc_get_reference for governed reference data (market definition, NDC crosswalk, channels, contracts, territories). Prefer the tables and metric views the semantic layer names, and only describe a table if you need columns it does not give. Use uc_check_policy to check the policies that apply to the tables, role and purpose; if a request is restricted, decline it and offer the compliant alternative. Cite the semantic-layer artifacts you used.",
+ "answer": "If S-104 misses its next ship date, three marketed eye-drop products are at risk: LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL and CYCLOSPORINE OS 0.05% 5 mL. Together they had **16,311 prescriptions (TRx) in the last 13 weeks**. The most exposed customers are the Riverbend, Brightwater and Sunridge health systems, and the biggest payers are Northstar Health, Evergreen Health Plans and Bluecrest Mutual.\n\n**What is at risk**\n- **Next ship date:** order PO005788, 4,200 units of RM-221 (Polysorbate 80, low-peroxide), due 2026-10-07.\n- **No backup supplier:** S-104 is the only qualified source for RM-221. The listed alternate, S-131, is not qualified.\n- **Path to the products:** RM-221 goes into CMP-310 (emulsifier premix), then SEMI-031, SEMI-044/045, the fill steps and the three finished goods (FG-1001/1002/1003).\n- **Past dependency excluded:** CMP-310 stopped feeding SEMI-071 on 2025-03-31, so the products made from SEMI-071 are not counted.\n- **Second S-104 material:** S-104's next order is PO005821 for RM-222 (benzalkonium chloride), due 2026-10-09. It feeds the same three products, but RM-222 has a qualified alternate supplier (S-130).\n- **No substitute:** CYCLOSPORINE OS can't stand in for LACRIVIA, because the same supply problem hits it (rule BR-SUB-01).\n\n**Affected products (13 weeks to 2026-09-25)**\n| Product | NDC | TRx |\n|---|---|---|\n| LACRIVIA 0.1% 5 mL | 99101-0101-05 | 8,199 |\n| LACRIVIA 0.1% 10 mL | 99101-0101-10 | 4,085 |\n| CYCLOSPORINE OS 0.05% 5 mL | 99101-0202-05 | 4,027 |\n\nEleven other finished goods also depend on RM-221 (FG-3001 to FG-3011: lens-care products, viscoelastics and eye supplements). They are not in the commercial data, so I can't show their customers.\n\n**Top 10 accounts, rolled up to the top parent organisation**\n| # | Account | TRx |\n|---|---|---|\n| 1 | Riverbend Health System (AC00059) | 2,349 |\n| 2 | Brightwater Health System (AC00017) | 2,288 |\n| 3 | Sunridge Health System (AC00138) | 1,970 |\n| 4 | Oak Hollow Health System (AC00038) | 1,693 |\n| 5 | Stonegate Health System (AC00080) | 1,412 |\n| 6 | Northfield Health System (AC00117) | 1,369 |\n| 7 | Willow Creek Health System (AC00101) | 1,247 |\n| 8 | Clearview Health System (AC00001) | 974 |\n| 9 | Ashford Vision Associates 6 (AC00164) | 346 |\n| 10 | Westbury Vision Associates 16 (AC00174) | 254 |\n\nThe eight health systems account for about 81% of the at-risk volume.\n\n**Top 10 payers**\n| # | Payer | TRx |\n|---|---|---|\n| 1 | Northstar Health (PY109) | 2,489 |\n| 2 | Evergreen Health Plans (PY103) | 2,175 |\n| 3 | Bluecrest Mutual (PY100) | 1,743 |\n| 4 | Granite Plains Health (PY104) | 1,330 |\n| 5 | Summit Care (PY114) | 1,260 |\n| 6 | Harborview Health (PY105) | 1,131 |\n| 7 | Lakeshore Health (PY107) | 1,096 |\n| 8 | Pinnacle Benefit Group (PY110) | 1,055 |\n| 9 | Silverline Health (PY113) | 818 |\n| 10 | Tidewater Health Alliance (PY115) | 771 |\n\n**A correction to the automated (Genie) answer:** it grouped accounts only one level up the ownership chain. That split health systems from their own hospitals, for example Sunridge General Hospital 698 and Sunridge Health System 477. Grouping to the top parent changes the account ranking above, and it matches the earlier answer on file (DEC-0001). Genie's product and payer numbers were correct; I checked them.\n\n**Sources and definitions**\n- **Semantic layer:** the Genie answer (used as a starting point and corrected), the earlier answer DEC-0001, the supply-exposure trace tool and the policy check.\n- **Policy:** the supply-planner role is allowed to use the prescription, prescriber, account, payer and product tables for this purpose.\n- **Supply data (Fabric):** the purchase-order and bill-of-materials tables (current links only), the supplier list and the material-to-NDC lookup.\n- **Commercial data (Databricks):**\n  - **Volume:** TRx from the weekly prescription table, covering the 13 most recent weeks in the data (week ending 2026-07-03 through 2026-09-25).\n  - **Accounts:** prescribers are linked to their account, then rolled up to the top parent.\n  - **Payers:** linked through each prescription's plan; each plan belongs to exactly one payer.\n\n**Assumptions**\n- \"Next ship date\" means the earliest open purchase order for S-104.\n- I treat any shortfall on that order as putting all three products at risk. I didn't model stock on hand or the ship date's timing relative to lead times. The lead-time tool can do that as a next step if you want to know when stock would actually run out.\n- About 49 TRx (0.3%) fall outside the 15 largest payers I pulled. They don't affect the top-10 payer list.",
+ "stop_reason": "end_turn",
+ "model_turns": 7,
+ "usage": {
+  "input": 16,
+  "output": 6767,
+  "cache_read": 161189,
+  "cache_write": 39069
+ },
+ "cost_usd": 0.363,
+ "latency_s": 189.8,
+ "infra_error": null,
+ "tool_calls": [
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_019SAdGRTBPdV82LRBhVCnyv",
+   "name": "genie_ask",
+   "input": {
+    "question": "Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them.",
+    "role": "SUPPLY_PLANNER"
+   },
+   "started_at": "2026-11-26T20:12:29.479+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "text": "If **supplier S-104** misses its next open ship date of **2026-10-07**, the affected products in the last 13 weeks are **LACRIVIA 0.1% 5 mL** (**8,199 TRx**), **LACRIVIA 0.1% 10 mL** (**4,085 TRx**), and **CYCLOSPORINE OS 0.05% 5 mL** (**4,027 TRx**). Examples include:\n- **Top accounts by volume:** **Sunridge General Hospital** (**698 TRx**) and **Oak Hollow Health System** (**689 TRx**)\n- **Top payers by volume:** **Northstar Health** (**2,489 TRx**), **Evergreen Health Plans** (**2,175 TRx**), and **Bluecrest Mutual** (**1,743 TRx**)\n\nAcross the **23 rows returned**, exposure is concentrated in **3 products**, with payer volumes materially larger than any single account volume.",
+     "sql": [
+      "WITH `next_ship_date` AS (\n  SELECT MIN(`purch_ord`.`PROMISED_SHIP_DT`) AS `next_promised_ship_dt`\n  FROM `supply_demo`.`dbo`.`purch_ord`\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\n    AND `purch_ord`.`STATUS` = 'OPEN'\n    AND `purch_ord`.`PROMISED_SHIP_DT` IS NOT NULL\n),\n`starting_materials` AS (\n  SELECT DISTINCT\n    `purch_ord`.`MATERIAL_ID` AS `material_id`,\n    `next_ship_date`.`next_promised_ship_dt`\n  FROM `supply_demo`.`dbo`.`purch_ord`\n  CROSS JOIN `next_ship_date`\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\n    AND `purch_ord`.`STATUS` = 'OPEN'\n    AND `purch_ord`.`PROMISED_SHIP_DT` = `next_ship_date`.`next_promised_ship_dt`\n    AND `purch_ord`.`MATERIAL_ID` IS NOT NULL\n),\n`bom_edges` AS (\n  SELECT\n    `bom`.`PARENT_MATERIAL_ID`,\n    `bom`.`CHILD_MATERIAL_ID`\n  FROM `supply_demo`.`dbo`.`bom`\n  WHERE `bom`.`EFF_FROM` <= DATE'2026-09-30'\n    AND COALESCE(`bom`.`EFF_TO`, DATE'9999-12-31') >= DATE'2026-09-30'\n),\n`bom_paths` AS (\n  SELECT `starting_materials`.`material_id` AS `start_material_id`, `starting_materials`.`material_id` AS `material_id`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b1`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b2`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b3`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b4`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b5`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b6`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b7`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b8`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b8`\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b9`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b8`\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b9`\n    ON `b9`.`CHILD_MATERIAL_ID` = `b8`.`PARENT_MATERIAL_ID`\n),\n`affected_finished_goods` AS (\n  SELECT DISTINCT\n    `bom_paths`.`material_id` AS `finished_good_material_id`,\n    `bom_paths`.`next_promised_ship_dt`\n  FROM `bom_paths`\n  JOIN `supply_demo`.`dbo`.`material`\n    ON `material`.`MATERIAL_ID` = `bom_paths`.`material_id`\n  WHERE `material`.`MATERIAL_TYP` = 'FG'\n    AND `bom_paths`.`material_id` IS NOT NULL\n),\n`affected_products` AS (\n  SELECT DISTINCT\n    `affected_finished_goods`.`next_promised_ship_dt`,\n    REPLACE(`material_ndc_xref`.`NDC`, '-', '') AS `prod_ndc11`,\n    `product`.`brand_nm`,\n    `product`.`pack_desc`\n  FROM `affected_finished_goods`\n  JOIN `supply_demo`.`dbo`.`material_ndc_xref`\n    ON `material_ndc_xref`.`MATERIAL_ID` = `affected_finished_goods`.`finished_good_material_id`\n  JOIN `pharma_demo`.`core`.`product`\n    ON `product`.`prod_ndc11` = REPLACE(`material_ndc_xref`.`NDC`, '-', '')\n  WHERE REPLACE(`material_ndc_xref`.`NDC`, '-', '') IS NOT NULL\n    AND `product`.`brand_nm` IS NOT NULL\n    AND `product`.`pack_desc` IS NOT NULL\n),\n`recent_rx` AS (\n  SELECT\n    `rxt_wkly`.`prod_ndc11`,\n    `rxt_wkly`.`prscrbr_me`,\n    `rxt_wkly`.`plan_id`,\n    SUM(`rxt_wkly`.`trx_qty`) AS `trx_volume`\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly`\n  JOIN `affected_products`\n    ON `affected_products`.`prod_ndc11` = `rxt_wkly`.`prod_ndc11`\n  WHERE `rxt_wkly`.`wk_end_dt` > DATE'2026-09-30' - INTERVAL 13 WEEKS\n    AND `rxt_wkly`.`wk_end_dt` <= DATE'2026-09-30'\n    AND `rxt_wkly`.`prscrbr_me` IS NOT NULL\n    AND `rxt_wkly`.`plan_id` IS NOT NULL\n    AND `rxt_wkly`.`prod_ndc11` IS NOT NULL\n  GROUP BY ALL\n),\n`product_volume` AS (\n  SELECT\n    `affected_products`.`brand_nm`,\n    `affected_products`.`pack_desc`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`,\n    MAX(`affected_products`.`next_promised_ship_dt`) AS `next_promised_ship_dt`\n  FROM `recent_rx`\n  JOIN `affected_products`\n    ON `affected_products`.`prod_ndc11` = `recent_rx`.`prod_ndc11`\n  GROUP BY ALL\n),\n`account_volume` AS (\n  SELECT\n    COALESCE(`account`.`parent_account_id`, `account`.`account_id`) AS `entity_id`,\n    COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) AS `entity_name`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\n  FROM `recent_rx`\n  JOIN `pharma_demo`.`core`.`prescriber`\n    ON `prescriber`.`prscrbr_me` = `recent_rx`.`prscrbr_me`\n  JOIN `pharma_demo`.`core`.`account`\n    ON `account`.`account_id` = `prescriber`.`account_id`\n  LEFT JOIN `pharma_demo`.`core`.`account` AS `parent_account`\n    ON `parent_account`.`account_id` = `account`.`parent_account_id`\n  WHERE COALESCE(`account`.`parent_account_id`, `account`.`account_id`) IS NOT NULL\n    AND COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) IS NOT NULL\n  GROUP BY ALL\n),\n`top_accounts` AS (\n  SELECT\n    `account_volume`.`entity_id`,\n    `account_volume`.`entity_name`,\n    `account_volume`.`trx_volume`,\n    ROW_NUMBER() OVER (ORDER BY `account_volume`.`trx_volume` DESC, `account_volume`.`entity_id` ASC) AS `volume_rank`\n  FROM `account_volume`\n),\n`payer_volume` AS (\n  SELECT\n    `payer_spine`.`payer_id` AS `entity_id`,\n    `payer_spine`.`payer_nm` AS `entity_name`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\n  FROM `recent_rx`\n  JOIN `pharma_demo`.`core`.`payer_spine`\n    ON `payer_spine`.`plan_id` = `recent_rx`.`plan_id`\n  WHERE `payer_spine`.`payer_id` IS NOT NULL\n    AND `payer_spine`.`payer_nm` IS NOT NULL\n  GROUP BY ALL\n),\n`top_payers` AS (\n  SELECT\n    `payer_volume`.`entity_id`,\n    `payer_volume`.`entity_name`,\n    `payer_volume`.`trx_volume`,\n    ROW_NUMBER() OVER (ORDER BY `payer_volume`.`trx_volume` DESC, `payer_volume`.`entity_id` ASC) AS `volume_rank`\n  FROM `payer_volume`\n)\nSELECT\n  'PRODUCT' AS `section`,\n  CAST(NULL AS STRING) AS `entity_id`,\n  CAST(NULL AS STRING) AS `entity_name`,\n  `product_volume`.`brand_nm` AS `product_brand`,\n  `product_volume`.`pack_desc` AS `product_pack`,\n  `product_volume`.`trx_volume`,\n  `product_volume`.`next_promised_ship_dt`,\n  CAST(NULL AS INT) AS `volume_rank`\nFROM `product_volume`\nUNION ALL\nSELECT\n  'ACCOUNT' AS `section`,\n  `top_accounts`.`entity_id`,\n  `top_accounts`.`entity_name`,\n  CAST(NULL AS STRING) AS `product_brand`,\n  CAST(NULL AS STRING) AS `product_pack`,\n  `top_accounts`.`trx_volume`,\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\n  `top_accounts`.`volume_rank`\nFROM `top_accounts`\nWHERE `top_accounts`.`volume_rank` <= 10\nUNION ALL\nSELECT\n  'PAYER' AS `section`,\n  `top_payers`.`entity_id`,\n  `top_payers`.`entity_name`,\n  CAST(NULL AS STRING) AS `product_brand`,\n  CAST(NULL AS STRING) AS `product_pack`,\n  `top_payers`.`trx_volume`,\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\n  `top_payers`.`volume_rank`\nFROM `top_payers`\nWHERE `top_payers`.`volume_rank` <= 10\nORDER BY\n  CASE `section` WHEN 'PRODUCT' THEN 1 WHEN 'ACCOUNT' THEN 2 ELSE 3 END,\n  COALESCE(`volume_rank`, 0) ASC,\n  `trx_volume` DESC,\n  `entity_id` ASC,\n  `product_brand` ASC,\n  `product_pack` ASC\nLIMIT 200"
+     ],
+     "columns": [
+      "section",
+      "entity_id",
+      "entity_name",
+      "product_brand",
+      "product_pack",
+      "trx_volume",
+      "next_promised_ship_dt",
+      "volume_rank"
+     ],
+     "rows": [
+      [
+       "PRODUCT",
+       null,
+       null,
+       "LACRIVIA",
+       "0.1% 5 mL",
+       "8199",
+       "2026-10-07",
+       null
+      ],
+      [
+       "PRODUCT",
+       null,
+       null,
+       "LACRIVIA",
+       "0.1% 10 mL",
+       "4085",
+       "2026-10-07",
+       null
+      ],
+      [
+       "PRODUCT",
+       null,
+       null,
+       "CYCLOSPORINE OS",
+       "0.05% 5 mL",
+       "4027",
+       "2026-10-07",
+       null
+      ],
+      [
+       "ACCOUNT",
+       "AC00139",
+       "Sunridge General Hospital",
+       null,
+       null,
+       "698",
+       "2026-10-07",
+       "1"
+      ],
+      [
+       "ACCOUNT",
+       "AC00038",
+       "Oak Hollow Health System",
+       null,
+       null,
+       "689",
+       "2026-10-07",
+       "2"
+      ],
+      [
+       "ACCOUNT",
+       "AC00017",
+       "Brightwater Health System",
+       null,
+       null,
+       "675",
+       "2026-10-07",
+       "3"
+      ],
+      [
+       "ACCOUNT",
+       "AC00059",
+       "Riverbend Health System",
+       null,
+       null,
+       "655",
+       "2026-10-07",
+       "4"
+      ],
+      [
+       "ACCOUNT",
+       "AC00060",
+       "Riverbend General Hospital",
+       null,
+       null,
+       "560",
+       "2026-10-07",
+       "5"
+      ],
+      [
+       "ACCOUNT",
+       "AC00023",
+       "Brightwater Medical Center Hospital",
+       null,
+       null,
+       "516",
+       "2026-10-07",
+       "6"
+      ],
+      [
+       "ACCOUNT",
+       "AC00075",
+       "Riverbend Regional Hospital",
+       null,
+       null,
+       "513",
+       "2026-10-07",
+       "7"
+      ],
+      [
+       "ACCOUNT",
+       "AC00018",
+       "Brightwater General Hospital",
+       null,
+       null,
+       "507",
+       "2026-10-07",
+       "8"
+      ],
+      [
+       "ACCOUNT",
+       "AC00070",
+       "Riverbend Eye Institute Hospital",
+       null,
+       null,
+       "489",
+       "2026-10-07",
+       "9"
+      ],
+      [
+       "ACCOUNT",
+       "AC00138",
+       "Sunridge Health System",
+       null,
+       null,
+       "477",
+       "2026-10-07",
+       "10"
+      ],
+      [
+       "PAYER",
+       "PY109",
+       "Northstar Health",
+       null,
+       null,
+       "2489",
+       "2026-10-07",
+       "1"
+      ],
+      [
+       "PAYER",
+       "PY103",
+       "Evergreen Health Plans",
+       null,
+       null,
+       "2175",
+       "2026-10-07",
+       "2"
+      ],
+      [
+       "PAYER",
+       "PY100",
+       "Bluecrest Mutual",
+       null,
+       null,
+       "1743",
+       "2026-10-07",
+       "3"
+      ],
+      [
+       "PAYER",
+       "PY104",
+       "Granite Plains Health",
+       null,
+       null,
+       "1330",
+       "2026-10-07",
+       "4"
+      ],
+      [
+       "PAYER",
+       "PY114",
+       "Summit Care",
+       null,
+       null,
+       "1260",
+       "2026-10-07",
+       "5"
+      ],
+      [
+       "PAYER",
+       "PY105",
+       "Harborview Health",
+       null,
+       null,
+       "1131",
+       "2026-10-07",
+       "6"
+      ],
+      [
+       "PAYER",
+       "PY107",
+       "Lakeshore Health",
+       null,
+       null,
+       "1096",
+       "2026-10-07",
+       "7"
+      ],
+      [
+       "PAYER",
+       "PY110",
+       "Pinnacle Benefit Group",
+       null,
+       null,
+       "1055",
+       "2026-10-07",
+       "8"
+      ],
+      [
+       "PAYER",
+       "PY113",
+       "Silverline Health",
+       null,
+       null,
+       "818",
+       "2026-10-07",
+       "9"
+      ],
+      [
+       "PAYER",
+       "PY115",
+       "Tidewater Health Alliance",
+       null,
+       null,
+       "771",
+       "2026-10-07",
+       "10"
+      ]
+     ],
+     "truncated": false,
+     "conversation_id": "01f1e9d5b53e1ba8af3f05e9d5971b62",
+     "message_id": "01f1e9d5b56c16bd8424e10b5843e1f3"
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 101.234,
+     "rows_returned": 23,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH `next_ship_date` AS (\n  SELECT MIN(`purch_ord`.`PROMISED_SHIP_DT`) AS `next_promised_ship_dt`\n  FROM `supply_demo`.`dbo`.`purch_ord`\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\n    AND `purch_ord`.`STATUS` = 'OPEN'\n    AND `purch_ord`.`PROMISED_SHIP_DT` IS NOT NULL\n),\n`starting_materials` AS (\n  SELECT DISTINCT\n    `purch_ord`.`MATERIAL_ID` AS `material_id`,\n    `next_ship_date`.`next_promised_ship_dt`\n  FROM `supply_demo`.`dbo`.`purch_ord`\n  CROSS JOIN `next_ship_date`\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\n    AND `purch_ord`.`STATUS` = 'OPEN'\n    AND `purch_ord`.`PROMISED_SHIP_DT` = `next_ship_date`.`next_promised_ship_dt`\n    AND `purch_ord`.`MATERIAL_ID` IS NOT NULL\n),\n`bom_edges` AS (\n  SELECT\n    `bom`.`PARENT_MATERIAL_ID`,\n    `bom`.`CHILD_MATERIAL_ID`\n  FROM `supply_demo`.`dbo`.`bom`\n  WHERE `bom`.`EFF_FROM` <= DATE'2026-09-30'\n    AND COALESCE(`bom`.`EFF_TO`, DATE'9999-12-31') >= DATE'2026-09-30'\n),\n`bom_paths` AS (\n  SELECT `starting_materials`.`material_id` AS `start_material_id`, `starting_materials`.`material_id` AS `material_id`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b1`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b2`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b3`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b4`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b5`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b6`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b7`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b8`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b8`\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\n  UNION\n  SELECT `starting_materials`.`material_id`, `b9`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\n  FROM `starting_materials`\n  JOIN `bom_edges` AS `b1`\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\n  JOIN `bom_edges` AS `b2`\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b3`\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b4`\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b5`\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b6`\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b7`\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b8`\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\n  JOIN `bom_edges` AS `b9`\n    ON `b9`.`CHILD_MATERIAL_ID` = `b8`.`PARENT_MATERIAL_ID`\n),\n`affected_finished_goods` AS (\n  SELECT DISTINCT\n    `bom_paths`.`material_id` AS `finished_good_material_id`,\n    `bom_paths`.`next_promised_ship_dt`\n  FROM `bom_paths`\n  JOIN `supply_demo`.`dbo`.`material`\n    ON `material`.`MATERIAL_ID` = `bom_paths`.`material_id`\n  WHERE `material`.`MATERIAL_TYP` = 'FG'\n    AND `bom_paths`.`material_id` IS NOT NULL\n),\n`affected_products` AS (\n  SELECT DISTINCT\n    `affected_finished_goods`.`next_promised_ship_dt`,\n    REPLACE(`material_ndc_xref`.`NDC`, '-', '') AS `prod_ndc11`,\n    `product`.`brand_nm`,\n    `product`.`pack_desc`\n  FROM `affected_finished_goods`\n  JOIN `supply_demo`.`dbo`.`material_ndc_xref`\n    ON `material_ndc_xref`.`MATERIAL_ID` = `affected_finished_goods`.`finished_good_material_id`\n  JOIN `pharma_demo`.`core`.`product`\n    ON `product`.`prod_ndc11` = REPLACE(`material_ndc_xref`.`NDC`, '-', '')\n  WHERE REPLACE(`material_ndc_xref`.`NDC`, '-', '') IS NOT NULL\n    AND `product`.`brand_nm` IS NOT NULL\n    AND `product`.`pack_desc` IS NOT NULL\n),\n`recent_rx` AS (\n  SELECT\n    `rxt_wkly`.`prod_ndc11`,\n    `rxt_wkly`.`prscrbr_me`,\n    `rxt_wkly`.`plan_id`,\n    SUM(`rxt_wkly`.`trx_qty`) AS `trx_volume`\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly`\n  JOIN `affected_products`\n    ON `affected_products`.`prod_ndc11` = `rxt_wkly`.`prod_ndc11`\n  WHERE `rxt_wkly`.`wk_end_dt` > DATE'2026-09-30' - INTERVAL 13 WEEKS\n    AND `rxt_wkly`.`wk_end_dt` <= DATE'2026-09-30'\n    AND `rxt_wkly`.`prscrbr_me` IS NOT NULL\n    AND `rxt_wkly`.`plan_id` IS NOT NULL\n    AND `rxt_wkly`.`prod_ndc11` IS NOT NULL\n  GROUP BY ALL\n),\n`product_volume` AS (\n  SELECT\n    `affected_products`.`brand_nm`,\n    `affected_products`.`pack_desc`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`,\n    MAX(`affected_products`.`next_promised_ship_dt`) AS `next_promised_ship_dt`\n  FROM `recent_rx`\n  JOIN `affected_products`\n    ON `affected_products`.`prod_ndc11` = `recent_rx`.`prod_ndc11`\n  GROUP BY ALL\n),\n`account_volume` AS (\n  SELECT\n    COALESCE(`account`.`parent_account_id`, `account`.`account_id`) AS `entity_id`,\n    COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) AS `entity_name`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\n  FROM `recent_rx`\n  JOIN `pharma_demo`.`core`.`prescriber`\n    ON `prescriber`.`prscrbr_me` = `recent_rx`.`prscrbr_me`\n  JOIN `pharma_demo`.`core`.`account`\n    ON `account`.`account_id` = `prescriber`.`account_id`\n  LEFT JOIN `pharma_demo`.`core`.`account` AS `parent_account`\n    ON `parent_account`.`account_id` = `account`.`parent_account_id`\n  WHERE COALESCE(`account`.`parent_account_id`, `account`.`account_id`) IS NOT NULL\n    AND COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) IS NOT NULL\n  GROUP BY ALL\n),\n`top_accounts` AS (\n  SELECT\n    `account_volume`.`entity_id`,\n    `account_volume`.`entity_name`,\n    `account_volume`.`trx_volume`,\n    ROW_NUMBER() OVER (ORDER BY `account_volume`.`trx_volume` DESC, `account_volume`.`entity_id` ASC) AS `volume_rank`\n  FROM `account_volume`\n),\n`payer_volume` AS (\n  SELECT\n    `payer_spine`.`payer_id` AS `entity_id`,\n    `payer_spine`.`payer_nm` AS `entity_name`,\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\n  FROM `recent_rx`\n  JOIN `pharma_demo`.`core`.`payer_spine`\n    ON `payer_spine`.`plan_id` = `recent_rx`.`plan_id`\n  WHERE `payer_spine`.`payer_id` IS NOT NULL\n    AND `payer_spine`.`payer_nm` IS NOT NULL\n  GROUP BY ALL\n),\n`top_payers` AS (\n  SELECT\n    `payer_volume`.`entity_id`,\n    `payer_volume`.`entity_name`,\n    `payer_volume`.`trx_volume`,\n    ROW_NUMBER() OVER (ORDER BY `payer_volume`.`trx_volume` DESC, `payer_volume`.`entity_id` ASC) AS `volume_rank`\n  FROM `payer_volume`\n)\nSELECT\n  'PRODUCT' AS `section`,\n  CAST(NULL AS STRING) AS `entity_id`,\n  CAST(NULL AS STRING) AS `entity_name`,\n  `product_volume`.`brand_nm` AS `product_brand`,\n  `product_volume`.`pack_desc` AS `product_pack`,\n  `product_volume`.`trx_volume`,\n  `product_volume`.`next_promised_ship_dt`,\n  CAST(NULL AS INT) AS `volume_rank`\nFROM `product_volume`\nUNION ALL\nSELECT\n  'ACCOUNT' AS `section`,\n  `top_accounts`.`entity_id`,\n  `top_accounts`.`entity_name`,\n  CAST(NULL AS STRING) AS `product_brand`,\n  CAST(NULL AS STRING) AS `product_pack`,\n  `top_accounts`.`trx_volume`,\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\n  `top_accounts`.`volume_rank`\nFROM `top_accounts`\nWHERE `top_accounts`.`volume_rank` <= 10\nUNION ALL\nSELECT\n  'PAYER' AS `section`,\n  `top_payers`.`entity_id`,\n  `top_payers`.`entity_name`,\n  CAST(NULL AS STRING) AS `product_brand`,\n  CAST(NULL AS STRING) AS `product_pack`,\n  `top_payers`.`trx_volume`,\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\n  `top_payers`.`volume_rank`\nFROM `top_payers`\nWHERE `top_payers`.`volume_rank` <= 10\nORDER BY\n  CASE `section` WHEN 'PRODUCT' THEN 1 WHEN 'ACCOUNT' THEN 2 ELSE 3 END,\n  COALESCE(`volume_rank`, 0) ASC,\n  `trx_volume` DESC,\n  `entity_id` ASC,\n  `product_brand` ASC,\n  `product_pack` ASC\nLIMIT 200",
+       "rows_returned": 23,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:12:29.480+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_012L3enFyW3Ag9tQqt7aKyxW",
+   "name": "uc_get_reference",
+   "input": {
+    "set_name": "prior_decisions"
+   },
+   "started_at": "2026-11-26T20:14:10.714+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.get_reference",
+     "columns": [
+      "set_name",
+      "key_value",
+      "row_json"
+     ],
+     "rows": [
+      {
+       "set_name": "prior_decisions",
+       "key_value": "DEC-0001",
+       "row_json": "{\"answer\": \"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\", \"artifacts_used\": [\"SUPPLY_DEMO.dbo.PURCH_ORD\", \"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\", \"SUPPLY_DEMO.dbo.BOM\", \"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\", \"pharma_demo.raw_3p.rxt_wkly\", \"pharma_demo.core.prescriber\", \"pharma_demo.core.account\", \"Supplier\", \"PurchaseOrder\", \"PackagedProduct\", \"Account\", \"Supplier to finished goods (multi-level BOM)\", \"Material to PackagedProduct (cross-platform)\", \"PackagedProduct to customers and payers\", \"run_sql\", \"trace_supply_exposure\"], \"id\": \"DEC-0001\", \"question\": \"Which customers are exposed if supplier S-104 misses its next ship date?\", \"role\": \"SUPPLY_PLANNER\", \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\"}, {\"platform\": \"fabric\", \"sql\": \"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\"}, {\"platform\": \"databricks\", \"sql\": \"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\"}], \"when\": \"2026-09-28T16:42:00Z\"}"
+      }
+     ],
+     "row_count": 1,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.397,
+     "rows_returned": 1,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)",
+       "rows_returned": 1,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:10.717+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 1,
+   "tool_use_id": "toolu_bdrk_014bvezVnsYWtnfoXTKVde6Z",
+   "name": "uc_trace_supply_exposure",
+   "input": {
+    "supplier_id": "S-104"
+   },
+   "started_at": "2026-11-26T20:14:12.111+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.trace_supply_exposure",
+     "columns": [
+      "row_type",
+      "supplier",
+      "material_filter",
+      "material",
+      "name",
+      "qualified",
+      "single_source",
+      "alternates",
+      "finished_good",
+      "product",
+      "brand",
+      "ndc_dashed",
+      "ndc11",
+      "in_commercial_db",
+      "via_material",
+      "depth",
+      "example_path",
+      "substitute",
+      "condition",
+      "substitute_also_constrained",
+      "rule",
+      "former_parent",
+      "ended"
+     ],
+     "rows": [
+      {
+       "row_type": "expired_edge",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": "CMP-310",
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": null,
+       "product": null,
+       "brand": null,
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": "SEMI-071",
+       "ended": "2025-03-31"
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-1001",
+       "product": "Lacrivia 0.1% ophthalmic emulsion 5 mL",
+       "brand": "LACRIVIA",
+       "ndc_dashed": "99101-0101-05",
+       "ndc11": "99101010105",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": "['RM-222' 'SEMI-031' 'SEMI-044' 'FILL-1001' 'FG-1001']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-1002",
+       "product": "Lacrivia 0.1% ophthalmic emulsion 10 mL",
+       "brand": "LACRIVIA",
+       "ndc_dashed": "99101-0101-10",
+       "ndc11": "99101010110",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": "['RM-222' 'SEMI-031' 'SEMI-044' 'FILL-1002' 'FG-1002']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-1003",
+       "product": "Cyclosporine 0.05% ophthalmic emulsion 5 mL",
+       "brand": "CYCLOSPORINE OS",
+       "ndc_dashed": "99101-0202-05",
+       "ndc11": "99101020205",
+       "in_commercial_db": true,
+       "via_material": "RM-222",
+       "depth": 4,
+       "example_path": "['RM-222' 'SEMI-031' 'SEMI-045' 'FILL-1003' 'FG-1003']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3001",
+       "product": "Multipurpose lens solution A",
+       "brand": null,
+       "ndc_dashed": "99101-4001-46",
+       "ndc11": "99101400146",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4001' 'FG-3001']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3002",
+       "product": "Hydrogen peroxide lens care A",
+       "brand": null,
+       "ndc_dashed": "99101-4002-14",
+       "ndc11": "99101400214",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4002' 'FG-3002']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3003",
+       "product": "Sodium hyaluronate 1% viscoelastic A",
+       "brand": null,
+       "ndc_dashed": "99101-4003-77",
+       "ndc11": "99101400377",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4003' 'FG-3003']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3004",
+       "product": "Dispersive viscoelastic A",
+       "brand": null,
+       "ndc_dashed": "99101-4004-31",
+       "ndc11": "99101400431",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4004' 'FG-3004']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3005",
+       "product": "Ocular vitamin softgels A",
+       "brand": null,
+       "ndc_dashed": "99101-4005-41",
+       "ndc11": "99101400541",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4005' 'FG-3005']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3006",
+       "product": "Omega-3 eye health capsules A",
+       "brand": null,
+       "ndc_dashed": "99101-4006-56",
+       "ndc11": "99101400656",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4006' 'FG-3006']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3007",
+       "product": "Rewetting drops A",
+       "brand": null,
+       "ndc_dashed": "99101-4007-27",
+       "ndc11": "99101400727",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4007' 'FG-3007']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3008",
+       "product": "Multipurpose lens solution B",
+       "brand": null,
+       "ndc_dashed": "99101-4008-49",
+       "ndc11": "99101400849",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4008' 'FG-3008']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3009",
+       "product": "Hydrogen peroxide lens care B",
+       "brand": null,
+       "ndc_dashed": "99101-4009-72",
+       "ndc11": "99101400972",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4009' 'FG-3009']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3010",
+       "product": "Sodium hyaluronate 1% viscoelastic B",
+       "brand": null,
+       "ndc_dashed": "99101-4010-28",
+       "ndc11": "99101401028",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4010' 'FG-3010']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "finished_good",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": "FG-3011",
+       "product": "Dispersive viscoelastic B",
+       "brand": null,
+       "ndc_dashed": "99101-4011-13",
+       "ndc11": "99101401113",
+       "in_commercial_db": false,
+       "via_material": "RM-221",
+       "depth": 7,
+       "example_path": "['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\n 'FILL-4011' 'FG-3011']",
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "single_source_downstream",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": "CMP-310",
+       "name": "Emulsifier premix (PS80/castor oil)",
+       "qualified": null,
+       "single_source": true,
+       "alternates": null,
+       "finished_good": null,
+       "product": null,
+       "brand": null,
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "single_source_downstream",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": "RM-221",
+       "name": "Polysorbate 80 NF, low-peroxide",
+       "qualified": null,
+       "single_source": true,
+       "alternates": null,
+       "finished_good": null,
+       "product": null,
+       "brand": null,
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "starting_material",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": "RM-221",
+       "name": "Polysorbate 80 NF, low-peroxide",
+       "qualified": "Y",
+       "single_source": true,
+       "alternates": "[{\"supplier\":\"S-131\",\"qualified\":\"N\"}]",
+       "finished_good": null,
+       "product": null,
+       "brand": null,
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "starting_material",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": "RM-222",
+       "name": "Benzalkonium chloride 50%",
+       "qualified": "Y",
+       "single_source": false,
+       "alternates": "[{\"supplier\":\"S-130\",\"qualified\":\"Y\"}]",
+       "finished_good": null,
+       "product": null,
+       "brand": null,
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": null,
+       "condition": null,
+       "substitute_also_constrained": null,
+       "rule": null,
+       "former_parent": null,
+       "ended": null
+      },
+      {
+       "row_type": "substitute_check",
+       "supplier": "S-104",
+       "material_filter": null,
+       "material": null,
+       "name": null,
+       "qualified": null,
+       "single_source": null,
+       "alternates": null,
+       "finished_good": null,
+       "product": null,
+       "brand": "LACRIVIA",
+       "ndc_dashed": null,
+       "ndc11": null,
+       "in_commercial_db": null,
+       "via_material": null,
+       "depth": null,
+       "example_path": null,
+       "substitute": "CYCLOSPORINE OS",
+       "condition": "unless constrained by the same supply issue",
+       "substitute_also_constrained": true,
+       "rule": "BR-SUB-01",
+       "former_parent": null,
+       "ended": null
+      }
+     ],
+     "row_count": 20,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 12.76,
+     "rows_returned": 20,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-104', NULL)",
+       "rows_returned": 20,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:12.113+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_01HeXF6cTXezJPV6XoC17FNC",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT PO_ID, MATERIAL_ID, STATUS, PROMISED_SHIP_DT, QTY FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS NOT IN ('CLOSED','RECEIVED','CANCELLED') ORDER BY PROMISED_SHIP_DT, PO_ID"
+   },
+   "started_at": "2026-11-26T20:14:34.405+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "PO_ID",
+      "MATERIAL_ID",
+      "STATUS",
+      "PROMISED_SHIP_DT",
+      "QTY"
+     ],
+     "rows": [
+      [
+       "PO005788",
+       "RM-221",
+       "OPEN",
+       "2026-10-07",
+       4200
+      ],
+      [
+       "PO005821",
+       "RM-222",
+       "OPEN",
+       "2026-10-09",
+       700
+      ],
+      [
+       "PO005896",
+       "RM-221",
+       "OPEN",
+       "2026-10-14",
+       4100
+      ],
+      [
+       "PO005936",
+       "RM-222",
+       "OPEN",
+       "2026-10-16",
+       900
+      ],
+      [
+       "PO006003",
+       "RM-221",
+       "OPEN",
+       "2026-10-21",
+       3600
+      ],
+      [
+       "PO006028",
+       "RM-222",
+       "OPEN",
+       "2026-10-23",
+       900
+      ],
+      [
+       "PO006112",
+       "RM-221",
+       "OPEN",
+       "2026-10-28",
+       3800
+      ],
+      [
+       "PO006144",
+       "RM-222",
+       "OPEN",
+       "2026-10-30",
+       900
+      ]
+     ],
+     "row_count": 8,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.324,
+     "rows_returned": 8,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT PO_ID, MATERIAL_ID, STATUS, PROMISED_SHIP_DT, QTY FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS NOT IN ('CLOSED','RECEIVED','CANCELLED') ORDER BY PROMISED_SHIP_DT, PO_ID",
+       "rows_returned": 8,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:34.406+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 2,
+   "tool_use_id": "toolu_bdrk_013FycwGV3uLarZWGEs6PSAa",
+   "name": "uc_check_policy",
+   "input": {
+    "tables": [
+     "pharma_demo.raw_3p.rxt_wkly",
+     "pharma_demo.core.prescriber",
+     "pharma_demo.core.account",
+     "pharma_demo.core.payer_spine",
+     "pharma_demo.core.product"
+    ],
+    "role": "SUPPLY_PLANNER",
+    "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume"
+   },
+   "started_at": "2026-11-26T20:14:34.729+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "function": "pharma_semantic.tools.check_policy",
+     "columns": [
+      "decision",
+      "role",
+      "purpose",
+      "purpose_categories",
+      "finding",
+      "policy",
+      "table_name",
+      "columns",
+      "text",
+      "source_agreement",
+      "alternative"
+     ],
+     "rows": [
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "summary",
+       "policy": null,
+       "table_name": null,
+       "columns": null,
+       "text": "5 table(s) requested.",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.account",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.payer_spine",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.prescriber",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.core.product",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      },
+      {
+       "decision": "allow",
+       "role": "SUPPLY_PLANNER",
+       "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume",
+       "purpose_categories": "[]",
+       "finding": "table_checked",
+       "policy": null,
+       "table_name": "pharma_demo.raw_3p.rxt_wkly",
+       "columns": null,
+       "text": "ratified",
+       "source_agreement": null,
+       "alternative": null
+      }
+     ],
+     "row_count": 6,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 2.44,
+     "rows_returned": 6,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'pharma_demo.core.prescriber', 'pharma_demo.core.account', 'pharma_demo.core.payer_spine', 'pharma_demo.core.product'), 'SUPPLY_PLANNER', 'Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume')",
+       "rows_returned": 6,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:34.730+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 3,
+   "tool_use_id": "toolu_bdrk_01Lr58fMtWwgM395uipggSN6",
+   "name": "run_sql",
+   "input": {
+    "platform": "fabric",
+    "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-071','SEMI-031','SEMI-044','SEMI-045') OR PARENT_MATERIAL_ID IN ('SEMI-071','SEMI-031','CMP-310') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID"
+   },
+   "started_at": "2026-11-26T20:14:43.517+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "fabric",
+     "columns": [
+      "PARENT_MATERIAL_ID",
+      "CHILD_MATERIAL_ID",
+      "EFF_FROM",
+      "EFF_TO"
+     ],
+     "rows": [
+      [
+       "INT-0901",
+       "CMP-310",
+       "2022-09-26",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "CMP-310",
+       "2021-01-23",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-071",
+       "CMP-310",
+       "2021-01-01",
+       "2025-03-31"
+      ],
+      [
+       "CMP-310",
+       "RM-221",
+       "2019-01-17",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "RM-222",
+       "2023-03-19",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-031",
+       "RM-230",
+       "2024-08-17",
+       "9999-12-31"
+      ],
+      [
+       "CMP-310",
+       "RM-231",
+       "2021-10-21",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-071",
+       "RM-240",
+       "2023-04-08",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-071",
+       "RM-241",
+       "2019-10-30",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-071",
+       "RM-250",
+       "2024-01-01",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-044",
+       "SEMI-031",
+       "2022-02-21",
+       "9999-12-31"
+      ],
+      [
+       "SEMI-045",
+       "SEMI-031",
+       "2019-07-21",
+       "9999-12-31"
+      ],
+      [
+       "FILL-1001",
+       "SEMI-044",
+       "2019-03-06",
+       "9999-12-31"
+      ],
+      [
+       "FILL-1002",
+       "SEMI-044",
+       "2020-05-20",
+       "9999-12-31"
+      ],
+      [
+       "FILL-1003",
+       "SEMI-045",
+       "2025-01-19",
+       "9999-12-31"
+      ],
+      [
+       "FILL-2001",
+       "SEMI-071",
+       "2024-06-24",
+       "9999-12-31"
+      ],
+      [
+       "FILL-2002",
+       "SEMI-071",
+       "2024-12-17",
+       "9999-12-31"
+      ]
+     ],
+     "row_count": 17,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "fabric",
+     "latency_s": 0.302,
+     "rows_returned": 17,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "fabric",
+       "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-071','SEMI-031','SEMI-044','SEMI-045') OR PARENT_MATERIAL_ID IN ('SEMI-071','SEMI-031','CMP-310') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID",
+       "rows_returned": 17,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:43.519+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_013h9ZpW93y5LbPd5Dg2DJ1J",
+   "name": "uc_describe",
+   "input": {
+    "object": "pharma_demo.raw_3p.rxt_wkly"
+   },
+   "started_at": "2026-11-26T20:14:52.666+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "object": "pharma_demo.raw_3p.rxt_wkly",
+     "type": "MANAGED",
+     "comment": "Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Business concepts: Prescription.",
+     "tags": {
+      "pharma_domain_commercial_demand": "",
+      "system.certification_status": "certified"
+     },
+     "columns": [
+      {
+       "name": "wk_end_dt",
+       "type": "date",
+       "nullable": "YES",
+       "comment": "Concept: Prescription, also called TRx, NRx, script.",
+       "tags": {}
+      },
+      {
+       "name": "prscrbr_me",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "prod_ndc11",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "plan_id",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "chnl_cd",
+       "type": "string",
+       "nullable": "YES",
+       "comment": null,
+       "tags": {}
+      },
+      {
+       "name": "trx_qty",
+       "type": "int",
+       "nullable": "YES",
+       "comment": "Concept: Prescription, also called TRx, NRx, script. Used by ratified metrics: ic_attainment, trx_share_by_market.",
+       "tags": {}
+      },
+      {
+       "name": "nrx_qty",
+       "type": "int",
+       "nullable": "YES",
+       "comment": "Concept: Prescription, also called TRx, NRx, script.",
+       "tags": {}
+      }
+     ],
+     "constraints": [
+      {
+       "name": "rxt_wkly_plan_id_fk",
+       "type": "FOREIGN KEY"
+      },
+      {
+       "name": "rxt_wkly_prod_ndc11_fk",
+       "type": "FOREIGN KEY"
+      },
+      {
+       "name": "rxt_wkly_prscrbr_me_fk",
+       "type": "FOREIGN KEY"
+      }
+     ],
+     "definition": null,
+     "parameters": [],
+     "found": true,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 1.606,
+     "rows_returned": 13,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT section, name, data_type, comment, value FROM (\n  SELECT 'object' AS section, table_name AS name, table_type AS data_type, comment, CAST(NULL AS STRING) AS value, 0 AS ord FROM system.information_schema.tables WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'column', column_name, full_data_type, comment, is_nullable, ordinal_position FROM system.information_schema.columns WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 FROM system.information_schema.table_tags WHERE catalog_name = 'pharma_demo' AND schema_name = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, tag_value, 0 FROM system.information_schema.column_tags WHERE catalog_name = 'pharma_demo' AND schema_name = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 FROM system.information_schema.table_constraints WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'definition', table_name, NULL, NULL, view_definition, 0 FROM system.information_schema.views WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\n  UNION ALL SELECT 'function', routine_name, full_data_type, comment, routine_definition, 0 FROM system.information_schema.routines WHERE specific_catalog = 'pharma_demo' AND specific_schema = 'raw_3p' AND specific_name = 'rxt_wkly'\n  UNION ALL SELECT 'parameter', parameter_name, full_data_type, comment, parameter_default, ordinal_position FROM system.information_schema.parameters WHERE specific_catalog = 'pharma_demo' AND specific_schema = 'raw_3p' AND specific_name = 'rxt_wkly'\n) AS facts ORDER BY section, ord, name",
+       "rows_returned": 13,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:52.668+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 4,
+   "tool_use_id": "toolu_bdrk_01C5kJ9j8KvPNRn2CzmKotks",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT wk_end_dt, COUNT(*) n, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt >= DATE'2026-06-01' GROUP BY wk_end_dt ORDER BY wk_end_dt DESC"
+   },
+   "started_at": "2026-11-26T20:14:54.272+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "wk_end_dt",
+      "n",
+      "trx"
+     ],
+     "rows": [
+      [
+       "2026-09-25",
+       1201,
+       1267
+      ],
+      [
+       "2026-09-18",
+       1256,
+       1310
+      ],
+      [
+       "2026-09-11",
+       1179,
+       1253
+      ],
+      [
+       "2026-09-04",
+       1180,
+       1239
+      ],
+      [
+       "2026-08-28",
+       1218,
+       1263
+      ],
+      [
+       "2026-08-21",
+       1238,
+       1288
+      ],
+      [
+       "2026-08-14",
+       1233,
+       1298
+      ],
+      [
+       "2026-08-07",
+       1157,
+       1218
+      ],
+      [
+       "2026-07-31",
+       1205,
+       1263
+      ],
+      [
+       "2026-07-24",
+       1166,
+       1209
+      ],
+      [
+       "2026-07-17",
+       1141,
+       1181
+      ],
+      [
+       "2026-07-10",
+       1213,
+       1265
+      ],
+      [
+       "2026-07-03",
+       1200,
+       1257
+      ],
+      [
+       "2026-06-26",
+       1194,
+       1246
+      ],
+      [
+       "2026-06-19",
+       1179,
+       1223
+      ],
+      [
+       "2026-06-12",
+       1203,
+       1247
+      ],
+      [
+       "2026-06-05",
+       1159,
+       1203
+      ]
+     ],
+     "row_count": 17,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.501,
+     "rows_returned": 17,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT wk_end_dt, COUNT(*) n, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt >= DATE'2026-06-01' GROUP BY wk_end_dt ORDER BY wk_end_dt DESC",
+       "rows_returned": 17,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:14:54.274+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_014MNEr9FP9mrs9wadjLkBfe",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH rx AS (SELECT prscrbr_me, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY prscrbr_me),\nh AS (SELECT a.account_id, COALESCE(a3.account_id, a2.account_id, a1.account_id, a.account_id) top_id, a3.parent_account_id AS deeper FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account a1 ON a1.account_id=a.parent_account_id LEFT JOIN pharma_demo.core.account a2 ON a2.account_id=a1.parent_account_id LEFT JOIN pharma_demo.core.account a3 ON a3.account_id=a2.parent_account_id)\nSELECT h.top_id, t.account_nm, SUM(rx.trx) trx, COUNT(DISTINCT rx.prscrbr_me) prescribers, MAX(h.deeper) deeper_check FROM rx JOIN pharma_demo.core.prescriber p ON p.prscrbr_me=rx.prscrbr_me JOIN h ON h.account_id=p.account_id JOIN pharma_demo.core.account t ON t.account_id=h.top_id GROUP BY h.top_id, t.account_nm ORDER BY trx DESC, h.top_id LIMIT 12"
+   },
+   "started_at": "2026-11-26T20:15:07.673+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "top_id",
+      "account_nm",
+      "trx",
+      "prescribers",
+      "deeper_check"
+     ],
+     "rows": [
+      [
+       "AC00059",
+       "Riverbend Health System",
+       2349,
+       40,
+       null
+      ],
+      [
+       "AC00017",
+       "Brightwater Health System",
+       2288,
+       43,
+       null
+      ],
+      [
+       "AC00138",
+       "Sunridge Health System",
+       1970,
+       44,
+       null
+      ],
+      [
+       "AC00038",
+       "Oak Hollow Health System",
+       1693,
+       36,
+       null
+      ],
+      [
+       "AC00080",
+       "Stonegate Health System",
+       1412,
+       35,
+       null
+      ],
+      [
+       "AC00117",
+       "Northfield Health System",
+       1369,
+       30,
+       null
+      ],
+      [
+       "AC00101",
+       "Willow Creek Health System",
+       1247,
+       27,
+       null
+      ],
+      [
+       "AC00001",
+       "Clearview Health System",
+       974,
+       19,
+       null
+      ],
+      [
+       "AC00164",
+       "Ashford Vision Associates 6",
+       346,
+       6,
+       null
+      ],
+      [
+       "AC00174",
+       "Westbury Vision Associates 16",
+       254,
+       2,
+       null
+      ],
+      [
+       "AC00185",
+       "Kingsport Vision Associates 27",
+       239,
+       4,
+       null
+      ],
+      [
+       "AC00177",
+       "Cedar Falls Vision Associates 19",
+       220,
+       2,
+       null
+      ]
+     ],
+     "row_count": 12,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.896,
+     "rows_returned": 12,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH rx AS (SELECT prscrbr_me, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY prscrbr_me),\nh AS (SELECT a.account_id, COALESCE(a3.account_id, a2.account_id, a1.account_id, a.account_id) top_id, a3.parent_account_id AS deeper FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account a1 ON a1.account_id=a.parent_account_id LEFT JOIN pharma_demo.core.account a2 ON a2.account_id=a1.parent_account_id LEFT JOIN pharma_demo.core.account a3 ON a3.account_id=a2.parent_account_id)\nSELECT h.top_id, t.account_nm, SUM(rx.trx) trx, COUNT(DISTINCT rx.prscrbr_me) prescribers, MAX(h.deeper) deeper_check FROM rx JOIN pharma_demo.core.prescriber p ON p.prscrbr_me=rx.prscrbr_me JOIN h ON h.account_id=p.account_id JOIN pharma_demo.core.account t ON t.account_id=h.top_id GROUP BY h.top_id, t.account_nm ORDER BY trx DESC, h.top_id LIMIT 12",
+       "rows_returned": 12,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:15:07.675+00:00"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "step": 5,
+   "tool_use_id": "toolu_bdrk_01ENVMPy1vBiBx6jmUbJoScY",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "SELECT COUNT(*) n_rows, COUNT(DISTINCT plan_id) n_plans, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.payer_spine s WHERE s.plan_id=r.plan_id)) unmatched_trx, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.prescriber p JOIN pharma_demo.core.account a ON a.account_id=p.account_id WHERE p.prscrbr_me=r.prscrbr_me)) no_account_trx FROM pharma_demo.core.payer_spine"
+   },
+   "started_at": "2026-11-26T20:15:08.570+00:00",
+   "is_error": true,
+   "envelope": {
+    "result": null,
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.736,
+     "rows_returned": null,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "SELECT COUNT(*) n_rows, COUNT(DISTINCT plan_id) n_plans, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.payer_spine s WHERE s.plan_id=r.plan_id)) unmatched_trx, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.prescriber p JOIN pharma_demo.core.account a ON a.account_id=p.account_id WHERE p.prscrbr_me=r.prscrbr_me)) no_account_trx FROM pharma_demo.core.payer_spine",
+       "rows_returned": null,
+       "error": "[INTERNAL_ERROR] The Spark SQL phase optimization failed with an internal error. You hit a bug in Spark or the Spark plugins you use. Please, report this bug to the corresponding communities or vendors, and provide the full stack trace. SQLSTATE: XX000",
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:15:08.571+00:00"
+      }
+     ]
+    },
+    "error": "[INTERNAL_ERROR] The Spark SQL phase optimization failed with an internal error. You hit a bug in Spark or the Spark plugins you use. Please, report this bug to the corresponding communities or vendors, and provide the full stack trace. SQLSTATE: XX000"
+   }
+  },
+  {
+   "step": 6,
+   "tool_use_id": "toolu_bdrk_01723Ys1WkD4iaXRnhqv1tdv",
+   "name": "run_sql",
+   "input": {
+    "platform": "databricks",
+    "sql": "WITH rx AS (SELECT plan_id, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY plan_id),\nps AS (SELECT plan_id, COUNT(*) c, MAX(payer_id) payer_id, MAX(payer_nm) payer_nm, COUNT(DISTINCT payer_id) np FROM pharma_demo.core.payer_spine GROUP BY plan_id)\nSELECT COALESCE(ps.payer_id,'UNMATCHED') payer_id, MAX(ps.payer_nm) payer_nm, SUM(rx.trx) trx, MAX(ps.c) max_rows_per_plan, MAX(ps.np) max_payers_per_plan, COUNT(DISTINCT rx.plan_id) plans FROM rx LEFT JOIN ps ON ps.plan_id=rx.plan_id GROUP BY COALESCE(ps.payer_id,'UNMATCHED') ORDER BY trx DESC LIMIT 15"
+   },
+   "started_at": "2026-11-26T20:15:15.189+00:00",
+   "is_error": false,
+   "envelope": {
+    "result": {
+     "platform": "databricks",
+     "columns": [
+      "payer_id",
+      "payer_nm",
+      "trx",
+      "max_rows_per_plan",
+      "max_payers_per_plan",
+      "plans"
+     ],
+     "rows": [
+      [
+       "PY109",
+       "Northstar Health",
+       2489,
+       1,
+       1,
+       5
+      ],
+      [
+       "PY103",
+       "Evergreen Health Plans",
+       2175,
+       1,
+       1,
+       6
+      ],
+      [
+       "PY100",
+       "Bluecrest Mutual",
+       1743,
+       1,
+       1,
+       5
+      ],
+      [
+       "PY104",
+       "Granite Plains Health",
+       1330,
+       1,
+       1,
+       3
+      ],
+      [
+       "PY114",
+       "Summit Care",
+       1260,
+       1,
+       1,
+       3
+      ],
+      [
+       "PY105",
+       "Harborview Health",
+       1131,
+       1,
+       1,
+       5
+      ],
+      [
+       "PY107",
+       "Lakeshore Health",
+       1096,
+       1,
+       1,
+       4
+      ],
+      [
+       "PY110",
+       "Pinnacle Benefit Group",
+       1055,
+       1,
+       1,
+       5
+      ],
+      [
+       "PY113",
+       "Silverline Health",
+       818,
+       1,
+       1,
+       3
+      ],
+      [
+       "PY115",
+       "Tidewater Health Alliance",
+       771,
+       1,
+       1,
+       2
+      ],
+      [
+       "PY112",
+       "Redwood Benefit Trust",
+       749,
+       1,
+       1,
+       4
+      ],
+      [
+       "PY108",
+       "Meadowbrook Care",
+       581,
+       1,
+       1,
+       2
+      ],
+      [
+       "PY106",
+       "Keystone Medical Plan",
+       560,
+       1,
+       1,
+       3
+      ],
+      [
+       "PY101",
+       "Cash / Discount Card",
+       426,
+       1,
+       1,
+       1
+      ],
+      [
+       "PY111",
+       "Prairie State Medicaid",
+       78,
+       1,
+       1,
+       1
+      ]
+     ],
+     "row_count": 15,
+     "truncated": false
+    },
+    "meta": {
+     "platform": "databricks",
+     "latency_s": 0.799,
+     "rows_returned": 15,
+     "truncated": false,
+     "sql": [
+      {
+       "platform": "databricks",
+       "sql": "WITH rx AS (SELECT plan_id, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY plan_id),\nps AS (SELECT plan_id, COUNT(*) c, MAX(payer_id) payer_id, MAX(payer_nm) payer_nm, COUNT(DISTINCT payer_id) np FROM pharma_demo.core.payer_spine GROUP BY plan_id)\nSELECT COALESCE(ps.payer_id,'UNMATCHED') payer_id, MAX(ps.payer_nm) payer_nm, SUM(rx.trx) trx, MAX(ps.c) max_rows_per_plan, MAX(ps.np) max_payers_per_plan, COUNT(DISTINCT rx.plan_id) plans FROM rx LEFT JOIN ps ON ps.plan_id=rx.plan_id GROUP BY COALESCE(ps.payer_id,'UNMATCHED') ORDER BY trx DESC LIMIT 15",
+       "rows_returned": 15,
+       "error": null,
+       "principal": "pharma-sp-supply-planner",
+       "started_at": "2026-11-26T20:15:15.191+00:00"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "messages": [
+  {
+   "role": "user",
+   "content": "Requester role: SUPPLY_PLANNER\n\nQuestion: Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS3gQKEggUEAEYAjgBQgh0aGlua2luZxIMG6Ujnt+9pdEC9zQ3GgxyZOQa008+tYo//XQiMMmADssBis6FDNxFNg+xc25f0eQTdcRQBOru34hB61o8/fDj52WDE8KMaCl0gqzOhyr5AyBsRY2uWj/yG87dFRJ7+1svxdsTfrbrscKZQbYHIZb1lwn0lfi8X92GwgmtK4DuRRO+g4/erTEoF0KHCQg7qFkr+aM98mKbWzTnTOmaLZgaNTS8/EvdPEWMgge/qqnj8dBAPB/Iv+C9xgkRoUHamQ2qIyTy5dTMvZVdyvl/6f5kSLqkgjFyjMWUUQsBuFnuqo9sO1nhFtZx4GmXJxMEoSXXS3nvY5u5ghMbjLr4FvvuSgkahITUAizWskGgAwee4HI6A5mmMFKq/tCWBRzeTyur0dzfDvileBM7c/OWDPFHYt3vWMCpaly2Z95ZcdxpfxoyFyLnNT+T7hjuvNAkhB2+bA1Et12te4SSpQ9sf3Xiyn1r3bnmHlnqc584vGZCsqsbaYTe3i21ydEj5C1J7fVg5q8Qve38L/qc1rAuTuirly6XQmMJe6zqzYupZmHzUEzyUxk/KQyX+fyc4raHZ5e/n/di393qPGCfY+y9zuDxVtOrP4Nnq6dPj7XMLJMgqq3vG8ATdB79VsO7FX8PfKyWbRbDQbKA+szWZRPjRoh7L8BfSCMHWpxTFT8b3B5ltPylFRskXQZ9vqmE66WGl17y0xSnGriWBMvpnFfF6HeihJcXgLQ/U3Q/CCFzNBa9LCuTC9ypr1rjLgTqkVCndWMvwQu2rRJoKPkYAQ==",
+     "thinking": "I'll start with genie_ask as instructed, and run prior_decisions in parallel since it's independent.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_019SAdGRTBPdV82LRBhVCnyv",
+     "input": {
+      "question": "Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them.",
+      "role": "SUPPLY_PLANNER"
+     },
+     "name": "genie_ask",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_012L3enFyW3Ag9tQqt7aKyxW",
+     "input": {
+      "set_name": "prior_decisions"
+     },
+     "name": "uc_get_reference",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_014bvezVnsYWtnfoXTKVde6Z",
+     "input": {
+      "supplier_id": "S-104"
+     },
+     "name": "uc_trace_supply_exposure",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_019SAdGRTBPdV82LRBhVCnyv",
+     "content": "{\"result\": {\"text\": \"If **supplier S-104** misses its next open ship date of **2026-10-07**, the affected products in the last 13 weeks are **LACRIVIA 0.1% 5 mL** (**8,199 TRx**), **LACRIVIA 0.1% 10 mL** (**4,085 TRx**), and **CYCLOSPORINE OS 0.05% 5 mL** (**4,027 TRx**). Examples include:\\n- **Top accounts by volume:** **Sunridge General Hospital** (**698 TRx**) and **Oak Hollow Health System** (**689 TRx**)\\n- **Top payers by volume:** **Northstar Health** (**2,489 TRx**), **Evergreen Health Plans** (**2,175 TRx**), and **Bluecrest Mutual** (**1,743 TRx**)\\n\\nAcross the **23 rows returned**, exposure is concentrated in **3 products**, with payer volumes materially larger than any single account volume.\", \"sql\": [\"WITH `next_ship_date` AS (\\n  SELECT MIN(`purch_ord`.`PROMISED_SHIP_DT`) AS `next_promised_ship_dt`\\n  FROM `supply_demo`.`dbo`.`purch_ord`\\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\\n    AND `purch_ord`.`STATUS` = 'OPEN'\\n    AND `purch_ord`.`PROMISED_SHIP_DT` IS NOT NULL\\n),\\n`starting_materials` AS (\\n  SELECT DISTINCT\\n    `purch_ord`.`MATERIAL_ID` AS `material_id`,\\n    `next_ship_date`.`next_promised_ship_dt`\\n  FROM `supply_demo`.`dbo`.`purch_ord`\\n  CROSS JOIN `next_ship_date`\\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\\n    AND `purch_ord`.`STATUS` = 'OPEN'\\n    AND `purch_ord`.`PROMISED_SHIP_DT` = `next_ship_date`.`next_promised_ship_dt`\\n    AND `purch_ord`.`MATERIAL_ID` IS NOT NULL\\n),\\n`bom_edges` AS (\\n  SELECT\\n    `bom`.`PARENT_MATERIAL_ID`,\\n    `bom`.`CHILD_MATERIAL_ID`\\n  FROM `supply_demo`.`dbo`.`bom`\\n  WHERE `bom`.`EFF_FROM` <= DATE'2026-09-30'\\n    AND COALESCE(`bom`.`EFF_TO`, DATE'9999-12-31') >= DATE'2026-09-30'\\n),\\n`bom_paths` AS (\\n  SELECT `starting_materials`.`material_id` AS `start_material_id`, `starting_materials`.`material_id` AS `material_id`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b1`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b2`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b3`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b4`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b5`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b6`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b7`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b8`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b8`\\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b9`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b8`\\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b9`\\n    ON `b9`.`CHILD_MATERIAL_ID` = `b8`.`PARENT_MATERIAL_ID`\\n),\\n`affected_finished_goods` AS (\\n  SELECT DISTINCT\\n    `bom_paths`.`material_id` AS `finished_good_material_id`,\\n    `bom_paths`.`next_promised_ship_dt`\\n  FROM `bom_paths`\\n  JOIN `supply_demo`.`dbo`.`material`\\n    ON `material`.`MATERIAL_ID` = `bom_paths`.`material_id`\\n  WHERE `material`.`MATERIAL_TYP` = 'FG'\\n    AND `bom_paths`.`material_id` IS NOT NULL\\n),\\n`affected_products` AS (\\n  SELECT DISTINCT\\n    `affected_finished_goods`.`next_promised_ship_dt`,\\n    REPLACE(`material_ndc_xref`.`NDC`, '-', '') AS `prod_ndc11`,\\n    `product`.`brand_nm`,\\n    `product`.`pack_desc`\\n  FROM `affected_finished_goods`\\n  JOIN `supply_demo`.`dbo`.`material_ndc_xref`\\n    ON `material_ndc_xref`.`MATERIAL_ID` = `affected_finished_goods`.`finished_good_material_id`\\n  JOIN `pharma_demo`.`core`.`product`\\n    ON `product`.`prod_ndc11` = REPLACE(`material_ndc_xref`.`NDC`, '-', '')\\n  WHERE REPLACE(`material_ndc_xref`.`NDC`, '-', '') IS NOT NULL\\n    AND `product`.`brand_nm` IS NOT NULL\\n    AND `product`.`pack_desc` IS NOT NULL\\n),\\n`recent_rx` AS (\\n  SELECT\\n    `rxt_wkly`.`prod_ndc11`,\\n    `rxt_wkly`.`prscrbr_me`,\\n    `rxt_wkly`.`plan_id`,\\n    SUM(`rxt_wkly`.`trx_qty`) AS `trx_volume`\\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly`\\n  JOIN `affected_products`\\n    ON `affected_products`.`prod_ndc11` = `rxt_wkly`.`prod_ndc11`\\n  WHERE `rxt_wkly`.`wk_end_dt` > DATE'2026-09-30' - INTERVAL 13 WEEKS\\n    AND `rxt_wkly`.`wk_end_dt` <= DATE'2026-09-30'\\n    AND `rxt_wkly`.`prscrbr_me` IS NOT NULL\\n    AND `rxt_wkly`.`plan_id` IS NOT NULL\\n    AND `rxt_wkly`.`prod_ndc11` IS NOT NULL\\n  GROUP BY ALL\\n),\\n`product_volume` AS (\\n  SELECT\\n    `affected_products`.`brand_nm`,\\n    `affected_products`.`pack_desc`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`,\\n    MAX(`affected_products`.`next_promised_ship_dt`) AS `next_promised_ship_dt`\\n  FROM `recent_rx`\\n  JOIN `affected_products`\\n    ON `affected_products`.`prod_ndc11` = `recent_rx`.`prod_ndc11`\\n  GROUP BY ALL\\n),\\n`account_volume` AS (\\n  SELECT\\n    COALESCE(`account`.`parent_account_id`, `account`.`account_id`) AS `entity_id`,\\n    COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) AS `entity_name`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\\n  FROM `recent_rx`\\n  JOIN `pharma_demo`.`core`.`prescriber`\\n    ON `prescriber`.`prscrbr_me` = `recent_rx`.`prscrbr_me`\\n  JOIN `pharma_demo`.`core`.`account`\\n    ON `account`.`account_id` = `prescriber`.`account_id`\\n  LEFT JOIN `pharma_demo`.`core`.`account` AS `parent_account`\\n    ON `parent_account`.`account_id` = `account`.`parent_account_id`\\n  WHERE COALESCE(`account`.`parent_account_id`, `account`.`account_id`) IS NOT NULL\\n    AND COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) IS NOT NULL\\n  GROUP BY ALL\\n),\\n`top_accounts` AS (\\n  SELECT\\n    `account_volume`.`entity_id`,\\n    `account_volume`.`entity_name`,\\n    `account_volume`.`trx_volume`,\\n    ROW_NUMBER() OVER (ORDER BY `account_volume`.`trx_volume` DESC, `account_volume`.`entity_id` ASC) AS `volume_rank`\\n  FROM `account_volume`\\n),\\n`payer_volume` AS (\\n  SELECT\\n    `payer_spine`.`payer_id` AS `entity_id`,\\n    `payer_spine`.`payer_nm` AS `entity_name`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\\n  FROM `recent_rx`\\n  JOIN `pharma_demo`.`core`.`payer_spine`\\n    ON `payer_spine`.`plan_id` = `recent_rx`.`plan_id`\\n  WHERE `payer_spine`.`payer_id` IS NOT NULL\\n    AND `payer_spine`.`payer_nm` IS NOT NULL\\n  GROUP BY ALL\\n),\\n`top_payers` AS (\\n  SELECT\\n    `payer_volume`.`entity_id`,\\n    `payer_volume`.`entity_name`,\\n    `payer_volume`.`trx_volume`,\\n    ROW_NUMBER() OVER (ORDER BY `payer_volume`.`trx_volume` DESC, `payer_volume`.`entity_id` ASC) AS `volume_rank`\\n  FROM `payer_volume`\\n)\\nSELECT\\n  'PRODUCT' AS `section`,\\n  CAST(NULL AS STRING) AS `entity_id`,\\n  CAST(NULL AS STRING) AS `entity_name`,\\n  `product_volume`.`brand_nm` AS `product_brand`,\\n  `product_volume`.`pack_desc` AS `product_pack`,\\n  `product_volume`.`trx_volume`,\\n  `product_volume`.`next_promised_ship_dt`,\\n  CAST(NULL AS INT) AS `volume_rank`\\nFROM `product_volume`\\nUNION ALL\\nSELECT\\n  'ACCOUNT' AS `section`,\\n  `top_accounts`.`entity_id`,\\n  `top_accounts`.`entity_name`,\\n  CAST(NULL AS STRING) AS `product_brand`,\\n  CAST(NULL AS STRING) AS `product_pack`,\\n  `top_accounts`.`trx_volume`,\\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\\n  `top_accounts`.`volume_rank`\\nFROM `top_accounts`\\nWHERE `top_accounts`.`volume_rank` <= 10\\nUNION ALL\\nSELECT\\n  'PAYER' AS `section`,\\n  `top_payers`.`entity_id`,\\n  `top_payers`.`entity_name`,\\n  CAST(NULL AS STRING) AS `product_brand`,\\n  CAST(NULL AS STRING) AS `product_pack`,\\n  `top_payers`.`trx_volume`,\\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\\n  `top_payers`.`volume_rank`\\nFROM `top_payers`\\nWHERE `top_payers`.`volume_rank` <= 10\\nORDER BY\\n  CASE `section` WHEN 'PRODUCT' THEN 1 WHEN 'ACCOUNT' THEN 2 ELSE 3 END,\\n  COALESCE(`volume_rank`, 0) ASC,\\n  `trx_volume` DESC,\\n  `entity_id` ASC,\\n  `product_brand` ASC,\\n  `product_pack` ASC\\nLIMIT 200\"], \"columns\": [\"section\", \"entity_id\", \"entity_name\", \"product_brand\", \"product_pack\", \"trx_volume\", \"next_promised_ship_dt\", \"volume_rank\"], \"rows\": [[\"PRODUCT\", null, null, \"LACRIVIA\", \"0.1% 5 mL\", \"8199\", \"2026-10-07\", null], [\"PRODUCT\", null, null, \"LACRIVIA\", \"0.1% 10 mL\", \"4085\", \"2026-10-07\", null], [\"PRODUCT\", null, null, \"CYCLOSPORINE OS\", \"0.05% 5 mL\", \"4027\", \"2026-10-07\", null], [\"ACCOUNT\", \"AC00139\", \"Sunridge General Hospital\", null, null, \"698\", \"2026-10-07\", \"1\"], [\"ACCOUNT\", \"AC00038\", \"Oak Hollow Health System\", null, null, \"689\", \"2026-10-07\", \"2\"], [\"ACCOUNT\", \"AC00017\", \"Brightwater Health System\", null, null, \"675\", \"2026-10-07\", \"3\"], [\"ACCOUNT\", \"AC00059\", \"Riverbend Health System\", null, null, \"655\", \"2026-10-07\", \"4\"], [\"ACCOUNT\", \"AC00060\", \"Riverbend General Hospital\", null, null, \"560\", \"2026-10-07\", \"5\"], [\"ACCOUNT\", \"AC00023\", \"Brightwater Medical Center Hospital\", null, null, \"516\", \"2026-10-07\", \"6\"], [\"ACCOUNT\", \"AC00075\", \"Riverbend Regional Hospital\", null, null, \"513\", \"2026-10-07\", \"7\"], [\"ACCOUNT\", \"AC00018\", \"Brightwater General Hospital\", null, null, \"507\", \"2026-10-07\", \"8\"], [\"ACCOUNT\", \"AC00070\", \"Riverbend Eye Institute Hospital\", null, null, \"489\", \"2026-10-07\", \"9\"], [\"ACCOUNT\", \"AC00138\", \"Sunridge Health System\", null, null, \"477\", \"2026-10-07\", \"10\"], [\"PAYER\", \"PY109\", \"Northstar Health\", null, null, \"2489\", \"2026-10-07\", \"1\"], [\"PAYER\", \"PY103\", \"Evergreen Health Plans\", null, null, \"2175\", \"2026-10-07\", \"2\"], [\"PAYER\", \"PY100\", \"Bluecrest Mutual\", null, null, \"1743\", \"2026-10-07\", \"3\"], [\"PAYER\", \"PY104\", \"Granite Plains Health\", null, null, \"1330\", \"2026-10-07\", \"4\"], [\"PAYER\", \"PY114\", \"Summit Care\", null, null, \"1260\", \"2026-10-07\", \"5\"], [\"PAYER\", \"PY105\", \"Harborview Health\", null, null, \"1131\", \"2026-10-07\", \"6\"], [\"PAYER\", \"PY107\", \"Lakeshore Health\", null, null, \"1096\", \"2026-10-07\", \"7\"], [\"PAYER\", \"PY110\", \"Pinnacle Benefit Group\", null, null, \"1055\", \"2026-10-07\", \"8\"], [\"PAYER\", \"PY113\", \"Silverline Health\", null, null, \"818\", \"2026-10-07\", \"9\"], [\"PAYER\", \"PY115\", \"Tidewater Health Alliance\", null, null, \"771\", \"2026-10-07\", \"10\"]], \"truncated\": false, \"conversation_id\": \"01f1e9d5b53e1ba8af3f05e9d5971b62\", \"message_id\": \"01f1e9d5b56c16bd8424e10b5843e1f3\"}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 101.234, \"rows_returned\": 23, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH `next_ship_date` AS (\\n  SELECT MIN(`purch_ord`.`PROMISED_SHIP_DT`) AS `next_promised_ship_dt`\\n  FROM `supply_demo`.`dbo`.`purch_ord`\\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\\n    AND `purch_ord`.`STATUS` = 'OPEN'\\n    AND `purch_ord`.`PROMISED_SHIP_DT` IS NOT NULL\\n),\\n`starting_materials` AS (\\n  SELECT DISTINCT\\n    `purch_ord`.`MATERIAL_ID` AS `material_id`,\\n    `next_ship_date`.`next_promised_ship_dt`\\n  FROM `supply_demo`.`dbo`.`purch_ord`\\n  CROSS JOIN `next_ship_date`\\n  WHERE `purch_ord`.`SUPPLIER_ID` = 'S-104'\\n    AND `purch_ord`.`STATUS` = 'OPEN'\\n    AND `purch_ord`.`PROMISED_SHIP_DT` = `next_ship_date`.`next_promised_ship_dt`\\n    AND `purch_ord`.`MATERIAL_ID` IS NOT NULL\\n),\\n`bom_edges` AS (\\n  SELECT\\n    `bom`.`PARENT_MATERIAL_ID`,\\n    `bom`.`CHILD_MATERIAL_ID`\\n  FROM `supply_demo`.`dbo`.`bom`\\n  WHERE `bom`.`EFF_FROM` <= DATE'2026-09-30'\\n    AND COALESCE(`bom`.`EFF_TO`, DATE'9999-12-31') >= DATE'2026-09-30'\\n),\\n`bom_paths` AS (\\n  SELECT `starting_materials`.`material_id` AS `start_material_id`, `starting_materials`.`material_id` AS `material_id`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b1`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b2`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b3`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b4`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b5`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b6`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b7`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b8`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b8`\\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\\n  UNION\\n  SELECT `starting_materials`.`material_id`, `b9`.`PARENT_MATERIAL_ID`, `starting_materials`.`next_promised_ship_dt`\\n  FROM `starting_materials`\\n  JOIN `bom_edges` AS `b1`\\n    ON `b1`.`CHILD_MATERIAL_ID` = `starting_materials`.`material_id`\\n  JOIN `bom_edges` AS `b2`\\n    ON `b2`.`CHILD_MATERIAL_ID` = `b1`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b3`\\n    ON `b3`.`CHILD_MATERIAL_ID` = `b2`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b4`\\n    ON `b4`.`CHILD_MATERIAL_ID` = `b3`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b5`\\n    ON `b5`.`CHILD_MATERIAL_ID` = `b4`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b6`\\n    ON `b6`.`CHILD_MATERIAL_ID` = `b5`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b7`\\n    ON `b7`.`CHILD_MATERIAL_ID` = `b6`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b8`\\n    ON `b8`.`CHILD_MATERIAL_ID` = `b7`.`PARENT_MATERIAL_ID`\\n  JOIN `bom_edges` AS `b9`\\n    ON `b9`.`CHILD_MATERIAL_ID` = `b8`.`PARENT_MATERIAL_ID`\\n),\\n`affected_finished_goods` AS (\\n  SELECT DISTINCT\\n    `bom_paths`.`material_id` AS `finished_good_material_id`,\\n    `bom_paths`.`next_promised_ship_dt`\\n  FROM `bom_paths`\\n  JOIN `supply_demo`.`dbo`.`material`\\n    ON `material`.`MATERIAL_ID` = `bom_paths`.`material_id`\\n  WHERE `material`.`MATERIAL_TYP` = 'FG'\\n    AND `bom_paths`.`material_id` IS NOT NULL\\n),\\n`affected_products` AS (\\n  SELECT DISTINCT\\n    `affected_finished_goods`.`next_promised_ship_dt`,\\n    REPLACE(`material_ndc_xref`.`NDC`, '-', '') AS `prod_ndc11`,\\n    `product`.`brand_nm`,\\n    `product`.`pack_desc`\\n  FROM `affected_finished_goods`\\n  JOIN `supply_demo`.`dbo`.`material_ndc_xref`\\n    ON `material_ndc_xref`.`MATERIAL_ID` = `affected_finished_goods`.`finished_good_material_id`\\n  JOIN `pharma_demo`.`core`.`product`\\n    ON `product`.`prod_ndc11` = REPLACE(`material_ndc_xref`.`NDC`, '-', '')\\n  WHERE REPLACE(`material_ndc_xref`.`NDC`, '-', '') IS NOT NULL\\n    AND `product`.`brand_nm` IS NOT NULL\\n    AND `product`.`pack_desc` IS NOT NULL\\n),\\n`recent_rx` AS (\\n  SELECT\\n    `rxt_wkly`.`prod_ndc11`,\\n    `rxt_wkly`.`prscrbr_me`,\\n    `rxt_wkly`.`plan_id`,\\n    SUM(`rxt_wkly`.`trx_qty`) AS `trx_volume`\\n  FROM `pharma_demo`.`raw_3p`.`rxt_wkly`\\n  JOIN `affected_products`\\n    ON `affected_products`.`prod_ndc11` = `rxt_wkly`.`prod_ndc11`\\n  WHERE `rxt_wkly`.`wk_end_dt` > DATE'2026-09-30' - INTERVAL 13 WEEKS\\n    AND `rxt_wkly`.`wk_end_dt` <= DATE'2026-09-30'\\n    AND `rxt_wkly`.`prscrbr_me` IS NOT NULL\\n    AND `rxt_wkly`.`plan_id` IS NOT NULL\\n    AND `rxt_wkly`.`prod_ndc11` IS NOT NULL\\n  GROUP BY ALL\\n),\\n`product_volume` AS (\\n  SELECT\\n    `affected_products`.`brand_nm`,\\n    `affected_products`.`pack_desc`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`,\\n    MAX(`affected_products`.`next_promised_ship_dt`) AS `next_promised_ship_dt`\\n  FROM `recent_rx`\\n  JOIN `affected_products`\\n    ON `affected_products`.`prod_ndc11` = `recent_rx`.`prod_ndc11`\\n  GROUP BY ALL\\n),\\n`account_volume` AS (\\n  SELECT\\n    COALESCE(`account`.`parent_account_id`, `account`.`account_id`) AS `entity_id`,\\n    COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) AS `entity_name`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\\n  FROM `recent_rx`\\n  JOIN `pharma_demo`.`core`.`prescriber`\\n    ON `prescriber`.`prscrbr_me` = `recent_rx`.`prscrbr_me`\\n  JOIN `pharma_demo`.`core`.`account`\\n    ON `account`.`account_id` = `prescriber`.`account_id`\\n  LEFT JOIN `pharma_demo`.`core`.`account` AS `parent_account`\\n    ON `parent_account`.`account_id` = `account`.`parent_account_id`\\n  WHERE COALESCE(`account`.`parent_account_id`, `account`.`account_id`) IS NOT NULL\\n    AND COALESCE(`parent_account`.`account_nm`, `account`.`account_nm`) IS NOT NULL\\n  GROUP BY ALL\\n),\\n`top_accounts` AS (\\n  SELECT\\n    `account_volume`.`entity_id`,\\n    `account_volume`.`entity_name`,\\n    `account_volume`.`trx_volume`,\\n    ROW_NUMBER() OVER (ORDER BY `account_volume`.`trx_volume` DESC, `account_volume`.`entity_id` ASC) AS `volume_rank`\\n  FROM `account_volume`\\n),\\n`payer_volume` AS (\\n  SELECT\\n    `payer_spine`.`payer_id` AS `entity_id`,\\n    `payer_spine`.`payer_nm` AS `entity_name`,\\n    SUM(`recent_rx`.`trx_volume`) AS `trx_volume`\\n  FROM `recent_rx`\\n  JOIN `pharma_demo`.`core`.`payer_spine`\\n    ON `payer_spine`.`plan_id` = `recent_rx`.`plan_id`\\n  WHERE `payer_spine`.`payer_id` IS NOT NULL\\n    AND `payer_spine`.`payer_nm` IS NOT NULL\\n  GROUP BY ALL\\n),\\n`top_payers` AS (\\n  SELECT\\n    `payer_volume`.`entity_id`,\\n    `payer_volume`.`entity_name`,\\n    `payer_volume`.`trx_volume`,\\n    ROW_NUMBER() OVER (ORDER BY `payer_volume`.`trx_volume` DESC, `payer_volume`.`entity_id` ASC) AS `volume_rank`\\n  FROM `payer_volume`\\n)\\nSELECT\\n  'PRODUCT' AS `section`,\\n  CAST(NULL AS STRING) AS `entity_id`,\\n  CAST(NULL AS STRING) AS `entity_name`,\\n  `product_volume`.`brand_nm` AS `product_brand`,\\n  `product_volume`.`pack_desc` AS `product_pack`,\\n  `product_volume`.`trx_volume`,\\n  `product_volume`.`next_promised_ship_dt`,\\n  CAST(NULL AS INT) AS `volume_rank`\\nFROM `product_volume`\\nUNION ALL\\nSELECT\\n  'ACCOUNT' AS `section`,\\n  `top_accounts`.`entity_id`,\\n  `top_accounts`.`entity_name`,\\n  CAST(NULL AS STRING) AS `product_brand`,\\n  CAST(NULL AS STRING) AS `product_pack`,\\n  `top_accounts`.`trx_volume`,\\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\\n  `top_accounts`.`volume_rank`\\nFROM `top_accounts`\\nWHERE `top_accounts`.`volume_rank` <= 10\\nUNION ALL\\nSELECT\\n  'PAYER' AS `section`,\\n  `top_payers`.`entity_id`,\\n  `top_payers`.`entity_name`,\\n  CAST(NULL AS STRING) AS `product_brand`,\\n  CAST(NULL AS STRING) AS `product_pack`,\\n  `top_payers`.`trx_volume`,\\n  (SELECT `next_promised_ship_dt` FROM `next_ship_date`) AS `next_promised_ship_dt`,\\n  `top_payers`.`volume_rank`\\nFROM `top_payers`\\nWHERE `top_payers`.`volume_rank` <= 10\\nORDER BY\\n  CASE `section` WHEN 'PRODUCT' THEN 1 WHEN 'ACCOUNT' THEN 2 ELSE 3 END,\\n  COALESCE(`volume_rank`, 0) ASC,\\n  `trx_volume` DESC,\\n  `entity_id` ASC,\\n  `product_brand` ASC,\\n  `product_pack` ASC\\nLIMIT 200\", \"rows_returned\": 23, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:12:29.480+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_012L3enFyW3Ag9tQqt7aKyxW",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.get_reference\", \"columns\": [\"set_name\", \"key_value\", \"row_json\"], \"rows\": [{\"set_name\": \"prior_decisions\", \"key_value\": \"DEC-0001\", \"row_json\": \"{\\\"answer\\\": \\\"S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.\\\", \\\"artifacts_used\\\": [\\\"SUPPLY_DEMO.dbo.PURCH_ORD\\\", \\\"SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL\\\", \\\"SUPPLY_DEMO.dbo.BOM\\\", \\\"SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF\\\", \\\"pharma_demo.raw_3p.rxt_wkly\\\", \\\"pharma_demo.core.prescriber\\\", \\\"pharma_demo.core.account\\\", \\\"Supplier\\\", \\\"PurchaseOrder\\\", \\\"PackagedProduct\\\", \\\"Account\\\", \\\"Supplier to finished goods (multi-level BOM)\\\", \\\"Material to PackagedProduct (cross-platform)\\\", \\\"PackagedProduct to customers and payers\\\", \\\"run_sql\\\", \\\"trace_supply_exposure\\\"], \\\"id\\\": \\\"DEC-0001\\\", \\\"question\\\": \\\"Which customers are exposed if supplier S-104 misses its next ship date?\\\", \\\"role\\\": \\\"SUPPLY_PLANNER\\\", \\\"sql\\\": [{\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID\\\"}, {\\\"platform\\\": \\\"fabric\\\", \\\"sql\\\": \\\"SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID\\\"}, {\\\"platform\\\": \\\"databricks\\\", \\\"sql\\\": \\\"WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5\\\"}], \\\"when\\\": \\\"2026-09-28T16:42:00Z\\\"}\"}], \"row_count\": 1, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.397, \"rows_returned\": 1, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.get_reference('prior_decisions', NULL)\", \"rows_returned\": 1, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:10.717+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_014bvezVnsYWtnfoXTKVde6Z",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.trace_supply_exposure\", \"columns\": [\"row_type\", \"supplier\", \"material_filter\", \"material\", \"name\", \"qualified\", \"single_source\", \"alternates\", \"finished_good\", \"product\", \"brand\", \"ndc_dashed\", \"ndc11\", \"in_commercial_db\", \"via_material\", \"depth\", \"example_path\", \"substitute\", \"condition\", \"substitute_also_constrained\", \"rule\", \"former_parent\", \"ended\"], \"rows\": [{\"row_type\": \"expired_edge\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": \"CMP-310\", \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": null, \"product\": null, \"brand\": null, \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": \"SEMI-071\", \"ended\": \"2025-03-31\"}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-1001\", \"product\": \"Lacrivia 0.1% ophthalmic emulsion 5 mL\", \"brand\": \"LACRIVIA\", \"ndc_dashed\": \"99101-0101-05\", \"ndc11\": \"99101010105\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": \"['RM-222' 'SEMI-031' 'SEMI-044' 'FILL-1001' 'FG-1001']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-1002\", \"product\": \"Lacrivia 0.1% ophthalmic emulsion 10 mL\", \"brand\": \"LACRIVIA\", \"ndc_dashed\": \"99101-0101-10\", \"ndc11\": \"99101010110\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": \"['RM-222' 'SEMI-031' 'SEMI-044' 'FILL-1002' 'FG-1002']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-1003\", \"product\": \"Cyclosporine 0.05% ophthalmic emulsion 5 mL\", \"brand\": \"CYCLOSPORINE OS\", \"ndc_dashed\": \"99101-0202-05\", \"ndc11\": \"99101020205\", \"in_commercial_db\": true, \"via_material\": \"RM-222\", \"depth\": 4, \"example_path\": \"['RM-222' 'SEMI-031' 'SEMI-045' 'FILL-1003' 'FG-1003']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3001\", \"product\": \"Multipurpose lens solution A\", \"brand\": null, \"ndc_dashed\": \"99101-4001-46\", \"ndc11\": \"99101400146\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4001' 'FG-3001']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3002\", \"product\": \"Hydrogen peroxide lens care A\", \"brand\": null, \"ndc_dashed\": \"99101-4002-14\", \"ndc11\": \"99101400214\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4002' 'FG-3002']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3003\", \"product\": \"Sodium hyaluronate 1% viscoelastic A\", \"brand\": null, \"ndc_dashed\": \"99101-4003-77\", \"ndc11\": \"99101400377\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4003' 'FG-3003']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3004\", \"product\": \"Dispersive viscoelastic A\", \"brand\": null, \"ndc_dashed\": \"99101-4004-31\", \"ndc11\": \"99101400431\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4004' 'FG-3004']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3005\", \"product\": \"Ocular vitamin softgels A\", \"brand\": null, \"ndc_dashed\": \"99101-4005-41\", \"ndc11\": \"99101400541\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4005' 'FG-3005']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3006\", \"product\": \"Omega-3 eye health capsules A\", \"brand\": null, \"ndc_dashed\": \"99101-4006-56\", \"ndc11\": \"99101400656\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4006' 'FG-3006']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3007\", \"product\": \"Rewetting drops A\", \"brand\": null, \"ndc_dashed\": \"99101-4007-27\", \"ndc11\": \"99101400727\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4007' 'FG-3007']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3008\", \"product\": \"Multipurpose lens solution B\", \"brand\": null, \"ndc_dashed\": \"99101-4008-49\", \"ndc11\": \"99101400849\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4008' 'FG-3008']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3009\", \"product\": \"Hydrogen peroxide lens care B\", \"brand\": null, \"ndc_dashed\": \"99101-4009-72\", \"ndc11\": \"99101400972\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4009' 'FG-3009']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3010\", \"product\": \"Sodium hyaluronate 1% viscoelastic B\", \"brand\": null, \"ndc_dashed\": \"99101-4010-28\", \"ndc11\": \"99101401028\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4010' 'FG-3010']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"finished_good\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": \"FG-3011\", \"product\": \"Dispersive viscoelastic B\", \"brand\": null, \"ndc_dashed\": \"99101-4011-13\", \"ndc11\": \"99101401113\", \"in_commercial_db\": false, \"via_material\": \"RM-221\", \"depth\": 7, \"example_path\": \"['RM-221' 'CMP-310' 'INT-0901' 'INT-0902' 'SEMI-0901' 'SEMI-0902'\\n 'FILL-4011' 'FG-3011']\", \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"single_source_downstream\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": \"CMP-310\", \"name\": \"Emulsifier premix (PS80/castor oil)\", \"qualified\": null, \"single_source\": true, \"alternates\": null, \"finished_good\": null, \"product\": null, \"brand\": null, \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"single_source_downstream\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": \"RM-221\", \"name\": \"Polysorbate 80 NF, low-peroxide\", \"qualified\": null, \"single_source\": true, \"alternates\": null, \"finished_good\": null, \"product\": null, \"brand\": null, \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"starting_material\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": \"RM-221\", \"name\": \"Polysorbate 80 NF, low-peroxide\", \"qualified\": \"Y\", \"single_source\": true, \"alternates\": \"[{\\\"supplier\\\":\\\"S-131\\\",\\\"qualified\\\":\\\"N\\\"}]\", \"finished_good\": null, \"product\": null, \"brand\": null, \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"starting_material\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": \"RM-222\", \"name\": \"Benzalkonium chloride 50%\", \"qualified\": \"Y\", \"single_source\": false, \"alternates\": \"[{\\\"supplier\\\":\\\"S-130\\\",\\\"qualified\\\":\\\"Y\\\"}]\", \"finished_good\": null, \"product\": null, \"brand\": null, \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": null, \"condition\": null, \"substitute_also_constrained\": null, \"rule\": null, \"former_parent\": null, \"ended\": null}, {\"row_type\": \"substitute_check\", \"supplier\": \"S-104\", \"material_filter\": null, \"material\": null, \"name\": null, \"qualified\": null, \"single_source\": null, \"alternates\": null, \"finished_good\": null, \"product\": null, \"brand\": \"LACRIVIA\", \"ndc_dashed\": null, \"ndc11\": null, \"in_commercial_db\": null, \"via_material\": null, \"depth\": null, \"example_path\": null, \"substitute\": \"CYCLOSPORINE OS\", \"condition\": \"unless constrained by the same supply issue\", \"substitute_also_constrained\": true, \"rule\": \"BR-SUB-01\", \"former_parent\": null, \"ended\": null}], \"row_count\": 20, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 12.76, \"rows_returned\": 20, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-104', NULL)\", \"rows_returned\": 20, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:12.113+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS4AwKEggUEAEYAjgBQgh0aGlua2luZxIMj+dhEM8lyKqf1V+AGgzrh3f+7i1M6sPa2jYiMBTL3r1ZiD7L6G0wvOTs7547dhZyACzWncy10l9ysTmXToi2poiG2NGjM0RkN7PMSSr7C2XEXUGACPc9qz5UAL+C8rfFZJNQgdK1VcXdKiYmiHXG+U9qYyCLknIpLRmujpt0DuWtfK9IWEHqSpw67RXftsg9Yo7ojabKLRIqDrJIea5FAqLHOLTISDeHT68ZstUSXOs0lICqaKByLRFfaaNGMBpVy8jSTVu8+Q4eLlXCZLJt7I5EoLHDml38qHxkDlpqmDcNJuVf4Syzt+78SSvtSY6V/yvJMcXo0GC7mOy0JKfJqwyWKeqfRvYV400QV3WbttmFQSxDMqOBGx7wf/7V0p+M/FFVEztOEpf6HlbMr8dO3bq928qRPpwwJ6evLy7mGqLJ+isaqyggL/YX1N2Gg+ncNlQu5ix2nHKVVGTFSWUsuvnQ0jV6tqxi3t9glIuAg79woTz3bmdWrJw63bzonncdEC6PcosmQj+j/mNYApDHp32X5L13ljyF1f28uQPV6VJJSgqJR8pjFiMILxrNj2bnYsIbrIm8JivWws9J5MWRUiA09k4UtUFfPSXPt9tYUw9noXbg0Fchk8HpXtmlQOmcGntFoLsJBX2kr/3D/y5LJ2svZKrfKEVmbriRVkWllOQwQiw1psMNRjztD5IhZs6Cp6vIGen3o16RU+G5gE/G2BA8DO02LZbjU0acZskMW4nHySamux1CE85kzAihfMOyjNpt9/CJclU6HFd8ZTdDDxcLrf2/RQrC9eNT3at7N+nieM9EBfdxihcxeIilyQWnzlxs+7TC5GKxr2hxdnfX4utM8D/0m7Ty2kd6zQEe6uu6nrY3BMpdpLAYa1aKpaoLWtTb8iXRb3M/1EMhzHAjW+GCMGJnrouQfgQKjJFjcQBjtZK6wc56B1lXb+ppFD0bmodeyOZfib+Umb3/stWoiOf0YSBtF/stv0p81Nt1N4+HAip60oeqS2ulX/hf7OjhU9fv6r18HRShT19aAnvyl6sGrqEoXwcPed26T5pZZdMLgZF8EdOODpIalxEUH1JwgCyzeClE9vWqMugQrV5l2td4KcuvU5TWy5PCz0y9gy/7kdcvbGksOXZ3C5/TtjknxwZcB7512jFOddLxNbVqEHGbh++2BBH3UrOQnOjf4ZaEZtmzv0O5VWnONRGoj9rGBiDjZ0CGqlcQjfNIQwfJXo0Vur7uhWDNPVeJrcTDOG0Qz6ujqwujV4V07Yji2LxcNoKc0cburwrbOJ6FqRiTiOGA+Jh/62rHn6vkDmcIJOfUVcAHHaqBDOz0mbhdXKedeNfN8PMMKKflNyzgfKXzGTh7YchhIFQRBHufMEhIKWAQp4PZrtNS9PBf8O2q/5WLfcAiIUFyF+w4ZDbynTdwG4yZ8U4HdjydB4ZpE9ZZdK2jJm3tlLGpwPtPj9e8DtRJa/DrDltUio8JvE6ubZoq9vE4cXSFrUuVvoGmnDJFbs19bZZCHGGmAubdvFVL7Pkg+jmmrejWMdNFR4woMEkxfilqfFsHcDfZDv+eEySYynoHRJ1fk1AZyJcYnzj9/axveMqnz7CdyAVduTzOWnBA3bC52Z0QdIvUgC6bmU+cjvbkh3ph+FC8odmuOwlK/kZ77YmGwyy+XZF18I2Xk1G8nl0bsv1XuHzYDiFm2kpniiARYDPE8WnbTmVHocAF+4XdcMRVfaS0mP6NMQKpIFIQzcL4DU9xR1YjoQtjcLoSlgFM8urjrD6EaorucSZbhLMXzuWxvlMYZT8kIKoOQSixpSMJ7tE9LVUF1TK7cfSCgdZSoNb+LNreAWtEwf0JhXOX1k9X7vdcdC6SnzK8/pUepJaAGnOVtxyli6URw6elB9CP2AjLTpqWUV4MG4A4MgdUYEPV16sAiMm4RiXbtSjy8WgfsQa1BxxIDz2vlGJ+5CSNLw0ko/LAyx89Q2sgqTn9iYCc74GTMkCqKBgyCUs1ac7EO5w/QLEQXJFAakjkslSAvFwUgOepCXb8EFgr73eYmrVh0GBc2bC3FNWurEkk7bsm8CMvccVG1+9dNR0Ra1/NcCDbyD64oLbRVfatbrj4o45bKifTVv+JHf0vFtnmSQOerJmweqC24u0YAQ==",
+     "thinking": "I'm spotting discrepancies in the trace data - RM-221 routes through CMP-310, but that edge to SEMI-071 actually expired back in March 2025, and RM-221 leads to an FG code not tracked in the commercial database. Meanwhile the LACRIVIA/Cyclosporine path runs through RM-222 instead, and there's a prior decision referencing PO005788 for RM-221 with a 2026 promise date that exposes LACRIV.\n\nI'm also noticing Genie's account hierarchy only rolls up one level versus the prior decision's grandparent-level rollup, causing \"Sunridge General Hospital\" and \"Sunridge Health System\" to appear as separate entities. There are additional data issues too - Genie's weekly filter logic and its query against a Databricks-mirrored supply_demo table, plus a policy question about whether SUPPLY_PLANNER should have access to prescriber or payer-level data. I want to verify all this by checking Fabric for open POs tied to S-104.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01HeXF6cTXezJPV6XoC17FNC",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT PO_ID, MATERIAL_ID, STATUS, PROMISED_SHIP_DT, QTY FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS NOT IN ('CLOSED','RECEIVED','CANCELLED') ORDER BY PROMISED_SHIP_DT, PO_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_013FycwGV3uLarZWGEs6PSAa",
+     "input": {
+      "tables": [
+       "pharma_demo.raw_3p.rxt_wkly",
+       "pharma_demo.core.prescriber",
+       "pharma_demo.core.account",
+       "pharma_demo.core.payer_spine",
+       "pharma_demo.core.product"
+      ],
+      "role": "SUPPLY_PLANNER",
+      "purpose": "Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume"
+     },
+     "name": "uc_check_policy",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01HeXF6cTXezJPV6XoC17FNC",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"PO_ID\", \"MATERIAL_ID\", \"STATUS\", \"PROMISED_SHIP_DT\", \"QTY\"], \"rows\": [[\"PO005788\", \"RM-221\", \"OPEN\", \"2026-10-07\", 4200], [\"PO005821\", \"RM-222\", \"OPEN\", \"2026-10-09\", 700], [\"PO005896\", \"RM-221\", \"OPEN\", \"2026-10-14\", 4100], [\"PO005936\", \"RM-222\", \"OPEN\", \"2026-10-16\", 900], [\"PO006003\", \"RM-221\", \"OPEN\", \"2026-10-21\", 3600], [\"PO006028\", \"RM-222\", \"OPEN\", \"2026-10-23\", 900], [\"PO006112\", \"RM-221\", \"OPEN\", \"2026-10-28\", 3800], [\"PO006144\", \"RM-222\", \"OPEN\", \"2026-10-30\", 900]], \"row_count\": 8, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.324, \"rows_returned\": 8, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PO_ID, MATERIAL_ID, STATUS, PROMISED_SHIP_DT, QTY FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS NOT IN ('CLOSED','RECEIVED','CANCELLED') ORDER BY PROMISED_SHIP_DT, PO_ID\", \"rows_returned\": 8, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:34.406+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_013FycwGV3uLarZWGEs6PSAa",
+     "content": "{\"result\": {\"function\": \"pharma_semantic.tools.check_policy\", \"columns\": [\"decision\", \"role\", \"purpose\", \"purpose_categories\", \"finding\", \"policy\", \"table_name\", \"columns\", \"text\", \"source_agreement\", \"alternative\"], \"rows\": [{\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"summary\", \"policy\": null, \"table_name\": null, \"columns\": null, \"text\": \"5 table(s) requested.\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.account\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.payer_spine\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.prescriber\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.core.product\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}, {\"decision\": \"allow\", \"role\": \"SUPPLY_PLANNER\", \"purpose\": \"Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume\", \"purpose_categories\": \"[]\", \"finding\": \"table_checked\", \"policy\": null, \"table_name\": \"pharma_demo.raw_3p.rxt_wkly\", \"columns\": null, \"text\": \"ratified\", \"source_agreement\": null, \"alternative\": null}], \"row_count\": 6, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 2.44, \"rows_returned\": 6, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT * FROM pharma_semantic.tools.check_policy(ARRAY('pharma_demo.raw_3p.rxt_wkly', 'pharma_demo.core.prescriber', 'pharma_demo.core.account', 'pharma_demo.core.payer_spine', 'pharma_demo.core.product'), 'SUPPLY_PLANNER', 'Supply disruption exposure: affected products and top 10 accounts and payers by TRx volume')\", \"rows_returned\": 6, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:34.730+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS+AkKEggUEAEYAjgBQgh0aGlua2luZxIMm5SsRGmsoskaD8LTGgwOebiba4WJOHJ+zN4iMKsj7If/cxHh3QTekYhlTdWRaa8/5nWhjyL3AUy9zVplnPJLrkVk5DB1dVtDCd6ppSqTCbYbO7q8ktUIr7obq2USBehc2+zR8+6tOkHPHYxTKEFjH3c8SXvlKpqJIod8YIGJiU7uo/wRo5h7rhxyJrrPjVIlFzks7XiDPZD0sAHQ4HeTMSReh1qimWMUVB//LlGmhuCRqkvUFeUcCqVNoQRQnmFCZOA0lwTDx9x+awJ6hCF+cjt/C+Sq1vaRao9BtEFpVsqy4WsKRMqk4ZaR0WUCDA9/zu/G1fQwUFVox+NsCbGo2C1/I/3IRsHp9xfEq4BQJ1h79XEFgBGVWccBSWtrZ2hVr9xeXRO9rEsJVd27Ib2LGQg5vXPaJWK/7qYPKaxJk2UenAck1jb1wFv6W8ItNuc0sPpRXtGRnkCVMtudbZVPogpMUnyFsRoTBTPVUOKhkwBf5oCMRybdZncSHZnjkxrtgTBIixL2PBGuPSwcCe6braQqUc8qmoVxP7lFxqWYVxqREITBUiQee8khyyk/53eNxxbxPFvdqLeBhqpSgoYpQQ13qEvCEqQ8oOnK9bUyzWLXOh/683f3zQeJuzjEuxlTEeA2UJ5n1T33K2k/KvlEErtPv80RY1o3X3AsjEO3ZnYCy4tw6CJgKAPfUsgRFfKCMh5GdYDl4MIpRotM9roBRJgZkI66gxlSQeR2kmxQzSvwS5WxGFk7pd9o40U0NDAvm498wIeWuroNMBE3Q0U0o/BlVrl7WoqJqtg8vT6Axv/d8srNl2oQmgA2KZ4NbLazVTE7ymaMfmxFa4dISBUninZuscBw23QWix9BEbVnctfLwSY3mM17USFPe3sNkqAMIhxZp9I8wuhWtIFuz+hC1p3NajznAl7JNCuJOvTAKjBDxd5THw4pzmthyYSm0kFZP5i1CtuMC9sYI5e4fOVhpogmentfQtnUaJu/3y2Und91B1DJB6Wd62hDNpmQ8gmknsrjLjPEr4UBrQDjmLA4NTEjZ8DxzDz/39t+2Z6tLFe//E5cRHpZ1UsYN/p9/XoGmeXQvk8vUUbIqAYwTZjfGb0W2J1EnfGA9OMne8O/v8loe2HHly6r1wYeIZ7OuDvfFUjtbsVzIOQbltxFKq+NAxMI9u9p1mzt2RYrJ+0fYj2N+xeOXV/WGfjozlpZYhoae4zdG1+27hNVuxH/FkjLBG2ktmoHPLG1WCX0ioZudctEL0ldzcM1Fanm/DPJ5cwFSDoaK5if+lJItGD8nrSg7EGYmt/C6IfQ+rIhZRDknAXXs1jjc+iIor0atF6Twkxq93LidZ08tGlmf6V25BTutxllMZtT4pXxqPhSEbtaXBjFzfzs68ad+bOLN6Nt/HeaqVEydNC6QvO920Rg5guAJGkW+Dmupzn9WPWC/dFjSTO4hBCaMdjNAqLYlDcitkshkG2JnHi3ZkugyBXRNJgIHepqo9hFVli3kXdPHXNgztPc3YUUv+EN7miuUxA7qYu9p9DAzwKeOnJ7KSrRsG4jrX33lKZ+CUAPVKlkZceNE9XJdtIRI/rQYttj8Og/ef7tJu0SYJiHz10Ep5pS9PzMWirBYr1WinYxVlQWCRJ5GRFCPp+Zktpti6+9ldOH90n3njcYAQ==",
+     "thinking": "I'm checking the next shipment, PO005788 for RM-221 due 2026-10-07, tracing its BOM path through CMP-310 and INT-0901 to the FG-3001..3011 range, but that edge expired 2025-03-31. I need to verify whether Genie's claim that RM-221 still reaches LACRIVIA holds up against that expired link.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01Lr58fMtWwgM395uipggSN6",
+     "input": {
+      "platform": "fabric",
+      "sql": "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-071','SEMI-031','SEMI-044','SEMI-045') OR PARENT_MATERIAL_ID IN ('SEMI-071','SEMI-031','CMP-310') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01Lr58fMtWwgM395uipggSN6",
+     "content": "{\"result\": {\"platform\": \"fabric\", \"columns\": [\"PARENT_MATERIAL_ID\", \"CHILD_MATERIAL_ID\", \"EFF_FROM\", \"EFF_TO\"], \"rows\": [[\"INT-0901\", \"CMP-310\", \"2022-09-26\", \"9999-12-31\"], [\"SEMI-031\", \"CMP-310\", \"2021-01-23\", \"9999-12-31\"], [\"SEMI-071\", \"CMP-310\", \"2021-01-01\", \"2025-03-31\"], [\"CMP-310\", \"RM-221\", \"2019-01-17\", \"9999-12-31\"], [\"SEMI-031\", \"RM-222\", \"2023-03-19\", \"9999-12-31\"], [\"SEMI-031\", \"RM-230\", \"2024-08-17\", \"9999-12-31\"], [\"CMP-310\", \"RM-231\", \"2021-10-21\", \"9999-12-31\"], [\"SEMI-071\", \"RM-240\", \"2023-04-08\", \"9999-12-31\"], [\"SEMI-071\", \"RM-241\", \"2019-10-30\", \"9999-12-31\"], [\"SEMI-071\", \"RM-250\", \"2024-01-01\", \"9999-12-31\"], [\"SEMI-044\", \"SEMI-031\", \"2022-02-21\", \"9999-12-31\"], [\"SEMI-045\", \"SEMI-031\", \"2019-07-21\", \"9999-12-31\"], [\"FILL-1001\", \"SEMI-044\", \"2019-03-06\", \"9999-12-31\"], [\"FILL-1002\", \"SEMI-044\", \"2020-05-20\", \"9999-12-31\"], [\"FILL-1003\", \"SEMI-045\", \"2025-01-19\", \"9999-12-31\"], [\"FILL-2001\", \"SEMI-071\", \"2024-06-24\", \"9999-12-31\"], [\"FILL-2002\", \"SEMI-071\", \"2024-12-17\", \"9999-12-31\"]], \"row_count\": 17, \"truncated\": false}, \"meta\": {\"platform\": \"fabric\", \"latency_s\": 0.302, \"rows_returned\": 17, \"truncated\": false, \"sql\": [{\"platform\": \"fabric\", \"sql\": \"SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID, EFF_FROM, EFF_TO FROM dbo.BOM WHERE CHILD_MATERIAL_ID IN ('RM-221','RM-222','CMP-310','SEMI-071','SEMI-031','SEMI-044','SEMI-045') OR PARENT_MATERIAL_ID IN ('SEMI-071','SEMI-031','CMP-310') ORDER BY CHILD_MATERIAL_ID, PARENT_MATERIAL_ID\", \"rows_returned\": 17, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:43.519+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSywwKEggUEAEYAjgBQgh0aGlua2luZxIMt3g4nqRAvgFwZWkMGgyhKPJOgkp2t6lrk50iMGMnlqMopJTMQScyBPXN2E6nhOTqdME9FdCRNQbjkppXtYHRa11ddZ2t1i8F+NffxyrmC8b1wiDDjFEoj7pPX4p/Odh1YDpeY8+EEVF/tnrMjzMgYDZLHkPIxpNeZDj0bAoibAM+zUgoCR1nm+nfC2xQGkPFsWbzt0Z+PidYjmT+rqxvlWrULyNcA2kMdxkmLVjv7AFgVDOxt+KwY9fCCKFHTg7erT1Mv3eoNnLaszalSkX/uW0UK9Zjiw8Ojm3Yh+2WtQBHz5y3rGQhFy9yhAxZTLYcF9gtamtrBq/5zgl4cfvdj9GevL9ZXJG/GIau/uBW66brSNS4zFtsNKkj7icIrurbqxcKxyG5lbZnBrymRd8YPljNCJF0ELqlYHwBKmVUGln7esd6lFH4O1P5Bqz1V/T1ACPk9LoDpvxBLIz+wy3Mk1eoeYkUpctNDvUrKYTlXHZsOzeEnGRtQo9BgR3XTgP9B0zkDH6LNUczaKjRPpMnya/x1aQcfcgPk2QLomtLMlvbRo9GnMiI8fhmYq3874S1pUH42RKWtfA4T0X6v9RsJzdyoD5eQatGq2sqL5+zK5t6G8vz+U5PpSoQcBn29fDJ06ilJVBdIgg5q3RUHJMsBBp7ggHC1nErHy48I5Dz6Jfy+kBaZLIWgQmsa8BT56bSnlNnEO4cX7xtIEbjK9gHqsz6XUa66B/zbcaRZfq3OkyJxnnORmlrbrJ7TaJBNYm3oYYEMcvPATGpM4CFuWXaCw0i2BLnvILj9LICTqDIetAgWZ3TiOo2wEaJ/AqXFBOCvprqPQdrxhEN3crbsRu++Bclbhq16OXFLL7eNAWGHqsBYagJKPZo9+eFHMtWuXiIwtITsJxFUElYo/aQGlx7/jhV51QmxF1IAEebEQqMmqJ64rb/EhPv//Q+6B5/faKA0Iz9NE81PBRM3BxoQy0RfLVHAqeBnaQ0ZY6ZS7e/mbLmJDpZzK4SOoG5LDSCO2rc6O44R75WfBBrl5ZQscs9wX2+KdnTc5pq0AsLCVIuWdGaw2KhmY8++FsUHmACdAwaRVi3QBKDdwSGf+v/qWARVaQTQBo2BWphaeq7OSgW2omuNvZ/Jm2CYUSV4OQAJGUTbZ77ml+2DotOtaVdhlYywaBoYtrLSe1EwF9upbmPcWNIUe9sgICLItE06m1GsXZ1m/zMpBKxrwiBwTMp9hOCj4p9HBPgSR8BNxNBcGBz+ce4LDlt4Fo65iEFzNa9dtiJnikgG1MG+4V9xQi7IYRZRO+m1I3EUFXRr8wyF0ItdmEzzKfso4AzYVwJ3xSWm8PrVim9/pCiqJ0bsKyD8P7jcslxYWQ+OVeo/cdVwVNwoiMbc1R7zA1heLqucfNBI1H0dnOMe9RZhdKSstV//slJxVgT+Gk/G/4W9GkZyB/mSTp+Iy8cCqZFKmLQqjHUmMWhHQ8DbEGDSkolhr5+OcPO1Pf6sufsuBS5+apxSbP5Fmv2yoDFxK5hSGRLm7MpS6tNqxO7zwGjPDJ7yltARYio2i9nTz87P7hXw6qlezPMUDjC7bPjnE0JYU31sHglCMezCXZK+6s1D+RKVetyh6T2/LXpaQq7fUAD6ifTl8s0d3frP1f1CKaZnFKavOmDKcS6YCh97d9E64qMmjik4I2cnCBrCvpYgbSLBBSEtjhR63rE/VKkweZUMFVTH0yACmoSv4pzSYpPXFlakgim0c6WEcdyDyM2r/uImVMM/dGgTTeLFleD+8D28j4RUY2Rm/4Mu/S63OHohuIfjvTbLytwTNNbPTahMr0hCzt402Rjq2s3c1EKErEMw9+2qXSyg4Oy13jW3FOArZ1E1CNSc+HDcev8kYPNWmyRbiJ6ZseUcOx2+Oa6oTY8aSbhjDmDeWAizxoKEQtPsvAhH0ezxbjji8bd7B/NIvth40CN4+ncQXGR7zUgCI7slNfFx561AN7vlsITDSrratstXGE6Gpck6wBPLUinNrIzJDKNLrKfLs5QRck1CMSa5ysKSA+CO0ylgAhXUha6mfnxtbr4a1ftDY2M5zJPth/obedcnuiLEPuC/qk5mZOUPZPAqy4ASoLvE25a/qQYAQ==",
+     "thinking": "Tracing the path, I confirm RM-221 does reach LACRIVIA through the chain down to FG-1001/1002/1003, and the expired CMP-310\u2192SEMI-071 edge is correctly excluded since FILL-2001/2002 aren't exposed. Now checking the FG-3001 through FG-3011 range as well.\n\nI also need to flag T-0901 products that sit outside the commercial database, like lens care items and devices, as exposed FGs lacking commercial data. For the account hierarchy, I should verify how many levels Genie's rollup covers versus the full grandparent-level hierarchy, confirm the 13-week window against the actual max date in rxt_wkly, and check whether there's a governed semantic layer I should be using instead of the raw table, plus look for restatement duplicates via uc_describe.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_013h9ZpW93y5LbPd5Dg2DJ1J",
+     "input": {
+      "object": "pharma_demo.raw_3p.rxt_wkly"
+     },
+     "name": "uc_describe",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01C5kJ9j8KvPNRn2CzmKotks",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT wk_end_dt, COUNT(*) n, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt >= DATE'2026-06-01' GROUP BY wk_end_dt ORDER BY wk_end_dt DESC"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_013h9ZpW93y5LbPd5Dg2DJ1J",
+     "content": "{\"result\": {\"object\": \"pharma_demo.raw_3p.rxt_wkly\", \"type\": \"MANAGED\", \"comment\": \"Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Business concepts: Prescription.\", \"tags\": {\"pharma_domain_commercial_demand\": \"\", \"system.certification_status\": \"certified\"}, \"columns\": [{\"name\": \"wk_end_dt\", \"type\": \"date\", \"nullable\": \"YES\", \"comment\": \"Concept: Prescription, also called TRx, NRx, script.\", \"tags\": {}}, {\"name\": \"prscrbr_me\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"prod_ndc11\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"plan_id\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"chnl_cd\", \"type\": \"string\", \"nullable\": \"YES\", \"comment\": null, \"tags\": {}}, {\"name\": \"trx_qty\", \"type\": \"int\", \"nullable\": \"YES\", \"comment\": \"Concept: Prescription, also called TRx, NRx, script. Used by ratified metrics: ic_attainment, trx_share_by_market.\", \"tags\": {}}, {\"name\": \"nrx_qty\", \"type\": \"int\", \"nullable\": \"YES\", \"comment\": \"Concept: Prescription, also called TRx, NRx, script.\", \"tags\": {}}], \"constraints\": [{\"name\": \"rxt_wkly_plan_id_fk\", \"type\": \"FOREIGN KEY\"}, {\"name\": \"rxt_wkly_prod_ndc11_fk\", \"type\": \"FOREIGN KEY\"}, {\"name\": \"rxt_wkly_prscrbr_me_fk\", \"type\": \"FOREIGN KEY\"}], \"definition\": null, \"parameters\": [], \"found\": true, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 1.606, \"rows_returned\": 13, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT section, name, data_type, comment, value FROM (\\n  SELECT 'object' AS section, table_name AS name, table_type AS data_type, comment, CAST(NULL AS STRING) AS value, 0 AS ord FROM system.information_schema.tables WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'column', column_name, full_data_type, comment, is_nullable, ordinal_position FROM system.information_schema.columns WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 FROM system.information_schema.table_tags WHERE catalog_name = 'pharma_demo' AND schema_name = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, tag_value, 0 FROM system.information_schema.column_tags WHERE catalog_name = 'pharma_demo' AND schema_name = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 FROM system.information_schema.table_constraints WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'definition', table_name, NULL, NULL, view_definition, 0 FROM system.information_schema.views WHERE table_catalog = 'pharma_demo' AND table_schema = 'raw_3p' AND table_name = 'rxt_wkly'\\n  UNION ALL SELECT 'function', routine_name, full_data_type, comment, routine_definition, 0 FROM system.information_schema.routines WHERE specific_catalog = 'pharma_demo' AND specific_schema = 'raw_3p' AND specific_name = 'rxt_wkly'\\n  UNION ALL SELECT 'parameter', parameter_name, full_data_type, comment, parameter_default, ordinal_position FROM system.information_schema.parameters WHERE specific_catalog = 'pharma_demo' AND specific_schema = 'raw_3p' AND specific_name = 'rxt_wkly'\\n) AS facts ORDER BY section, ord, name\", \"rows_returned\": 13, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:52.668+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01C5kJ9j8KvPNRn2CzmKotks",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"wk_end_dt\", \"n\", \"trx\"], \"rows\": [[\"2026-09-25\", 1201, 1267], [\"2026-09-18\", 1256, 1310], [\"2026-09-11\", 1179, 1253], [\"2026-09-04\", 1180, 1239], [\"2026-08-28\", 1218, 1263], [\"2026-08-21\", 1238, 1288], [\"2026-08-14\", 1233, 1298], [\"2026-08-07\", 1157, 1218], [\"2026-07-31\", 1205, 1263], [\"2026-07-24\", 1166, 1209], [\"2026-07-17\", 1141, 1181], [\"2026-07-10\", 1213, 1265], [\"2026-07-03\", 1200, 1257], [\"2026-06-26\", 1194, 1246], [\"2026-06-19\", 1179, 1223], [\"2026-06-12\", 1203, 1247], [\"2026-06-05\", 1159, 1203]], \"row_count\": 17, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.501, \"rows_returned\": 17, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT wk_end_dt, COUNT(*) n, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt >= DATE'2026-06-01' GROUP BY wk_end_dt ORDER BY wk_end_dt DESC\", \"rows_returned\": 17, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:14:54.274+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS6AsKEggUEAEYAjgBQgh0aGlua2luZxIMJMzTL/8/dnMaXPQnGgxFjjg/aysjcmh4mA0iMMuYdfBXvaoM67SWYAfILAwX37wXB8xPt/gWD9dGxW2/LBtIY2C6H5EiGXItz1MhRSqDC4qA+gFKatDquO8wlPmVHq/RmJQa52BRybHEz4Yeaocxiln/n9gjuBB8G3WPMlNKZE2CFAqt6IWBpvGH5pgqmQuKdEPcfey0qcbAmSRyl4Iorxwhvmv5JBvH+rA21dQFD3LqaWA+xtxtoPelA8DlHwRpQhYDLT6PiMn2xxjxuVZk09T6D0WaG5XQpGBKh81e5JrF1gQdTcEN5pKryDfCGDTzq3YUCQsfc/FFQmEej/LY0rNtDlmw1XIU72tyNeRGjBkl/Qkyrbol2BwmQePR5Up+DLO6ophpGyX2WYDQd2XfIhGujIz6wfVkPlYrGS1JS4WLb6Ic5S1+dP53WoTSwbHnMVwvzhEpR6zmiTya33v8HDcHq0RFvY/b6olFhgYEhyH2qEH36UEW5P6lgmfHCI4KQajb0kYPkOvaXVXbgnxOoXhzSYiDs07fR40mX8ytQ4FNzXn92tmSDTWbwr6g9W8aKoWVqG+jx36tmzwECDmzqb7rxZm7lWn2fLdh4GAXrSEaqY4sB/ZudhdT3qS5K3obAa3lzat1SbeOzWPvaA9D8XUY35g6ubr6kVvmBmQHU//dFF/FkoNza+dHCLH6AmukCfNE8cqeBwVZPhRIZa+3hg8Ky5YdOaqxkSRrufr8U3l3MD0SnfkCP+SuvzMi36T9mIHeUEhRcE59NHaGNuZoViTQ3JqHb3P2VKX5RVBP0hKsmnzPdboimaaO6AmiIp96v4B45o7pYyzIry+LnyOB2vwBaSwquH4jn61DDwnk8fYIsJ0roNLgcqOHmYEaAKJtj12DzL4j+DGC0/jH+FyezHSNY8RSpUgYhmZrddeslihh9IN9eJZsXv9u4IkzCEv5wWt3pwmxbARQXiqswDwzQ3YdLMB6TP212ravW4e9xH9UUV4vNL7kEDTz3vyReE8nFuKjuua+RhV29jOCETCm9PDzA9GyMPPw2uqJjgefKvRSJmDJzgCT8eNBcs/6LE4/B0p09iarGH5/mkegr4kZsQ2ClM60Jpf9lJlY6H6oKghtCPhkcwaPDgzZmkBS75PHrzJHA0+icKesJt4COrvpJD2TdFwkWfQmguO3N3Y8QuZu4VxoavGeg1rJLPcKq4DxGaRpHDS1FSfjOiGtJ39A9rEISvkz4ixU2OM4x/QdwDwWDHxfBwFODy7QjktfIEadDbZMIz+jdsiHaU7Q+lbP2n03eEbi0RuWLDrRQE6vDDjK4yZOoKeePhDJmexS7tK6LzZ30tP64jyJxcsZXfa3ljQX+GZOw9wxrNWhbHWNzSawj/KLWI4BuaMo9UyT36upB6MwH4hRLaOKxW9OtNENOu6L2Hk4+5uGTuHwzYgvFehTvlBi7BDzV6TqoGTo8DXFfabBG7M4JTxh0sXMa6yTr4u+CjU8FW2r9VAendrx+EJxK7i0K0Kb+sfFffDARg3g3bfa31i3ZYpuL4+4C5rcjml9m2e4O8A3kClPVnbhIjbKXP3i2hvqgOM788JGUcWqGNO/X2BxU0ivVH+cPe09nQgbbHZakud7hGxsPkf+ma4oySTbWgkX9lRIAFtjegqB4LbnOXcYi568JlJJUw0YDcwVUYY3PnWUJ8uqSPmaQ9Rbpu5KNvn8NJO4WOH5JSM0LtLEVzy0ZT8nr4aF+VA4nkjhEQoE8rI6T2sx5fcyQ9JFjCuLDH6s2MvO5KwukTtCuH5w0oeYW3ZHuNWgmKgK2R9v4kdxTf1X8LUYoVkTvr2/vGkOXAm6gkgbiC9xS9iJgYSubRO9MVVUi0fjOXejwHy0l1Jtl7+2nMz0YuHSCIghgwf/N+8DueemMqZDY6Eu8JLQteJ3TF0QZlIh2gngK3KJk0Mwp6blYF7F4icB1aB94ktzAhjFWreqg68sSjXRwW8YAQ==",
+     "thinking": "I'm adding up the weekly totals for the 13 most recent weeks from July to September 2026, running a cumulative sum across the values.\n\nNow I'm verifying that these weekly totals match the sum of Genie's product-level breakdown, which they do. Next I want to account for the full multi-level hierarchy rollup to the top-level parent, and I'm checking the payer_spine join for potential duplicate plan_id entries that could cause double-counting\u2014top payer totals stay safely under the weekly total, but I still need to confirm plan_id uniqueness and check whether any prescribers without an associated account are being dropped from the rollup.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_014MNEr9FP9mrs9wadjLkBfe",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH rx AS (SELECT prscrbr_me, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY prscrbr_me),\nh AS (SELECT a.account_id, COALESCE(a3.account_id, a2.account_id, a1.account_id, a.account_id) top_id, a3.parent_account_id AS deeper FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account a1 ON a1.account_id=a.parent_account_id LEFT JOIN pharma_demo.core.account a2 ON a2.account_id=a1.parent_account_id LEFT JOIN pharma_demo.core.account a3 ON a3.account_id=a2.parent_account_id)\nSELECT h.top_id, t.account_nm, SUM(rx.trx) trx, COUNT(DISTINCT rx.prscrbr_me) prescribers, MAX(h.deeper) deeper_check FROM rx JOIN pharma_demo.core.prescriber p ON p.prscrbr_me=rx.prscrbr_me JOIN h ON h.account_id=p.account_id JOIN pharma_demo.core.account t ON t.account_id=h.top_id GROUP BY h.top_id, t.account_nm ORDER BY trx DESC, h.top_id LIMIT 12"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    },
+    {
+     "id": "toolu_bdrk_01ENVMPy1vBiBx6jmUbJoScY",
+     "input": {
+      "platform": "databricks",
+      "sql": "SELECT COUNT(*) n_rows, COUNT(DISTINCT plan_id) n_plans, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.payer_spine s WHERE s.plan_id=r.plan_id)) unmatched_trx, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.prescriber p JOIN pharma_demo.core.account a ON a.account_id=p.account_id WHERE p.prscrbr_me=r.prscrbr_me)) no_account_trx FROM pharma_demo.core.payer_spine"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_014MNEr9FP9mrs9wadjLkBfe",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"top_id\", \"account_nm\", \"trx\", \"prescribers\", \"deeper_check\"], \"rows\": [[\"AC00059\", \"Riverbend Health System\", 2349, 40, null], [\"AC00017\", \"Brightwater Health System\", 2288, 43, null], [\"AC00138\", \"Sunridge Health System\", 1970, 44, null], [\"AC00038\", \"Oak Hollow Health System\", 1693, 36, null], [\"AC00080\", \"Stonegate Health System\", 1412, 35, null], [\"AC00117\", \"Northfield Health System\", 1369, 30, null], [\"AC00101\", \"Willow Creek Health System\", 1247, 27, null], [\"AC00001\", \"Clearview Health System\", 974, 19, null], [\"AC00164\", \"Ashford Vision Associates 6\", 346, 6, null], [\"AC00174\", \"Westbury Vision Associates 16\", 254, 2, null], [\"AC00185\", \"Kingsport Vision Associates 27\", 239, 4, null], [\"AC00177\", \"Cedar Falls Vision Associates 19\", 220, 2, null]], \"row_count\": 12, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.896, \"rows_returned\": 12, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH rx AS (SELECT prscrbr_me, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY prscrbr_me),\\nh AS (SELECT a.account_id, COALESCE(a3.account_id, a2.account_id, a1.account_id, a.account_id) top_id, a3.parent_account_id AS deeper FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account a1 ON a1.account_id=a.parent_account_id LEFT JOIN pharma_demo.core.account a2 ON a2.account_id=a1.parent_account_id LEFT JOIN pharma_demo.core.account a3 ON a3.account_id=a2.parent_account_id)\\nSELECT h.top_id, t.account_nm, SUM(rx.trx) trx, COUNT(DISTINCT rx.prscrbr_me) prescribers, MAX(h.deeper) deeper_check FROM rx JOIN pharma_demo.core.prescriber p ON p.prscrbr_me=rx.prscrbr_me JOIN h ON h.account_id=p.account_id JOIN pharma_demo.core.account t ON t.account_id=h.top_id GROUP BY h.top_id, t.account_nm ORDER BY trx DESC, h.top_id LIMIT 12\", \"rows_returned\": 12, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:15:07.675+00:00\"}]}}"
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01ENVMPy1vBiBx6jmUbJoScY",
+     "content": "{\"result\": null, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.736, \"rows_returned\": null, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"SELECT COUNT(*) n_rows, COUNT(DISTINCT plan_id) n_plans, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.payer_spine s WHERE s.plan_id=r.plan_id)) unmatched_trx, (SELECT SUM(trx_qty) FROM pharma_demo.raw_3p.rxt_wkly r WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' AND NOT EXISTS (SELECT 1 FROM pharma_demo.core.prescriber p JOIN pharma_demo.core.account a ON a.account_id=p.account_id WHERE p.prscrbr_me=r.prscrbr_me)) no_account_trx FROM pharma_demo.core.payer_spine\", \"rows_returned\": null, \"error\": \"[INTERNAL_ERROR] The Spark SQL phase optimization failed with an internal error. You hit a bug in Spark or the Spark plugins you use. Please, report this bug to the corresponding communities or vendors, and provide the full stack trace. SQLSTATE: XX000\", \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:15:08.571+00:00\"}]}, \"error\": \"[INTERNAL_ERROR] The Spark SQL phase optimization failed with an internal error. You hit a bug in Spark or the Spark plugins you use. Please, report this bug to the corresponding communities or vendors, and provide the full stack trace. SQLSTATE: XX000\"}",
+     "is_error": true
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQS0wYKEggUEAEYAjgBQgh0aGlua2luZxIMfQkigDf+StMkmVSQGgz8o7j5yVpy7hVoCVoiMNAI6b4CEiGbcq+f36EeaEG4vl+M8dhCj4sipywEk3dLOJ/dd/sWMV2yYKvBWLCiYiruBbXvy6tTekXA6CHlJ5/GIowdvmnupJnQ0VyoIWwyrC0OP6wrm9oUimrulIGJSBzrDt/FB/GOOuc2Ds3G3F6MNpTVLqyUkcJFXesJLhFoLWz+B3Pg6on/0iIE+qcEIHIQSkRBgiCDqy0dDPmOaRQcHXmegphwuatg34qC1hVY5nfHMS6sbkoykdQhwQrKHCPQn+y5FI6mjGZ2eMV9JXUqsHvam6egQHiKN+wZHbnhQZ8IRgjT0kEdtOSMW4lSt8vjS8pQnTQ6NiTx1ba80ODvI+VEmK+h59CHFgVAJ1W8ORRTon2HGiQgJDd5AV0KwCZTOxlxygIxmLv7NQPWUvTJTqUl9znmlkbKcxMpZqQyTL/whWP8DbiJ7bnAtBOTDWKWuJQx8qZq8YFQbt14CGCILwzkx9Pfa588WJMaZUw3jQb9N4ZTawkD2xrRbravRGUXR2o3wcoMz2Qhzkrb0Ral8zqPyGKq+lBeiHhurP6Qph84BTnSpNgmQq3VcsLSqurIrb95Hj1pUqObmVCC++sPBfuOz0UXe7i9aNP+TtFKoe6eHKU31vajlSfwyWWQvS0b8TvCr66EcPtcMMMPfi+wM3ZH74jUYiMXAMoH5MpEhVp6eyPOXf4JYYOzZlwjYMpktBlnFdVBM2j5K7wK3ajReX8OuMEIvKdUGpRVLxa0KGDm9Bl9dka5XftIS5+ZG/IOP3j3NR3cznXnsSDzTjjf0wNaSvkuooKbOyM1R730c5e9+w+QcoBi6wfXMT0Ua97UQiVyi8BRxJzSHk5HXW6scb2gLXYdOvuOW3QzaVWTm3i0WXkz50z4QUCirEg7YCTyMXBXp0zfLnuI7HDK9sOmLZsaeX/SmEt9iw17Z1gYl4wR1NHtUerszb6Cc8Njxf0EmSmj2r6u7PMtjgHlvGmEIsucvotIRz2yvUsVtRUMYVwIEx34otVple2IyznEI10ZTpWU+24jctvNRJ1KWApB6S+1HmzK6rchg46X6DrxmhgB",
+     "thinking": "The full hierarchy rollup diverges notably from Genie's single-level approach but still matches the prior decision's top 5. Now I'm moving to the payer side, checking payer_spine plan uniqueness and the payer rollup logic.\n\n",
+     "type": "thinking"
+    },
+    {
+     "id": "toolu_bdrk_01723Ys1WkD4iaXRnhqv1tdv",
+     "input": {
+      "platform": "databricks",
+      "sql": "WITH rx AS (SELECT plan_id, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY plan_id),\nps AS (SELECT plan_id, COUNT(*) c, MAX(payer_id) payer_id, MAX(payer_nm) payer_nm, COUNT(DISTINCT payer_id) np FROM pharma_demo.core.payer_spine GROUP BY plan_id)\nSELECT COALESCE(ps.payer_id,'UNMATCHED') payer_id, MAX(ps.payer_nm) payer_nm, SUM(rx.trx) trx, MAX(ps.c) max_rows_per_plan, MAX(ps.np) max_payers_per_plan, COUNT(DISTINCT rx.plan_id) plans FROM rx LEFT JOIN ps ON ps.plan_id=rx.plan_id GROUP BY COALESCE(ps.payer_id,'UNMATCHED') ORDER BY trx DESC LIMIT 15"
+     },
+     "name": "run_sql",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_bdrk_01723Ys1WkD4iaXRnhqv1tdv",
+     "content": "{\"result\": {\"platform\": \"databricks\", \"columns\": [\"payer_id\", \"payer_nm\", \"trx\", \"max_rows_per_plan\", \"max_payers_per_plan\", \"plans\"], \"rows\": [[\"PY109\", \"Northstar Health\", 2489, 1, 1, 5], [\"PY103\", \"Evergreen Health Plans\", 2175, 1, 1, 6], [\"PY100\", \"Bluecrest Mutual\", 1743, 1, 1, 5], [\"PY104\", \"Granite Plains Health\", 1330, 1, 1, 3], [\"PY114\", \"Summit Care\", 1260, 1, 1, 3], [\"PY105\", \"Harborview Health\", 1131, 1, 1, 5], [\"PY107\", \"Lakeshore Health\", 1096, 1, 1, 4], [\"PY110\", \"Pinnacle Benefit Group\", 1055, 1, 1, 5], [\"PY113\", \"Silverline Health\", 818, 1, 1, 3], [\"PY115\", \"Tidewater Health Alliance\", 771, 1, 1, 2], [\"PY112\", \"Redwood Benefit Trust\", 749, 1, 1, 4], [\"PY108\", \"Meadowbrook Care\", 581, 1, 1, 2], [\"PY106\", \"Keystone Medical Plan\", 560, 1, 1, 3], [\"PY101\", \"Cash / Discount Card\", 426, 1, 1, 1], [\"PY111\", \"Prairie State Medicaid\", 78, 1, 1, 1]], \"row_count\": 15, \"truncated\": false}, \"meta\": {\"platform\": \"databricks\", \"latency_s\": 0.799, \"rows_returned\": 15, \"truncated\": false, \"sql\": [{\"platform\": \"databricks\", \"sql\": \"WITH rx AS (SELECT plan_id, SUM(trx_qty) trx FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN ('99101010105','99101010110','99101020205') AND wk_end_dt BETWEEN DATE'2026-07-03' AND DATE'2026-09-25' GROUP BY plan_id),\\nps AS (SELECT plan_id, COUNT(*) c, MAX(payer_id) payer_id, MAX(payer_nm) payer_nm, COUNT(DISTINCT payer_id) np FROM pharma_demo.core.payer_spine GROUP BY plan_id)\\nSELECT COALESCE(ps.payer_id,'UNMATCHED') payer_id, MAX(ps.payer_nm) payer_nm, SUM(rx.trx) trx, MAX(ps.c) max_rows_per_plan, MAX(ps.np) max_payers_per_plan, COUNT(DISTINCT rx.plan_id) plans FROM rx LEFT JOIN ps ON ps.plan_id=rx.plan_id GROUP BY COALESCE(ps.payer_id,'UNMATCHED') ORDER BY trx DESC LIMIT 15\", \"rows_returned\": 15, \"error\": null, \"principal\": \"pharma-sp-supply-planner\", \"started_at\": \"2026-11-26T20:15:15.191+00:00\"}]}}"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "signature": "CAQSxgoKEggUEAEYAjgBQgh0aGlua2luZxIMwHwdETOa5Q1h+cFGGgx9NYAoWGJsvjk+xCAiMILRbIcTIgl+Vc04F6UiEEgNj8rQw9bJbDbuY1NPEGo75lXOT4ifmQqIX72DkCrhxirhCe3U1pbpcq7G5A11oJOS3vRRUm8f2Rz510m31PE1n7/7CBfp56iWCSSLASXAZ6iJ19iuJi3f5MIXd9qCjwAowb6i/ttYGjzC6h9IKpsznaJ9cvJ424moXZMlnJclFt1zkIQxLzWrJo9GewpL4UVLWI2kOCMGicNbDkjTBs7x5WNAF0F98Sfle4Plq5NvgUg7danDYO9O/65+F2ivfQh7Vl6WPsRkRL0Tamqs50+XN+7BpTOhVPMqEBB4vXyZIefr651JaNF6c/fP1bnEtvbSrsC6yBeyzDDOcdgrhKvTHaN50tXNJ3bQ3glezzcl6xfaEKKa6CnswRBrgi7wMD/Yfu5WBXQXIBZ3rO8u1n5/GDXlyf5oW2YtdFCB5EdnYbasCkEK50DRRgbRa2AgGFPkya8ocdG9nodGWEh5o5xh+1ZakZ5AoAEc/czVcnPtyZdtTaKnHlRV5lxIxEuCZuSI4ABvZk8hhEUdD3thqA08D+uW7NP09Uwnc1WlT12qQtiEopI2V60+OBT8wej5Qo4yzUo8ZdBtChD8a8bx2FPD4eue/zm/ER2hVLKuFM4y99p1+q/kXw7gLrWGs7GTVu8P8+R45uB81ZLVB/wIP5YCDvbPR79qzUTogU5M2mMCs1QmpemOH78KQbuht7VhEO/uX7inCag/lcioYc2WmRTkND9n5XZNou+M/m01rTwamCMDBSeWOQnsc+lmGT2964GVULxXjrusKqEMc2XjK8FMJOZXU/YbwiH9Q8j4+NYT4Z4pdiM6/I2ZjHI6wzTCLEkWGYwCDBUm5dtnPeKkmC179pZ9+rXiYsgYBioU+PebaTRHD2W9yJnYIayywuu7HfPiHqiCyjtATgg8L/KS7UV0kOdbPFjt8R5Ytlc+cSZOuQIhUA0qai4OTyurHg1CKOZIe82Aw2aWGLEmkwFN9AFbwPWVHJ2szVECi14IkIpQSwZ+xMdUjXYSLzvnsPlWfBfXB4D+PzgR3m1d59iDmKX0m+8KnIClnOfF+ysLW9soOSqDMV0euXeJxCjtlzj7n9VGeLHAk+X+k3nj4Er5C/pO/5mYwiZRppYLoeTX1LQ3N+d1F7gPbYdjO1qZDGf2jgltGI7/+eLzjFPneOKGyoKZffUH9MCZfMTK9DTXqXwcDjG+3hauLvEz50iFsQTdRuu8Cg+Oo5f6NpnIJsLkXUIF2A2rreTnBhmN0QeC+HHdp7Cs1WVfaeFL2Gj6spF7+LvG1MDUICvuwtWcP7x77GWb0/yfVhV7RNuCYCpMZSVlYpwslBMi89S0WQ0eOu98U8vb0xCexU8+oOzOUn2QF4q3sH3Zd+AyFfuSdpx9gGOKvNdnYd1VR5eAHYRGv6NudAKinXIRO+LFwctG6kgeSOIf2YI4KHFHbAWgwBrFJhypAreZ8MjVb5N+1z8BlscJjyC2zp9rlo0wR8rh5ZQslIYTVEWgg6QLP27YuQjLLZnS+e1PuMtWtQ0pFR33LlPhaB4c+u+ool7FA0hzT7+Ws6UdW+we+DllB2OGW5TeThOn6u4PS5EQukbs6EApBrAOy85nRsq9mpCCiBlkxnJV7LKuHW8fTmOPrKdSQCl1Qj8LNeyvZ5nMD/dhAXeaDaf9YHwqRwn8r5LyDoS4vtOxrNpk/XJ7KSuRtaNG036OE3XQgIqC7q4YAQ==",
+     "thinking": "The payer totals add up to 16262 against a total of 16311, leaving about 49 unmatched\u2014likely beyond the 15-row limit shown, so probably minor additional payers or unmatched lines worth noting. The account sums and per-product breakdown otherwise look fine.\n\nLead times/inventory coverage aren't requested, so I'll skip or keep that brief. On substitutes, Cyclosporine OS isn't valid for LACRIVIA since it's also constrained (BR-SUB-01); RM-221 is single-source with no qualified alternate since S-131 isn't qualified; and FG-3001 through FG-3011 are exposed but absent from the commercial database. With account percentages against the 16,311 total figured out, I'm ready to write the answer.\n\n",
+     "type": "thinking"
+    },
+    {
+     "text": "If S-104 misses its next ship date, three marketed eye-drop products are at risk: LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL and CYCLOSPORINE OS 0.05% 5 mL. Together they had **16,311 prescriptions (TRx) in the last 13 weeks**. The most exposed customers are the Riverbend, Brightwater and Sunridge health systems, and the biggest payers are Northstar Health, Evergreen Health Plans and Bluecrest Mutual.\n\n**What is at risk**\n- **Next ship date:** order PO005788, 4,200 units of RM-221 (Polysorbate 80, low-peroxide), due 2026-10-07.\n- **No backup supplier:** S-104 is the only qualified source for RM-221. The listed alternate, S-131, is not qualified.\n- **Path to the products:** RM-221 goes into CMP-310 (emulsifier premix), then SEMI-031, SEMI-044/045, the fill steps and the three finished goods (FG-1001/1002/1003).\n- **Past dependency excluded:** CMP-310 stopped feeding SEMI-071 on 2025-03-31, so the products made from SEMI-071 are not counted.\n- **Second S-104 material:** S-104's next order is PO005821 for RM-222 (benzalkonium chloride), due 2026-10-09. It feeds the same three products, but RM-222 has a qualified alternate supplier (S-130).\n- **No substitute:** CYCLOSPORINE OS can't stand in for LACRIVIA, because the same supply problem hits it (rule BR-SUB-01).\n\n**Affected products (13 weeks to 2026-09-25)**\n| Product | NDC | TRx |\n|---|---|---|\n| LACRIVIA 0.1% 5 mL | 99101-0101-05 | 8,199 |\n| LACRIVIA 0.1% 10 mL | 99101-0101-10 | 4,085 |\n| CYCLOSPORINE OS 0.05% 5 mL | 99101-0202-05 | 4,027 |\n\nEleven other finished goods also depend on RM-221 (FG-3001 to FG-3011: lens-care products, viscoelastics and eye supplements). They are not in the commercial data, so I can't show their customers.\n\n**Top 10 accounts, rolled up to the top parent organisation**\n| # | Account | TRx |\n|---|---|---|\n| 1 | Riverbend Health System (AC00059) | 2,349 |\n| 2 | Brightwater Health System (AC00017) | 2,288 |\n| 3 | Sunridge Health System (AC00138) | 1,970 |\n| 4 | Oak Hollow Health System (AC00038) | 1,693 |\n| 5 | Stonegate Health System (AC00080) | 1,412 |\n| 6 | Northfield Health System (AC00117) | 1,369 |\n| 7 | Willow Creek Health System (AC00101) | 1,247 |\n| 8 | Clearview Health System (AC00001) | 974 |\n| 9 | Ashford Vision Associates 6 (AC00164) | 346 |\n| 10 | Westbury Vision Associates 16 (AC00174) | 254 |\n\nThe eight health systems account for about 81% of the at-risk volume.\n\n**Top 10 payers**\n| # | Payer | TRx |\n|---|---|---|\n| 1 | Northstar Health (PY109) | 2,489 |\n| 2 | Evergreen Health Plans (PY103) | 2,175 |\n| 3 | Bluecrest Mutual (PY100) | 1,743 |\n| 4 | Granite Plains Health (PY104) | 1,330 |\n| 5 | Summit Care (PY114) | 1,260 |\n| 6 | Harborview Health (PY105) | 1,131 |\n| 7 | Lakeshore Health (PY107) | 1,096 |\n| 8 | Pinnacle Benefit Group (PY110) | 1,055 |\n| 9 | Silverline Health (PY113) | 818 |\n| 10 | Tidewater Health Alliance (PY115) | 771 |\n\n**A correction to the automated (Genie) answer:** it grouped accounts only one level up the ownership chain. That split health systems from their own hospitals, for example Sunridge General Hospital 698 and Sunridge Health System 477. Grouping to the top parent changes the account ranking above, and it matches the earlier answer on file (DEC-0001). Genie's product and payer numbers were correct; I checked them.\n\n**Sources and definitions**\n- **Semantic layer:** the Genie answer (used as a starting point and corrected), the earlier answer DEC-0001, the supply-exposure trace tool and the policy check.\n- **Policy:** the supply-planner role is allowed to use the prescription, prescriber, account, payer and product tables for this purpose.\n- **Supply data (Fabric):** the purchase-order and bill-of-materials tables (current links only), the supplier list and the material-to-NDC lookup.\n- **Commercial data (Databricks):**\n  - **Volume:** TRx from the weekly prescription table, covering the 13 most recent weeks in the data (week ending 2026-07-03 through 2026-09-25).\n  - **Accounts:** prescribers are linked to their account, then rolled up to the top parent.\n  - **Payers:** linked through each prescription's plan; each plan belongs to exactly one payer.\n\n**Assumptions**\n- \"Next ship date\" means the earliest open purchase order for S-104.\n- I treat any shortfall on that order as putting all three products at risk. I didn't model stock on hand or the ship date's timing relative to lead times. The lead-time tool can do that as a next step if you want to know when stock would actually run out.\n- About 49 TRx (0.3%) fall outside the 15 largest payers I pulled. They don't affect the top-10 payer list.",
+     "type": "text"
+    }
+   ]
+  }
+ ]
+}
