@@ -407,6 +407,8 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
     assert launch.hash_failures() == []
     hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
+    # A classifier change must run in full, and launch catches drift in it.
+    kit.append("scripts/b2/ci_mode.py")
     # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
     ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
     want = {*hooks, ".claude/settings.json", *kit, *ci}
@@ -418,6 +420,9 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         "have toq do one more review and then the plan is approved. also approved"
         " the b3 guard and settings diff",
         "Approval pin (olliz HIGH 2): pin both records.",
+        '"Same modes on b3"',
+        '"i want to make the whole process lighter what if we just do it on stage'
+        ' end ?"',
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
@@ -455,6 +460,21 @@ LIGHT_LOAD = (
     "- **Builders at once:** At most one builder and one reviewer subagent at"
     " once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says."
 )
+
+
+def test_the_lead_runs_the_full_suite_only_at_stage_end() -> None:
+    lead = " ".join((_ROOT / ".claude/personas/lead.md").read_text().split())
+    assert "backstop" not in lead
+    full_run = (
+        "Before each stage end, start one full run with `gh workflow run b3.yml"
+        " --ref b3`, wait on it with `uv run python scripts/b2/ci_wait.py b3"
+        " <b3 tip SHA> < /dev/null` in the background, and fix any red before"
+        " you write the stage end."
+    )
+    assert full_run in lead
+    # The checkpoint and the stop both end a stage, so both name the full run.
+    stages = lead.split("## Stages", 1)[1].split("## Lead autonomy", 1)[0]
+    assert stages.count("the stage-end full run in step 7") == 2
 
 
 def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:

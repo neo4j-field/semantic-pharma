@@ -128,6 +128,22 @@ def test_green_after_the_run_appears_and_ends() -> None:
     assert listed[listed.index("--workflow") + 1] == "b3.yml"
 
 
+def test_the_newest_run_for_the_commit_is_the_one_waited_on() -> None:
+    # A stage-end dispatch on the b3 tip comes after the push run for that tip,
+    # and gh lists the newest run first.
+    dispatch = {**_row(), "databaseId": 8}
+    push = _row(status="completed", conclusion="success")
+    gh = FakeGh(
+        lists=[(0, json.dumps([dispatch, push]))],
+        views=[(0, _view("completed", "success", []))],
+    )
+    commit = cw.Commit("b3", SHA)
+    code, lines = cw.wait(gh, commit, [].append, cw.Clocks(lambda _: None, float))
+    assert code == cw.GREEN
+    assert lines == [f"green: run 8, b3 at {SHA}"]
+    assert ["run", "view", "8", "--json", "status,conclusion,jobs"] in gh.calls
+
+
 def test_red_names_failed_jobs_and_tails_their_logs() -> None:
     jobs = [("Checks", "success"), ("Tests 0", "failure"), ("Tests 4", "skipped")]
     gh = FakeGh(

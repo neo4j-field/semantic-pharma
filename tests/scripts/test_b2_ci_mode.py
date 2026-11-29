@@ -361,6 +361,8 @@ def test_b3_yml_runs_for_b3_and_picks_one_mode() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     # YAML reads the bare key `on` as True.
     assert workflow[True]["push"]["branches"] == ["b3", "op/b3-**"]
+    # The lead's stage-end run: a dispatch has no before, and no before is full.
+    assert "workflow_dispatch" in workflow[True]
     assert "b2" not in str(workflow).replace("scripts/b2/", "")
     jobs = workflow["jobs"]
     mode = " ".join(str(s.get("run", "")) for s in jobs["mode"]["steps"])
