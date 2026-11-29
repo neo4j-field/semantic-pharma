@@ -51,6 +51,8 @@
   - `README.md:45` and `docs/evaluation.md:54` still say "95% range". These belong in a lead docs pass after the merge.
 - 2026-11-29T14:23Z `report-wording` round 1 is APPROVED at `57160d4c` with one nit, so a nit pass was sent. Later: the test's `LOWER, PART = LOWER + ..., PART + ...` line would read more clearly as two `+=` lines.
 - 2026-11-29T14:28Z Merged `op/b3-report-wording` at f291cbe4 as `98647b79`: APPROVED in round 1 plus one nit pass, CI 46272656634 green, +54 -54. Seed list item Report wording is done. Later: the `report.py` module docstring still says "90% range". It is not rendered.
+- 2026-11-29T14:36Z Merged `op/b3-validator` at aef2ebc0 as `1798dbb8`: APPROVED in round 0, CI 46273369270 green, +8 -2. The seed list item Validator is done.
+- 2026-11-29T14:37Z Ruling: the seed list item Manifest (backlog 7) is already covered by `test_manifest_file_is_validated`, so it closes with no branch. Brief `leak-scan-dropped` (backlog 8) written.
 
 ## Later
 

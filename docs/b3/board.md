@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-validator | Phase 3, backlog 6 (Validator) | docs/b3/briefs/validator.md | scripts/b2/check_questions.py | builder started | - | 0 |
+| op/b3-leak-scan-dropped | Phase 3, backlog 8 (Leak scan) | docs/b3/briefs/leak-scan-dropped.md | scripts/b2/leak_scan.py | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -106,3 +106,11 @@ Totals: not measured yet.
 - 2026-11-29T14:23Z `report-wording` is APPROVED at `57160d4c` with one nit: the rule 1 test reads a one-section report, so the Table 12 header is never scanned. Nit pass sent with `--checked 57160d4c`. Reviewer worktree removed.
 - 2026-11-29T14:28Z The `report-wording` nit pass is APPROVED at `f291cbe4`: return check ok, CI 46272656634 green, no pinned path. Merged as `98647b79`, worktrees and branch removed.
 - 2026-11-29T14:29Z `validator` brief written (backlog 6). Ruling: "a unit with no tolerance" means a fact with a `unit` and `tolerance: exact`, because `tolerance` is a required field. `fact_fails` reports it, with new rows in the existing tolerance table test. `check_questions.py` is not pinned. Estimate 20 lines.
+- 2026-11-29T14:29Z The `b3` push run for the `report-wording` merge `98647b79` is green, 46273002979. The `validator` builder has started. The brief commit `80ac811a` is green too, 46273158757.
+- 2026-11-29T14:34Z `validator` returned at `aef2ebc0`: +8 -2, return check ok, CI 46273369270 green, 0 exit 3s, 0 denied calls. The builder also added one sentence to the module docstring's list of fact rules, which is in the branch's path. A fresh reviewer has started.
+- 2026-11-29T14:36Z `validator` APPROVED at `aef2ebc0` with no findings. No pinned path. Merged as `1798dbb8`, worktrees and branch removed.
+- 2026-11-29T14:37Z Ruling: backlog 7 (Manifest test) closes with no branch. The run manifest's only model is `Manifest` in `src/pharma_eval/agent/manifest.py`, and `test_manifest_file_is_validated` already covers it. That is an 8-row table in which each bad value raises a `ConfigError` naming its field. The test landed on 2026-11-27, so the backlog line was stale. Removing the work is a scope cut.
+- 2026-11-29T14:37Z `leak-scan-dropped` brief written (backlog 8).
+  - `leak_scan.py` skips a file with `dropped: true` before the set split.
+  - Three new `ROWS` cases: dropped exit 0, live exit 1, only dropped exit 2.
+  - `leak_scan.py` is not pinned. Estimate 20 lines.
