@@ -34,7 +34,8 @@ def _file(
     fact: dict[str, object] = {"name": "f", "type": "value", "tolerance": "exact"}
     fact |= {"weight": "main", "key_source": "sql", "prompt": "p"}
     fact |= {"key": key, "sql": "sql/x.sql"}
-    text = {"set": set_, "question": question, "reading": "one reading"}
+    text: dict[str, object] = {"set": set_, "question": question}
+    text |= {"reading": "one reading"}
     text |= {"dropped": True} if dropped else {}
     return text | {"answer_schema": [fact], "forbidden_tables": []}
 
