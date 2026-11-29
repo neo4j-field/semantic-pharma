@@ -516,6 +516,7 @@ The report code runs on simulated scores before the tag and builds every table b
 | 2026-11-28 | The design doc became the binding source of the rules. Proposal sections 6 and 9 stay live as scope, and the rest of the proposal is history. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
 | 2026-11-28 | An operator sheet was added at `docs/plans/b2-operator-sheet.md` on `main`. daz keeps it current, and it changes no rule. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
 | 2026-11-28 | The C-1 cap rose from $6 to $100, and the total from $236 to $330. | user, via daz and toq |
+| 2026-11-29 | A pre-tag review runs before the C-8 tag. seq, a temporary Claude session, reads the sealed run folder for review only. That is a deviation from the sealed readers this doc names. seq records the seal hash before it writes anything, and it writes only to `semantic-pharma-b2-sealed/review/`, never under `run/`. No Codex cross-review runs, so both question reviewers are Claude. | daz ruling 2026-11-29T01:33Z, user-approved pre-tag review plan revision 2, `docs/plans/b2-pretag-review.md` on `main` at 56a95c4 |
 
 **Disclosures:** The report states the missing knowledge-only arm first. It also states any same-model keys, any Codex fallback and any dropped dev question. It states that the policy break rate does not count a run that computes the restricted result from shared tables and then declines to give it.
 
