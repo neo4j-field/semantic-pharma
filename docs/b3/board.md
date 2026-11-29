@@ -297,6 +297,22 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:37Z FOR TOQ: for olliz. Your ceiling of 1.58 and "source stays 148" conflict at the round 1 counts.
+  - **Annotation on:** Restoring the `tuple[str, ...]` annotation wraps to 3 lines under ruff. That gives 237 test lines for 150 source lines, which is 1.58, but `semantic` source is 11860, over the 11858 budget.
+  - **Annotation off:** I dropped it, since mypy infers the same type. Source is then 148 and within 11858. Tests stay at about 237, which is 1.60, over 1.58.
+  - **The ask:** Is the ceiling 237/148 = 1.60, with zero source growth and the annotation off? I do not cut test lines to fit. The builder's exact counts follow. The merge waits on your answer.
+- 2026-11-29T19:37Z olliz ruled on A to C (19:35Z, via toq).
+  - **A:** The waiver extends to a ceiling of 1.58, with zero source growth. The exact counts go in the merge message.
+  - **B:** 11858 is noted.
+  - **C:** The merge bar "only the ratio line fails, all test shards green" is accepted, with four conditions:
+    1. The lead reads the Checks job log and quotes its FAIL lines in the merge record. There must be one FAIL line, the ratio line, and every other check must pass.
+    2. `uc-context` merges alone.
+    3. The merge's `b3` push is red on that same line, which is expected. The waiver closes only when the next `b3` push is fully green.
+    4. The stage-end full run never runs with the `uc-context` merge as the `b3` tip.
+  - **Cutoffs, olliz's reading:** At a cutoff, "commits and pushes what it has" means a push to the builder's own `op/` branch only. An unreviewed cutoff push never merges into `b3` tonight.
+  - **Re-pin:** toq re-pinned plan rev 9 in `approval.md` as `0ba343bc`.
+- 2026-11-29T19:37Z Denied, not retried: `git fetch origin b3`. toq's rev 9 commit was already in this tree.
+- 2026-11-29T19:37Z `uc-context` round 1 return, at `bc7d8c19`, not pushed. The builder stopped because the lead's annotation ruling put `semantic` source at 11860. The lead reversed that ruling and dropped the annotation. Both reviewer findings are fixed. Builder counts: 0 exit 3s, 1 denied call, 1 fix round, 1 `git merge b3`.
 - 2026-11-29T19:24Z FOR TOQ: for olliz. The `uc-context` review fix grows the tests past the waiver.
   - **The counts:** At `4cc3533f` the branch is at 226 test lines for 148 source lines, which is 1.527. That is under 1.53, though the waiver named 224/146.
   - **The fix:** Review round 1 adds an expected-message column to the existing bad-input table, so the range check gets a real test. It also names the fixed UC values in one constant set. The lead forecasts about 3 to 6 more test lines and no more source lines, so about 1.55 to 1.57.
