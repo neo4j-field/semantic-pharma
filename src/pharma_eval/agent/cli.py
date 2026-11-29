@@ -60,7 +60,6 @@ from pharma_eval.agent.governance_check import (
 from pharma_eval.agent.llm import (
     AnthropicMessagesClient,
     Gateway,
-    LLMClient,
     LLMError,
     LLMRequestError,
 )
@@ -135,8 +134,7 @@ def merge_question_sets(sets: list[QuestionSet]) -> tuple[str, list[Question]]:
         raise ConfigError(f"question files disagree on as_of: {sorted(as_ofs)}")
     questions = [q for s in sets for q in s.questions]
     counts = Counter(q.id for q in questions)
-    duplicates = sorted(i for i, n in counts.items() if n > 1)
-    if duplicates:
+    if duplicates := sorted(i for i, n in counts.items() if n > 1):
         raise ConfigError(f"question ids appear in more than one file: {duplicates}")
     return as_ofs.pop(), questions
 
@@ -183,7 +181,7 @@ def open_runner(
     plan: Plan, arms: list[Arm], questions: list[Question], as_of: str
 ) -> Iterator[Runner]:
     """The checks, then a Runner on the results root with its backends open."""
-    harness = load_harness_config(DEFAULT_CONFIG / "harness.yaml")
+    harness = load_harness_config(plan.harness)
     arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
@@ -213,12 +211,11 @@ def open_runner(
         genie_handler = None
         if Service.GENIE in needs:
             genie_url = f"https://{harness.databricks_host()}"
-            adapter = GenieAdapter(
+            genie_handler = GenieAdapter(
                 space_id=space,
                 client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
                 settings=harness.genie,
-            )
-            genie_handler = adapter.handler
+            ).handler
         llm = AnthropicMessagesClient.for_gateway(
             Gateway.from_env(harness),
             model=harness.llm.endpoint,
@@ -270,14 +267,13 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         FakeSqlBackend(platform=Platform.DATABRICKS),
         harness.describe_sample_rows,
     )
-    llm: LLMClient = DryRunLLM()
     runner = Runner(
         results_dir=args.results_dir,
         harness=harness,
         arm_prompts={a: arms_cfg[a].prompt for a in arms},
         registries=_registries(arms_cfg, arms, base, adapter.handler),
         principals=principals,
-        llm=llm,
+        llm=DryRunLLM(),
         as_of=qset.as_of,
         manifest_hash="dry-run",
     )
