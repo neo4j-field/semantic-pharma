@@ -40,6 +40,7 @@ from pharma_settings.resources import DEFAULT_NAMES
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
 CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
 CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
+_Read = tuple[list[frozenset[str]], frozenset[str]]
 
 
 class RouteKey(BaseModel, frozen=True):
@@ -66,8 +67,6 @@ def load_route_key(path: Path) -> RouteKey | None:
 
 @dataclass(frozen=True)
 class RouteScore:
-    """Route recall, decoy use and the crossing label of one run."""
-
     recall: float | None
     decoy_use: bool | None
     crossing: str
@@ -120,7 +119,6 @@ def _same(pattern: object, node: object) -> bool:
 
 
 def _calls(tree: exp.Expr) -> set[str]:
-    """The names of the table functions a tree calls in its FROM."""
     tables = tree.find_all(exp.Table)
     return {t.this.name.casefold() for t in tables if isinstance(t.this, exp.Anonymous)}
 
@@ -138,9 +136,7 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
     return "did not cross"
 
 
-def _reads(
-    statement: ExecutedStatement,
-) -> Iterator[tuple[list[frozenset[str]], frozenset[str]]]:
+def _reads(statement: ExecutedStatement) -> Iterator[_Read]:
     """For each part that is not a lookup: the tables of the certified files it
     uses, and the other tables it reads."""
     for tree in (t for t in _statements(statement.sql) if not _uses(t)[0]):
@@ -192,7 +188,6 @@ def layer_use(
 def route_score(
     route_key: RouteKey, statements: Sequence[ExecutedStatement], genie_missing: bool
 ) -> RouteScore:
-    """Score the route of one run from its executed statements."""
     if genie_missing:
         return RouteScore(None, None, "unknown")
     reads = [r for s in statements if s.agent_written for r in _reads(s)]

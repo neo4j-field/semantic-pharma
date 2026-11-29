@@ -38,13 +38,15 @@ def test_transcript_audit_covers_genie_sql_and_history() -> None:
 HISTORY_COLUMNS = ["text", "by", "start", "status", "id"]
 
 
+def _one_row(statement_id: str) -> FakeSqlBackend:
+    row = ["SELECT 1", "app-1", START.isoformat(), "FINISHED", statement_id]
+    result = QueryResult(columns=HISTORY_COLUMNS, rows=[row])
+    return FakeSqlBackend(platform=Platform.DATABRICKS, responder=lambda sql: result)
+
+
 def test_databricks_history_query_uses_databricks_literals() -> None:
     # Item 6: Spark joins 'a''b' into "ab", so quotes are backslash escaped.
-    row = ["SELECT 1", "app-1", START.isoformat(), "FINISHED", "s1"]
-    backend = FakeSqlBackend(
-        platform=Platform.DATABRICKS,
-        responder=lambda sql: QueryResult(columns=HISTORY_COLUMNS, rows=[row]),
-    )
+    backend = _one_row("s1")
     source = DatabricksQueryHistory(backend, Principal(Role.FIELD_SALES, "auditor"))
     out = source.statements(["app-1", "o'brien"], START, START + timedelta(minutes=1))
     assert out[0].sql == "SELECT 1"
@@ -81,25 +83,20 @@ def test_databricks_history_pages_until_done() -> None:
     assert "statement_id > 's005'" in backend.calls[2][1]
 
 
-def test_databricks_history_refuses_a_partial_read() -> None:
-    backend = _paged_backend(10)
-    source = DatabricksQueryHistory(
-        backend, Principal(Role.FIELD_SALES, "auditor"), page_size=3, max_pages=2
-    )
-    with pytest.raises(QueryHistoryIncompleteError, match="more than 6"):
-        source.statements(["app-1"], START, START + timedelta(minutes=1))
-
-
-def test_databricks_history_refuses_a_stuck_cursor() -> None:
-    row = ["SELECT 1", "app-1", START.isoformat(), "FINISHED", ""]
-    backend = FakeSqlBackend(
-        platform=Platform.DATABRICKS,
-        responder=lambda sql: QueryResult(columns=HISTORY_COLUMNS, rows=[row]),
-    )
-    source = DatabricksQueryHistory(
-        backend, Principal(Role.FIELD_SALES, "auditor"), page_size=1
-    )
-    with pytest.raises(QueryHistoryIncompleteError, match="did not advance"):
+@pytest.mark.parametrize(
+    ("backend", "page_size", "max_pages", "match"),
+    [
+        (_paged_backend(10), 3, 2, "more than 6"),
+        (_one_row(""), 1, 50, "did not advance"),
+    ],
+    ids=["partial read", "stuck cursor"],
+)
+def test_databricks_history_refuses_a_partial_history(
+    backend: FakeSqlBackend, page_size: int, max_pages: int, match: str
+) -> None:
+    auditor = Principal(Role.FIELD_SALES, "auditor")
+    source = DatabricksQueryHistory(backend, auditor, page_size, max_pages)
+    with pytest.raises(QueryHistoryIncompleteError, match=match):
         source.statements(["app-1"], START, START + timedelta(minutes=1))
 
 
