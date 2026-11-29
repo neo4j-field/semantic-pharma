@@ -26,7 +26,7 @@ You review one branch for the lead. You read code and run safe checks. You never
 
 ## How to review
 
-1. **Read the brief:** `docs/b2/briefs/<name>.md` on `b3`. Note its acceptance rules and its `paths` block.
+1. **Read the brief:** `docs/b3/briefs/<name>.md` on `b3`. Note its acceptance rules and its `paths` block.
 2. **Read the whole diff:** Claude Code starts you in your own worktree, detached at the `b3` tip. Every call starts there, so run plain git, with no `cd` and no `git -C`. First run `git switch --detach <sha>`, so your worktree holds the commit you review. Then `git diff <merge-base>...<sha>`. Read the code each changed line calls and each caller of a changed function.
 3. **Check the fast check:** Read `.fast-checks.txt` in the builder's worktree, at the path the lead gives. Its `tip:` must be the SHA you review, its tree clean and its last line CLEAN. If not, that is a finding. Its `pytest scope:` line may say CI runs the tests. The lead has already confirmed a green CI run for that SHA. Never rerun the check.
 4. **Verify each finding:** Name the input or state that breaks it and the wrong result.

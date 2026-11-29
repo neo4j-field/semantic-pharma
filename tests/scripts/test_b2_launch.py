@@ -359,6 +359,24 @@ def test_launch_and_watcher_share_the_nudge() -> None:
     assert launch.LEAD_TMUX == watcher.LEAD_TMUX
 
 
+def test_status_counts_board_rows_without_the_table_header(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(launch, "has_session", lambda _: False)
+    launch.BOARD.write_text(launch.BOARD_HEAD)
+    launch.BLOCKED.write_text("# B3 blocked\n\n## Open\n\n- one block\n")
+    launch.status()
+    out = capsys.readouterr().out
+    assert "board: 0 entries\n" in out
+    assert "blocked: 1 entries\n  - one block\n" in out
+    row = "| op/b3-x | t | b | p | open | abc | 1 |"
+    launch.BOARD.write_text(f"{launch.BOARD_HEAD}{row}\n")
+    launch.status()
+    assert out.replace("board: 0 entries\n", f"board: 1 entries\n  {row}\n") == (
+        capsys.readouterr().out
+    )
+
+
 def test_the_watcher_notice_has_a_b3_title(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(watcher.subprocess, "run", lambda cmd, **_: calls.append(cmd))

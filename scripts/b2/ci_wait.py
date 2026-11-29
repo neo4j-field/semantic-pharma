@@ -8,7 +8,7 @@ branch is b3 or op/b3-<name>, and sha is the full hash of the pushed commit.
 
 On an op/b3- branch it first checks the return, in the worktree --worktree names,
 or else the one it runs in. It prints `ancestor: yes` when the commit holds
-the b2 tip and `ancestor: no` when not, then fails the return unless all hold:
+the b3 tip and `ancestor: no` when not, then fails the return unless all hold:
 the branch points at sha; .fast-checks.txt starts with `tip: <sha>` and
 `tree: clean` and ends with CLEAN; and the branch holds no merge the lead did
 not ask for. With no option, any merge commit not on b2 fails, because

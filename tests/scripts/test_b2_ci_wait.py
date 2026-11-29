@@ -33,6 +33,7 @@ def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
     assert cw.LEAD_BRANCH == "b3"
     assert cw.BRANCH.fullmatch("b3")
     assert cw.BRANCH.fullmatch("op/b3-x")
+    assert "holds\nthe b3 tip" in str(cw.__doc__)
     for name in ("b2", "wp/x", "op/x", "op/b2-x"):
         assert not cw.BRANCH.fullmatch(name), name
 

@@ -322,7 +322,13 @@ def status() -> None:
         )
     for path, label in ((BLOCKED, "blocked"), (BOARD, "board")):
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-        rows = [ln for ln in lines if ln.startswith(("- ", "| ")) and "---" not in ln]
+        # A table's header row is the line just above its |---| rule.
+        heads = {i - 1 for i, ln in enumerate(lines) if ln.startswith("|---")}
+        rows = [
+            ln
+            for i, ln in enumerate(lines)
+            if ln.startswith(("- ", "| ")) and "---" not in ln and i not in heads
+        ]
         print(f"{label}: {len(rows)} entries")
         for row in rows:
             print(f"  {row}")

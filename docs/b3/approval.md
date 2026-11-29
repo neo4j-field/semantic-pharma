@@ -18,7 +18,7 @@ ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/
 e84a1ddc8568b975ef484a4c445c873aa4a91a19b3b60d91aaab34d5a57cf234  .claude/settings.json
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 f391b4095a6de36a2bcf79a560d7256756e5852f8df8be93205d0ca37bae8e27  scripts/b2/codex-run.sh
-0218e6ca37eba723a63bf2be1b39be0c38ab0809ae96d271a3fa5bfbcb8e63ad  scripts/b2/launch.py
+76afb5147734ba062e67bd50d7292b94f9e8c57fbf697f0b2c9e277aeb7110c1  scripts/b2/launch.py
 e79ecad2d243f87025b848423c74c5c53b259f041398a26649e3afb5a4bc10c7  scripts/b2/watcher.py
 ```
 
@@ -30,7 +30,7 @@ The plan and the bootstrap diff:
 
 The daz question in section 8:
 
-> The "### daz" question in section 8 - yes
+> `2  The "### daz" question in section 8  - yes`
 
 The dialog choices, as `b3-user-decisions.md` in the b3 scratch folder lists them:
 
@@ -48,3 +48,12 @@ The dialog choices, as `b3-user-decisions.md` in the b3 scratch folder lists the
 > From the 2026-11-29T06:54:19Z user dialog (toq), after olliz round 4 review:
 > - Approval pin (olliz HIGH 2): pin both records. Guard pin rule and TESTED_DOCS name docs/b3/approval.md; b3 settings.json adds Edit and Write deny for it and keeps the docs/b2/approval.md deny.
 > - Codex layer (olliz LOW 2): add a self-refusal; codex-run.sh and codex-readcheck.sh exit 2 when run from a b3 tree; new codex-run.sh hash goes in docs/b3/approval.md.
+
+### Plan dialogs with olliz, relayed from olliz's dialog record
+
+- "Approve rev 4" (rev 4, 1d0abac4)
+- "Yes, light run"
+- "Message first, send-keys fallback"
+- "Approve after diff"
+- "After toq's review"
+- "daz pushes"

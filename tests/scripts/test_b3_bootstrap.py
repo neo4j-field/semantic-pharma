@@ -414,10 +414,21 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
     for words in (
         "have toq do one more review and then the plan is approved. also approved"
         " the b3 guard and settings diff",
-        'The "### daz" question in section 8 - yes',
         "Approval pin (olliz HIGH 2): pin both records.",
     ):
         assert words in " ".join(text.split()), words
+    assert '2  The "### daz" question in section 8  - yes' in text
+    plan = text.split("Plan dialogs with olliz, relayed from olliz's dialog record")
+    assert len(plan) == 2
+    for label in (
+        '"Approve rev 4" (rev 4, 1d0abac4)',
+        '"Yes, light run"',
+        '"Message first, send-keys fallback"',
+        '"Approve after diff"',
+        '"After toq\'s review"',
+        '"daz pushes"',
+    ):
+        assert f"- {label}\n" in plan[1], label
 
 
 @pytest.mark.parametrize(
@@ -427,6 +438,7 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         ".claude/personas/lead.md",
         ".claude/hooks/notify.py",
         ".claude/agents/builder.md",
+        ".claude/agents/reviewer.md",
     ],
 )
 def test_the_lead_files_name_the_b3_records(rel: str) -> None:
