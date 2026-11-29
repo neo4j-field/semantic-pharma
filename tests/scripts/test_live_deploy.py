@@ -210,6 +210,7 @@ G = "codex/gpt-fallback"
 DBX = "SELECT SUM(units) FROM pharma_b2.core.sales CROSS JOIN supply_b2.dbo.stock"
 ONE: tuple[list[str], list[str]] = ([DBX], [])
 WRITE = {"ref": "DELETE FROM pharma_demo.core.sales WHERE units > 0"}
+INTO = {"ref": "SELECT SUM(units) INTO t FROM pharma_demo.core.sales"}
 TRUE = FACT | {"type": "boolean", "tolerance": "exact", "key": True}
 FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
 
@@ -225,6 +226,7 @@ FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
         (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ONE),
         (A, {"dropped": True}, [(KEY,)], None, ([], [])),
         (A, WRITE, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
+        (A, INTO, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (
             G,
             {"platforms": ["fabric"]},
