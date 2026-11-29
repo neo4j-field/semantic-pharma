@@ -73,24 +73,20 @@ def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> 
 def test_a_run_with_no_schema_file_stops_before_any_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """Where the schemas hash to the manifest. Scores stops on a mismatch, naming both
-    hashes and the folder, and on an unreadable manifest, naming its path."""
+    """A schemas hash the manifest lacks names both hashes, a lost manifest its path."""
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
     args = _hashed(schemas := _schema_files(tmp_path / "schemas", ["Q1"]))
-    recorded, manifest = holdout_sha256(schemas), Path(args[-1])
-    if case == "mismatch":
-        _schema_files(schemas, ["Q3"])
-    if case == "unreadable":
-        manifest.unlink()
+    args[-1] += ".lost" if case == "unreadable" else ""
+    was = holdout_sha256(schemas)
+    _schema_files(schemas, ["Q3"] if case == "mismatch" else [])
     more = ["--max-calls", "5"] if case == "extract" else []
     command = [case if case == "extract" else "scores", "--results-dir", str(tmp_path)]
     assert score_main([*command, *args, *more]) == EXIT_CONFIG
     err = capsys.readouterr().err
-    want = {"mismatch": [recorded, holdout_sha256(schemas), str(schemas)]}
-    want["unreadable"] = [f"cannot read manifest {manifest}"]
-    no_file = "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in"
-    assert all(part in err for part in want.get(case, [no_file])), err
+    want = {"mismatch": f"{schemas} hashes to {holdout_sha256(schemas)}, not {was}"}
+    want["unreadable"] = f"cannot read manifest {args[-1]}"
+    assert want.get(case, "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in") in err
     assert "B1_W_Q1_r1" not in err
     assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
 

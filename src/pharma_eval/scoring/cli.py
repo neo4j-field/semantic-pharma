@@ -109,10 +109,9 @@ def _history_csv(path: Path) -> audit.StaticQueryHistory:
 def cmd_audit(args: argparse.Namespace) -> int:
     history = None if (h := args.query_history_csv) is None else _history_csv(h)
     auditor, d = audit.Auditor(), args.results_dir
-    rows = []
-    for record in (r for r in scoring_files.runs(d) if not r.infra_error):
-        transcript = audit.load_transcript(d / record.transcript_path)
-        rows.append(audit.audit_transcript(transcript, auditor, history).to_dict())
+    runs = [r for r in scoring_files.runs(d) if not r.infra_error]
+    transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
+    rows = [audit.audit_transcript(t, auditor, history).to_dict() for t in transcripts]
     count = scores.write_jsonl(d / "audit.jsonl", rows)
     print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
     return common.EXIT_OK
