@@ -231,9 +231,8 @@ def open_runner(
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         if Arm.NEO4J in arms:
             settings = neo4j_settings()
-            stack.enter_context(
-                neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
-            )
+            as_of_date = date.fromisoformat(as_of) if as_of else None
+            stack.enter_context(neo_graph(settings, as_of_date))
         yield Runner(
             results_dir=Path("eval/results"),
             harness=harness,
