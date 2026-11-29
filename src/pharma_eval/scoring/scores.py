@@ -32,12 +32,15 @@ from __future__ import annotations
 
 import csv
 import json
+import random
 from collections.abc import Iterable, Mapping
+from itertools import product
 from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
+from pharma_eval.agent.plan import Plan
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.audit_models import Violation
@@ -48,6 +51,7 @@ from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
+SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
 Schema = tuple[AnswerSchema, RouteKey | None]
 Schemas = Mapping[str, Schema]
 
@@ -61,6 +65,19 @@ def needs_extract(record: RunRecord) -> bool:
     """Whether a run is scored from an extraction of its final answer."""
     done = not (record.infra_error or record.context_too_long)
     return done and bool(record.final_answer.strip())
+
+
+def sample_runs(plan: Plan, records: Iterable[RunRecord]) -> list[RunRecord]:
+    """SAMPLE runs per phase, section and arm, drawn from the sorted run ids with one
+    generator per phase, seeded with its seed. A smaller group gives all its runs."""
+    runs, out = sorted(records, key=lambda r: r.run_id), []
+    for phase in plan.phases:
+        rng = random.Random(phase.seed)  # noqa: S311
+        sections = range(1, len(phase.sections) + 1)
+        for group in product([phase.name], sections, phase.arms):
+            got = [r for r in runs if (r.batch, r.replicate, r.arm) == group]
+            out += rng.sample(got, min(SAMPLE, len(got)))
+    return out
 
 
 def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:

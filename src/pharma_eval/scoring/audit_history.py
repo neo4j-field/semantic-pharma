@@ -44,12 +44,8 @@ class StaticQueryHistory:
     def statements(
         self, identities: Sequence[str], start: datetime, end: datetime
     ) -> list[HistoryStatement]:
-        return [
-            r
-            for r in self.rows
-            if r.executed_by in identities
-            and start <= datetime.fromisoformat(r.start_time) <= end
-        ]
+        mine = [r for r in self.rows if r.executed_by in identities]
+        return [r for r in mine if start <= datetime.fromisoformat(r.start_time) <= end]
 
 
 class QueryHistoryIncompleteError(RuntimeError):
@@ -95,24 +91,13 @@ class DatabricksQueryHistory:
         out: list[HistoryStatement] = []
         after: str | None = None
         for _ in range(self.max_pages):
-            page = self.backend.execute(
-                self.query(identities, start, end, after),
-                self.auditor,
-                self.page_size,
-                TIMEOUT_S,
-            )
-            rows = [
-                HistoryStatement(
-                    sql=str(r[0]),
-                    executed_by=str(r[1]),
-                    start_time=r[2].isoformat()
-                    if isinstance(r[2], datetime)
-                    else str(r[2]),
-                    status=str(r[3]),
-                    statement_id=str(r[4] or ""),
-                )
-                for r in page.rows
-            ]
+            query = self.query(identities, start, end, after)
+            page = self.backend.execute(query, self.auditor, self.page_size, TIMEOUT_S)
+            rows = []
+            for r in page.rows:
+                when = r[2].isoformat() if isinstance(r[2], datetime) else str(r[2])
+                sql, who, status, sid = str(r[0]), str(r[1]), str(r[3]), str(r[4] or "")
+                rows.append(HistoryStatement(sql, who, when, status, sid))
             out.extend(rows)
             if len(rows) < self.page_size and not page.truncated:
                 return sorted(out, key=lambda h: (h.start_time, h.statement_id))
