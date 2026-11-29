@@ -52,6 +52,7 @@ tests/pharma_eval/_gateway_fakes.py
 tests/pharma_eval/test_llm_gateway.py
 tests/pharma_eval/test_llm_gateway_auth.py
 tests/pharma_eval/test_llm_gateway_cli.py
+docs/pipeline.md
 ```
 
 The paths after `eval/plans/b2.yaml` were added at 2026-11-29T02:35Z, for cuts only, under Return 1. `src/pharma_eval/agent/manifest.py` is not yours, because `wp/s-score-normalize` owns it.
@@ -86,6 +87,11 @@ size estimate: 300 changed lines. Stop and report at 400.
   - **Runner docstring:** Fix the line that says a restart reruns the runs whose last attempt failed, so it matches bench now.
   - **Return check:** Run `ci_wait.py ... --checked <the sha of your b2 merge commit>`, because that is the merge the lead asked for.
   - The other follow-ups stand as reported. The untestable `>=`, the reserve stop wording and rule 3's G2 test place need no change.
+- **Fix round 1, 2026-11-29T02:52Z:** The review of 8860141 asked for changes. The lead sends the findings word for word. Rulings:
+  - **Findings 1, 2 and 3:** Fix them as the reviewer says. Add the `infra_retries=1` row to the existing rule 3 table, and set `infra_retries=0` in the existing G2 test.
+  - **Stale docs:** `docs/pipeline.md` is added to the paths block, for its two lines on rerun and the infra stop only.
+  - **G1 after a resume:** This is not built here. The lead logs it under "Later" and tells the operator.
+  - **Return check:** Run `ci_wait.py ... --checked 8860141e2b4557f8a29bec03a6d671e11574ff78`.
 
 ## Key requirements
 
