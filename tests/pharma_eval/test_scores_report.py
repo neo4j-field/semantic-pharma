@@ -64,6 +64,15 @@ def _alias_tables(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "DATA", tmp_path / "a")
 
 
+T25 = "| table 25 |"
+
+
+@pytest.fixture(autouse=True)
+def _table_25(monkeypatch: MonkeyPatch) -> None:
+    """These report rows have no raw logs. test_context covers table 25."""
+    monkeypatch.setattr(report, "table_25", lambda _d, _rows, _prices: ["", T25])
+
+
 def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     doc = {"answer_schema": [UNITS], "forbidden_tables": [FORBIDDEN]}
@@ -388,7 +397,8 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n\n" in text
     assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
-    means = {a: s.mean(axis=1) for a, s in strict.items()}
+    assert f"\n{T25}\n" in text
+    means ={a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
         assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
     gaps = {f"{a} - {b}": means[a] - means[b] for a, b in ("DW", "NW", "DN")}
