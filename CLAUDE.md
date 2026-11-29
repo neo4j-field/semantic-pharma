@@ -40,6 +40,7 @@ A command that waits for input never exits, so no notice ever comes and the agen
 - Never prompt. Use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
 - Mutant, replay and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
 - A parent agent watches its subagents' logs the same way.
+- Poll GitHub at most once every 60 seconds. This covers `gh run`, `gh api`, `gh pr checks` and any loop that waits on CI. Every session on this laptop shares one gh account, and that account gets 5,000 core API calls an hour. On 2026-11-29 at 07:16Z another project used them all, so any CI wait would have failed until the reset at 07:35Z. A 30-second poll uses the quota twice as fast as a 60-second one.
 - Copy these rules into every subagent brief.
 
 ## Questions and standing approvals
