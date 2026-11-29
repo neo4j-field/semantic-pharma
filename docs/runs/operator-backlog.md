@@ -6,10 +6,11 @@ The rule came from the operator on 2026-11-29 at about 17:00Z: no dialogs; agent
 
 ## Open
 
-1. **Push main.** The commits on main after `d2782d60` are local only. This file is one of them. Raised by daz.
-2. **GQ17 answer key.** The B2 report says the GQ17 key may be wrong. A check needs the sealed SQL or one live warehouse query, and both need the operator's go. Raised by daz.
-3. **B3 fix 1, the Unity Catalog context tool.** B3 plan rev 7 (`5ea03d39` on `b3`) says this offline build starts only after the operator's go. toq will log the brief and size estimate here when they're ready. Raised by toq through daz.
-4. **Platform cost.** `compute_usd` is None in every B2 record, and Genie, Aura and layer upkeep costs aren't counted. Measuring them needs live billing reads. B3 plan rev 6 holds this for "After B3". Raised by daz.
+1. **Push main.** The commit that adds the Haiku check, the GQ17 check and the platform cost to `docs/runs/b2-report.md` is local only. This file's update is in it too. Raised by daz.
+
+## Done on 2026-11-29
+
+- Items 2, 3 and 4 got the operator's go. The GQ17 key is right, and the miss was in the extraction prompt. B3 fix 1 was relayed to toq. The B2 platform cost was read from billing and copied for B3 without IDs. The B2 report has all three.
 
 ## Optional, no decision needed
 

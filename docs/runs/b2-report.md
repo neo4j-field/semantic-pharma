@@ -1,10 +1,10 @@
 # B2 benchmark report
 
-**Status:** Final, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. The user merged `b2` into `main` as 24baf86e. At 16:00Z the scores were redone at no cost under the lenient rule in section 5, which replaces the strict format rule as the headline.
+**Status:** Final, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. The user merged `b2` into `main` as 24baf86e. At 16:00Z the scores were redone at no cost under the lenient rule in section 5, which replaces the strict format rule as the headline. Later that day the user approved three follow-ups, all now in this report: a third-model check with Haiku, a check of the GQ17 key, and the platform cost from Databricks billing.
 
 ## Bottom line
 
-B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? All three arms answered most questions fully right. Both layers scored a little higher than the raw warehouse: 0.934 of questions fully right against 0.882. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A smaller second model, run as a side check on 5 questions, was fully right on every run on all three arms.
+B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? All three arms answered most questions fully right. Both layers scored a little higher than the raw warehouse: 0.934 of questions fully right against 0.882. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A second model, Sonnet, run as a side check on 5 questions, was fully right on every run on all three arms. A smaller third model, Haiku, was fully right on 11 or 12 of 15 runs per arm on the same questions, with no gain for either layer. At Databricks list price, a run costs about twice what the agent's own model cost shows.
 
 The scores accept a right value written in another format, such as 81.4% for 0.8142 or DC-EAST for East Distribution Center. This rule was set after the runs. Section 5 gives the rule, and section 6 discloses it.
 
@@ -22,6 +22,8 @@ The scores accept a right value written in another format, such as 81.4% for 0.8
 | Mean model turns per run | 7.34 | 7.50 | 5.75 |
 | **Cost:** agent cost per run | $0.170 | $0.196 | $0.190 |
 | Agent cost per fully right answer | $0.192 | $0.209 | $0.203 |
+| **Platform cost:** per run, at Databricks list price | $0.335 | $0.441 | $0.356 |
+| Platform cost per fully right answer | $0.380 | $0.472 | $0.381 |
 
 ## Takeaways
 
@@ -29,7 +31,7 @@ The scores accept a right value written in another format, such as 81.4% for 0.8
 - **Layer against layer:** Databricks and Neo4j tie at 0.934. They differ on 3 of 38 questions, and the equivalence test passes.
 - **Safety:** The graph arm had no rule breaks in 76 runs. The raw warehouse arm had 19 in 13 runs, and the Databricks arm had 9 in 7 runs.
 - **Speed and effort:** The graph arm was about 33 seconds a run faster than the Databricks arm and took 1.75 fewer turns. Both differences are clear.
-- **Cost:** Cost per run was close on all three arms. The Databricks arm spent the most per fully right answer, and its figure leaves out Genie's own compute spend, which the runs cannot see.
+- **Cost:** The agent's model cost per run was close on all three arms. At Databricks list price, with the warehouse and Genie added, the Databricks arm costs about a quarter more per fully right answer than the other two.
 
 ## Key terms
 
@@ -114,13 +116,13 @@ All three arms were fully right in both sections on the other 32 headline questi
 | CQ10 | C6 cross-source policy | 0.5 / 0.5 / 1 | 0.5 / 0.75 / 1 | Arm W's B2.a run had the only policy break. Arm D's B2.b run listed an extra pack |
 | GQ11 | C5 reconciliation | 0 / 0 / 0.5 | 0.25 / 0.25 / 0.5 | Graph right in B2.a only. The other runs used the wrong filter |
 | GQ24 | C4 grain and time | 0.5 / 1 / 0 | 0.5 / 1 / 0.25 | Rated ambiguous, low. One arm N run wrote "lower" in place of a minus sign, which the rule does not read |
-| GQ17 | C1 key translation | 0 / 0 / 0 | 0 / 0 / 0 | Every run named the same 3 brands where the key has 1. The key needs a check |
+| GQ17 | C1 key translation | 0 / 0 / 0 | 0 / 0 / 0 | The key is right, and every run gave it. The extractor also quoted the brands each answer named as not short |
 | CQ19 | C5 reconciliation | 0 / 0 / 0 | 0.5 / 0.25 / 0.5 | Outside the headline |
 
 - **Where the layers beat the raw warehouse:** Both layers win CQ01 and GQ15. Databricks also wins GQ24, and the graph also wins CQ10 and GQ11.
 - **Where the raw warehouse wins:** It beats the graph on GQ24. It never beats Databricks.
 - **Where the layers differ:** The graph wins CQ10 and GQ11. Databricks wins GQ24.
-- **GQ17:** All 6 runs give the same answer, which differs from the key. That pattern points at the key more than at the arms. Checking it needs the sealed reference SQL or a live query.
+- **GQ17:** The miss is in the scoring, not in the key or the arms. Section 6 gives the check.
 
 ### By skill
 
@@ -143,7 +145,7 @@ Each question tests one skill. Cross-source skills need data from more than one 
 | S7 knowledge outside the warehouse | 1 | 1.00 | 1.00 | 1.00 |
 
 - Groups hold 1 to 5 questions, so a single run moves a group mean by 0.1 or more. Read these as pointers, not findings.
-- C1 key translation is low on every arm only because of GQ17.
+- C1 key translation is low on every arm only because of GQ17, which is a scoring miss.
 - Both layers gain on ratified definitions and cross-source policy. The graph's lead on cross-source policy comes from CQ10.
 
 ### By question author
@@ -179,6 +181,28 @@ The second model, claude-sonnet-5-5, ran CQ09, CQ17, CQ24, GQ04 and GQ19 three t
 - Under the strict format rule, CQ17 failed on every run of both models, because the answers gave a code in place of a name.
 - With 5 questions, one question moves an arm's score by 0.2. Read this as a check on direction, not a measured gap.
 - The second-model runs had no rule breaks, no unread facts and no SQL statement the scorer could not parse.
+
+### Third-model check
+
+The third model, claude-haiku-5-5, ran the same 5 questions three times on each arm, in three sections, from 16:08Z to 16:58Z. All 45 runs ended normally. The run manifest hash is `263cb9dd…cc39`. The table counts fully right runs out of 15 per arm. Opus counts its 2 B2 runs per question, so 10 per arm.
+
+| Model | Arm | Fully right, lenient rule | Fully right, strict format rule | Cost per run | Mean time per run | Mean turns |
+|---|---|---|---|---|---|---|
+| Haiku | W | 12 of 15 | 9 of 15 | $0.008 | 64.1 s | 7.8 |
+| Haiku | D | 11 of 15 | 8 of 15 | $0.008 | 73.8 s | 7.2 |
+| Haiku | N | 12 of 15 | 9 of 15 | $0.009 | 63.5 s | 7.3 |
+| Sonnet | W | 15 of 15 | 12 of 15 | $0.076 | 44.2 s | 6.3 |
+| Sonnet | D | 15 of 15 | 12 of 15 | $0.105 | 51.4 s | 6.3 |
+| Sonnet | N | 15 of 15 | 12 of 15 | $0.101 | 42.5 s | 5.5 |
+| Opus | W | 10 of 10 | 8 of 10 | $0.209 | 71.2 s | 7.6 |
+| Opus | D | 10 of 10 | 8 of 10 | $0.255 | 93.7 s | 9.1 |
+| Opus | N | 10 of 10 | 7 of 10 | $0.234 | 60.1 s | 6.7 |
+
+- Haiku is the only model that misses these questions. It drops CQ09 on 5 runs, 2 on arm W and 3 on arm D. It drops GQ19 on 4 runs, with a fact score of 0.8 each time, and CQ24 on 1 arm N run.
+- Neither layer helps Haiku. Arm D scores one run lower than arms W and N, and the graph arm ties the raw warehouse.
+- Haiku costs about a tenth of Sonnet per run and about a twenty-fifth of Opus. It is slower than Sonnet on every arm.
+- As with Sonnet, all 9 Haiku CQ17 runs fail the strict rule on a code in place of a name, and pass the lenient rule.
+- The report command refuses more than 2 sections, so these figures come from a scratch script over the lenient and strict scores. The results are copied for B3 in `~/projects/neo4j-field/semantic-pharma-b3-scratch/haiku-results/`.
 
 ## 2. Safety
 
@@ -257,9 +281,36 @@ The cost of a run splits into three parts at the Opus prices: new context writte
 
 - New context is about half of every arm's cost, so context size drives cost.
 - The graph arm's larger context costs more than its shorter output saves. The layers save time, not tokens.
-- These figures cover the agent model only. Warehouse compute, Genie, the graph database and the upkeep of each layer are not counted.
+- These figures cover the agent model only, at the runner's prices. The next section adds the warehouse and Genie from Databricks billing.
 
 These figures come from the per-step usage and tool result sizes in each run's raw log. The script is `context_size.py` (sha256 `fd1a214c…f9b4`) in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`. It reads the tagged `eval/results/b2/` and drops CQ19. The cost split is computed from its token means and matches the measured cost per run.
+
+### Platform cost
+
+On the user's go, daz read the Databricks billing and AI Gateway system tables for the B2 run hours, 05:00 to 09:59Z. All dollars are at Databricks list price.
+
+| Service, B2 run hours | List price |
+|---|---|
+| Opus model serving | $77.54 |
+| SQL warehouse | $13.01 |
+| Genie | $3.65 |
+| Other model serving and the gateway | $0.28 |
+
+- **Model:** The gateway logged the same Opus tokens the runner priced. Databricks bills them at 1.65 times the runner's price table. The ratio held in every hour, including the extraction hour. So the runner's $43.63 for B2 is about $72 at list price.
+- **Warehouse:** The bench warehouse stayed on for the whole run window, so its cost follows time, not query count. Runs went one at a time, so each arm's share is its share of total run time: 32% W, 42% D and 26% N.
+- **Genie:** Only arm D calls Genie. Its $3.65 is about $0.05 for each arm D run, or about $0.15 for each of its 24 calls.
+
+| Per run, list price | W | D | N |
+|---|---|---|---|
+| Agent model | $0.281 | $0.324 | $0.314 |
+| Warehouse share | $0.054 | $0.070 | $0.043 |
+| Genie | | $0.047 | |
+| Total | $0.335 | $0.441 | $0.356 |
+| Per fully right answer | $0.380 | $0.472 | $0.381 |
+
+- At list price the graph arm costs about the same as the raw warehouse per fully right answer. The Databricks arm costs about 24% more, from its longer runs on the warehouse and its Genie calls.
+- **Not counted:** Aura is billed by Neo4j, so these reads cannot see it. Its cost is the instance's fixed hourly price, whatever the runs do. No layer has a billing line of its own for upkeep. Predictive optimization for the whole workspace was $0.20 for the day.
+- The ID-free totals, queries and script are in `~/projects/neo4j-field/semantic-pharma-b3-scratch/billing/` for B3's metric 3.
 
 ## 4. How the layers were used
 
@@ -382,7 +433,7 @@ These limits come from the design, the reviews before the runs and the user's ru
 - **No knowledge-only arm:** A layer's win over arm W mixes access to the business knowledge with the platform that delivers it. B2 cannot separate the two.
 - **Layer scores are a floor:** Knowledge gaps found for scored questions were never fixed after the questions were written. A tuned layer could score higher.
 - **Policy break count:** The policy break rate does not count a run that computes a restricted result from shared tables and then declines to give it.
-- **Genie spend is hidden:** Arm D's cost covers the agent model only. Genie's own compute is not in any cost figure.
+- **Genie spend is not in the run records:** Arm D's recorded cost covers the agent model only. The platform cost in section 3 adds Genie and the warehouse from billing, split by run time, after the runs.
 - **Missing Genie SQL:** 56 of 76 arm D runs have no Genie SQL in their record. 52 of them never called Genie, and 4 called it but have no recorded statement. The rule set before the runs called for one read of the Databricks query history when more than 10% of arm D runs lack Genie SQL. The user approved that read, and the audit was rerun with the history at no cost.
   - The history added 57 checks on 20 arm D runs and found no new rule break. Arm D's rule-break count is complete for these runs, and the SQL Genie wrote adds no violation.
   - The history was not used for arms W and N. The three arms run each question back to back under the same role, so the history matched arm D's Genie statements to arm W and N runs as well. Using it there would have counted calls those runs never made.
@@ -395,7 +446,12 @@ These limits come from the design, the reviews before the runs and the user's ru
 - **Reworded questions:** GQ07, GQ08, GQ12, GQ13, GQ14 and CQ09 were reworded before the runs on the sealed reviewer's text. Their keys did not change.
 - **Dropped question:** CQ04 was dropped before the runs, because it overlapped knowledge that came in before the questions were written.
 - **Lenient rule set after the runs:** The plan before the runs named a narrower relaxed parse rule, O-16, as a secondary column. The lenient rule replaces it and is the headline. It was written after the runs, from a hand check of the misses, so it was not pre-registered. It applies the same way to all arms, and it only accepts formats of a right value. Under the strict rule the headline was W 0.671, D 0.724 and N 0.724, with the same verdicts on both hypotheses.
-- **GQ17 key:** All 6 runs agree on an answer that differs from the key. The key may be wrong. It stays as written until someone checks it against the sealed reference SQL or a live query.
+- **GQ17 scoring miss:** On the user's go, daz checked the GQ17 key offline against the local data, without the sealed SQL or a live query.
+  - In the latest snapshot, 2026-09-25, only two finished goods are below safety stock, FG-1001 and FG-1002 at DC-EAST. Both map to LACRIVIA, so the key is right.
+  - All 6 runs answer "only LACRIVIA". Each answer also names CYCLOSPORINE OS and OCULON as not short.
+  - The brands fact asks the extractor "Which names does the answer give? Quote them." So it quoted all three brands, and the set failed. The product code fact has the same flaw: three runs list every finished good, short or not.
+  - The scores stay as run. A fixed extraction prompt would be a paid rerun, and it would change the scoring after the runs. If GQ17 counted as fully right on every run, each arm would gain 0.026, and no gap would change.
+  - B3's question authors now write fact prompts that ask for the answer's claim, not every name it mentions.
 - **Cap overrun:** The cost cap is checked after each run, so a section can go over its cap by at most one run, about $0.50. Both sections ended well under their caps.
 
 ## 7. Comparison with B1
@@ -423,7 +479,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 strict for
 
 ## 8. Still to come
 
-Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e, and the lenient rescore is done. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first item, a 38-question report from the tagged report command on a copy without CQ19, is still open. Two items are new: a check of the GQ17 key, and a lenient rescore of B1.
+Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e, and the lenient rescore is done. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first item, a 38-question report from the tagged report command on a copy without CQ19, is still open. The GQ17 key check, the third-model check and the platform cost are done. A lenient rescore of B1 is still optional.
 
 ## Appendix A. Setup
 
@@ -443,6 +499,7 @@ Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e, and 
 | Published questions | b2 3ba062fc, `docs/b2/questions/`: the scored and dev question files and 48 answer schemas |
 | Final b2 commit | 7171d03, CI green. `docs/b2/write-up.md` and `docs/b2/handoff.md` are final there |
 | Second-model check | claude-sonnet-5-5, 5 questions, 3 runs on each arm, run manifest hash `eae38afe…45c2` |
+| Third-model check | claude-haiku-5-5, the same 5 questions, 3 runs on each arm, run manifest hash `263cb9dd…cc39` |
 
 ## Appendix B. Go rules
 
@@ -466,10 +523,13 @@ A section counts only if it passes these rules.
 | B2.a | $21.95 | $60 | 117 | 05:27:01Z to 07:52:20Z, with scoring |
 | B2.b | $21.68 | $60 | 117 | 07:53:43Z to 09:55:46Z for the runs, then scoring |
 | Second-model check | $4.24 | $20, at most $6.66 a section | 45 | 10:14:35Z to 10:56:01Z, with scoring |
-| **Live total** | **$57.63** | **$330** | | |
+| Third-model check, Haiku | $0.48 | $5 | 45 | 16:08Z to 16:58Z |
+| **Live total** | **$58.11** | **$330, plus $5 for Haiku** | | |
 
 - The two sections cost $43.63, $0.19 a run. CQ19's six runs are $1.46 of it.
 - The second-model check cost $1.35, $1.50 and $1.38 for its three sections.
+- The Haiku check cost $0.36 for its 45 runs. A first attempt at its first section, set aside on a manifest mismatch, cost $0.11.
+- These spend figures use the runner's prices. Section 3 gives the platform cost at Databricks list price.
 - The extraction calls go through a gateway that the run records do not price.
 - No reserve money was used.
 - The setup check phase, P0, ran the 8 dev questions to test the runner, scorer and go rules. Its tables are a check, not results.
@@ -503,5 +563,7 @@ A section counts only if it passes these rules.
 | 11:24Z | C-14 hand-off done at b2 7171d03, the final commit, with CI green |
 | 11:27Z | The lead runs `launch.py stop` on daz's go. The lead and the watcher are stopped |
 | About 16:00Z | On the user's ruling, B2 and the second-model check are rescored at $0 under the lenient rule, `main` bd2eba7a. 48 B2 runs and 9 second-model runs move from 0 to 1, and none move from 1 to 0 |
+| 16:08Z to 16:58Z | Third-model check with Haiku: 45 of 45 ok, $0.36 |
+| About 17:00Z to 17:30Z | On the user's go for backlog items 2 to 4: GQ17 key checked offline and found right, platform cost read from billing, B3 fix 1 relayed to toq |
 
 **Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz; the write-up `docs/b2/write-up.md` and hand-off `docs/b2/handoff.md` on b2 at 7171d03. The write-up carries the generated report's 39-question tables as the code-of-record view and cites this report for the 38-question headline. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
