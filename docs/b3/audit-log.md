@@ -18,7 +18,9 @@
 - 2026-11-29T10:10Z Ruling: the new branch is `launch-config`, after `batch-config`. Once it merges, the approval pin test fails on the two script hashes until toq re-pins. The lead tells toq at the merge.
 - 2026-11-29T10:10Z `records-tests` builder started. `launch-config` brief written. Ruling: its branch CI is red on the pin test for `launch.py` and `watcher.py` by design, because toq re-pins only after the merge. The lead accepts that one named failure at merge and nothing else.
 - 2026-11-29T10:16Z Merged `op/b3-records-tests` at 994ea30c as `ed418cd0`: APPROVED, CI 46251223043 green.
+- 2026-11-29T10:29Z Merged `op/b3-batch-config` at 9818f968: APPROVED after one nit pass (absolute paths refused; `.gitignore` comment made true), CI 46252296008 green. Plan item Results outside the tree done. Ruling: the three old `eval/results/` ignore lines fold into `/eval/results/`.
 
 ## Later
 
 - 2026-11-29T10:16Z From the `records-tests` reviewer: `docs/plans/b3-plan.md` is typed out at several places in `tests/scripts/test_b3_bootstrap.py`; one module constant would hold it.
+- 2026-11-29T10:30Z From the `batch-config` reviewer: `_outside_tree` in `scripts/b2/batch_config.py` compares path text only, so a `results` path that reaches into `tree` through `..` or a symlink passes; and `state` and `records` may be absolute. Neither is in the brief.

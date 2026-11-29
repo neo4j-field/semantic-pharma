@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T10:10Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress again: BLK-1 and BLK-2 closed by toq's rulings. Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 and B2.b scoring. Phase 4 not started.
+**Progress, 2026-11-29T10:29Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests` and `batch-config` merged, 1 of 4 items done; `launch-config` next. Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 and B2.b scoring. Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -139,7 +139,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Batch config:** One file per batch names the batch, branch, tree and folder paths, tmux sessions, state folder, records folder, persona, approval record, plan path and the benchmark modules it turns on. It is read at one boundary into a typed model, and a bad value refuses to start. The launcher and watcher read it.
 - [ ] **Live-readiness check:** One `ready` command checks every live setup item the config lists: the host, the settings, the role keys, the grants and the compiled governance file. It prints one line per item with its state and the fix. It never stops at the first gap, prints no secret, and exits non-zero on any gap. In B3 it is built and tested offline with recorded fixtures. Its first live run waits for "After B3".
 - [ ] **Allow rules per stage:** Each stage lists the allow rules it needs. A `rules` command compares the list with the settings files and prints each missing rule. The operator sends the user the missing rules before the stage starts. Agents never edit permission rules.
-- [ ] **Results outside the tree:** The config names a results folder outside the repo by default. The `.gitignore` also ignores the in-tree results folder. A test runs the tree check after a fake finished phase and finds it clean.
+- [x] **Results outside the tree:** The config names a results folder outside the repo by default. The `.gitignore` also ignores the in-tree results folder. A test runs the tree check after a fake finished phase and finds it clean. Done 2026-11-29T10:29Z: `op/b3-batch-config` merged (tip 9818f968, CI 46252296008). The same merge holds the typed config model and its bad-config test; the Batch config item stays open until `launch-config` makes the launcher and watcher read it.
 
 **Completion criteria:**
 - A bad config refuses to start, with a test.
