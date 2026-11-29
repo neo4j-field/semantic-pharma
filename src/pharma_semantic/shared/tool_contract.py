@@ -18,7 +18,6 @@ from typing import Any, NamedTuple
 ROW_LIMIT = 200
 TIMEOUT_S = 60
 MAX_CONTEXT_OBJECTS = 8
-"""The most objects one ``uc_get_context`` call takes."""
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
@@ -190,19 +189,15 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
         ),
     ),
     "uc_get_context": ToolSchema(
-        f"Get the Unity Catalog context of up to {MAX_CONTEXT_OBJECTS} objects in one "
-        "call: each one's comments, tags, columns and constraints, the foreign key "
-        "joins between them, and the metric views of their domains.",
+        f"Describe up to {MAX_CONTEXT_OBJECTS} Unity Catalog objects in one call, with "
+        "the foreign key joins between them and the metric views of their domains.",
         _object_schema(
             {
                 "objects": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "minItems": 1,
                     "maxItems": MAX_CONTEXT_OBJECTS,
-                    "description": (
-                        "Full object names, for example pharma_demo.core.account."
-                    ),
+                    "description": "Full names, for example pharma_demo.core.account.",
                 }
             },
             ["objects"],
@@ -211,14 +206,10 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 }
 """Arm D's tools that do not mirror an arm N tool."""
 
-TUNED_D_TOOLS: tuple[str, ...] = ("uc_get_context",)
-"""Arm D tools that only the tuned arm D config registers."""
-
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
-ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(
-    name for name in ARM_D_FIXED_TOOL_SCHEMAS if name not in TUNED_D_TOOLS
-)
+TUNED_D_TOOLS: tuple[str, ...] = ("uc_get_context",)
+ARM_D_FIXED_TOOLS = tuple(t for t in ARM_D_FIXED_TOOL_SCHEMAS if t not in TUNED_D_TOOLS)
 SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
 """Tools whose SQL the harness writes to show the model a few sample rows. A table
 they sample is not one the agent chose to read, so scoring leaves those statements

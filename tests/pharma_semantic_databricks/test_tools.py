@@ -414,6 +414,7 @@ def test_uc_get_context_describes_each_object_in_one_select(
     for sql in uc.calls:
         check_read_only(sql)
     assert [s.principal for s in out.meta.sql] == ["sp-supply-planner"] * 2
+    assert out.result["truncated"] is False
     objects = out.result["objects"]
     assert [o["object"] for o in objects] == [TERRITORY, BOM, ACCOUNT]
     meta = json.loads((compiled / "uc_metadata.json").read_text())
@@ -484,6 +485,10 @@ def test_tuned_arm_d_adds_only_uc_get_context() -> None:
 
 def test_uc_context_is_a_frozen_dataclass() -> None:
     fields = [f.name for f in dataclasses.fields(tools.UcContext)]
-    assert fields == ["objects", "joins", "metric_views"]
+    assert fields == ["objects", "joins", "metric_views", "truncated"]
     with pytest.raises(dataclasses.FrozenInstanceError):
-        tools.UcContext((), (), ()).joins = ()  # type: ignore[misc]
+        tools.UcContext((), (), (), False).joins = ()  # type: ignore[misc]
+    columns = ["obj", "section", "name", "data_type", "comment", "value"]
+    capped = FakeExecutor(Rows(columns, [], truncated=True))
+    out = tools.DatabricksTools(capped).uc_get_context({"objects": [ACCOUNT]}, Ctx())
+    assert out.result["truncated"] is True
