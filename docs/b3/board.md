@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | builder starting | - | 0 |
+| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | CHANGES REQUESTED; fix round 1 with builder | ad8ea23a | 1 |
 | op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | briefed, queued after rules | - | 0 |
 
 Totals: not measured yet.
@@ -29,3 +29,7 @@ Totals: not measured yet.
 - 2026-11-29T10:50Z `launch-config` APPROVED at 92faef5a with one docstring nit. Ruling: counted fix round 1 holds the nit plus the reviewer's Later race in `next` (the lead check right after `tmux new-session` can miss a starting lead, so `next` refuses a live lead and a second `next` sends the kickoff twice). Fix: a short bounded recheck. These files are re-pinned after the merge, so now is the cheap time.
 - 2026-11-29T10:49Z `launch-config` merged as `be983f69` (tip ee9bcb46, APPROVED round 1, no findings; CI 46253861344 red only on the approval pin test for `launch.py` and `watcher.py`). Re-pin request for toq written as BLK-4, the "tell toq at the merge". Plan: Batch config ticked. Backlog 14 done.
 - 2026-11-29T10:49Z Ruling: until toq re-pins, `b3` CI stays red on that one named pin failure. Its fix is a pinned-file edit, which only the operator makes, so no fix branch can make `b3` green. Other branches still merge when their CI's only failure is that exact test naming only those two files. Any other red stops merges as usual. `rules` builder next.
+- 2026-11-29T10:53Z b3 push CI 46254213041 at `4bae5ce6`: red only on the BLK-4 pin test (1 failed, 1274 passed), as ruled. `rules` builder started.
+- 2026-11-29T11:00Z `rules` returned at ad8ea23a, 204 changed lines. Its two background `ci_wait.py` runs ended with empty output and no exit code; the lead runs its own return check. Ruling on its scope question: `stages` is optional and defaults to empty, so other configs and the launcher's test config still load (accepted).
+- 2026-11-29T10:58Z Operator, toq, 11:00Z: B2 scores frozen at 10:58Z per daz, so the hold on B3 findings flowing back to B2 is met. Added to Phase 4 item D's list: author subagents refused `docs/b2/questions/**` in every tree (B2 tree, `b3` if `b2` merges in, `main`), with the B2 answer keys and the sealed folder; D's guard tests cover the path. Recorded in the plan's Phase 4 status. The Phase 3 diagnosis now waits on BLK-3 only.
+- 2026-11-29T10:58Z `rules` CHANGES REQUESTED at ad8ea23a. Round 1 sent: findings 1 (a settings file with no `permissions` or `allow` must count as zero rules) and 2 (`json.loads` then `model_validate`). Finding 3 (drop the `stages` default) is overruled by the lead's earlier `stages` ruling: a required field breaks `test_b2_launch.py::_batch`, outside the branch's paths.

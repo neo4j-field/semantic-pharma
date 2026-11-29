@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T10:49Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests`, `batch-config` and `launch-config` merged, 2 of 4 items done; `rules` next. The launcher re-pin waits on toq (BLK-4). Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 and B2.b scoring. Phase 4 not started.
+**Progress, 2026-11-29T10:49Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests`, `batch-config` and `launch-config` merged, 2 of 4 items done; `rules` next. The launcher re-pin waits on toq (BLK-4). Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -197,6 +197,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Assumptions:** The Phase 3 diagnosis is done. If it rejects a hypothesis, the matching item below is changed or dropped, and the change is logged.
 
 **Status:** Not started, 2026-11-29T09:38Z. Its assumption, the Phase 3 diagnosis, is not met: the diagnosis waits on BLK-3 and on B2.b scoring. The pool needs the author view, which copies `data/manifest.json`, so it also waits on BLK-2. The harness items need builders and wait on BLK-2.
+
+**Status update, 2026-11-29T10:58Z:** Still Not started; the diagnosis waits on BLK-3 only now, since B2 scores froze at 10:58Z (toq, 11:00Z). Operator addition to item D's list (toq, 11:00Z): the B2 lead commits all 40 B2 questions and keys under `docs/b2/questions/` on `b2`, and later on `main`. D's author subagents are refused `docs/b2/questions/**` in every tree (the B2 tree, `b3` if `b2` is ever merged in, and `main`), as they are for the B2 answer keys and the sealed folder D already lists, and D's guard tests cover that path.
 
 **Checklist:**
 
