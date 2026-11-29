@@ -183,6 +183,10 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T17:22Z:** In progress. Backlog 34, `drift-sections`, is done and merged as `9e074f8c`. `eval-budget-2` is APPROVED and waits for olliz's merge go. The metric branches follow it. Fix 1's brief, `uc-context` revision 2, waits for olliz's review and a `semantic` budget ruling. B2's platform cost from daz's billing read is in `docs/b3/b2-diagnosis.md`.
 
+**Status update, 2026-11-29T18:24Z:** In progress. `eval-budget-2` merged as `a849a01d` on olliz's go, so `eval` is `(8557, 7922)`. Backlog 28, `context-cost`, merged as `cba1cc64`, giving Table 25. `context-ratios` comes next, then `context-precision`. In Phase 4, `semantic-budget` is APPROVED and waits for olliz's merge go, and `uc-context` is building.
+
+**Status update, 2026-11-29T18:56Z:** In progress. Backlog 29 to 32 merged, `context-ratios` as `fbd9f87c` and `context-precision` as `b5d500e3`. The offline context and cost metrics are all on `b3`. In Phase 4, `uc-context` fits the `semantic` +100 ceiling but fails the test ratio, and that ruling and `semantic-budget`'s merge go wait on olliz.
+
 **Checklist:**
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
@@ -289,7 +293,7 @@ The user asked for this section on 2026-11-29 at about 16:15Z, relayed by daz. T
 
 N's `get_context` alone returns 23.7k chars. N is faster because it takes fewer turns. Its context is the largest of the three arms, so it saves time, not tokens.
 
-- [ ] **Metrics:** Scoring code computes these from each run's raw log, and the report shows them per arm:
+- [x] **Metrics:** Done 2026-11-29T18:56Z in `context-cost` (`cba1cc64`), `context-ratios` (`fbd9f87c`) and `context-precision` (`b5d500e3`): Table 25 and the Table 18 cost columns. Scoring code computes these from each run's raw log, and the report shows them per arm:
   1. Peak context tokens per run, and metadata chars against data chars, by tool.
   2. Cost per run, split into cache write, cache read and output. The paired D-N, D-W and N-W gaps reuse the paired bootstrap in `report.py`, with 95% ranges like the accuracy gaps. No second bootstrap is added.
   3. Platform cost outside agent tokens. `compute_usd` is None in every B2 record, and Genie, Aura and layer upkeep are not counted. The report shows each one a record holds and names each one as not measured where no record holds it. Measuring them needs live billing reads, which wait for "After B3".
@@ -298,7 +302,7 @@ N's `get_context` alone returns 23.7k chars. N is faster because it takes fewer 
   6. Consistency: r1 and r2 agree when they have the same strict score.
   7. Accuracy per 1k tokens and per dollar, each a ratio of arm means. Tokens are billed input, which is input, cache read and cache write tokens, plus output tokens.
   8. Small model against large on each arm.
-- [ ] **Build:** Builders add the metrics test-first on recorded raw-log fixtures, with one brief per group of items. daz's analysis script is the reference. A copy is at `semantic-pharma-b3-scratch/context_size.py`.
+- [x] **Build:** Done 2026-11-29T18:56Z, the same three branches, each APPROVED. Builders add the metrics test-first on recorded raw-log fixtures, with one brief per group of items. daz's analysis script is the reference. A copy is at `semantic-pharma-b3-scratch/context_size.py`.
   - The raw-log reader is a Pydantic model that accepts `usage` as a dict or as the Python repr string some events store, with a recorded fixture of each. It never calls `ast.literal_eval` on log text without validating the result.
   - Cost per run uses each model's own price table. If a record's `cost_usd` was priced at Opus rates for a non-Opus model, the rows recompute cost from the token counts.
   - Metrics land in priority order: 1, 2, 7, 5, 6, 3, then 4 and 8. A metric that does not fit the `eval` line budget stops for a budget ruling with olliz's go, as BLK-5 did. It never moves into the unbudgeted `scripts/` package to avoid the budget.

@@ -89,6 +89,13 @@ tests/pharma_semantic_databricks/test_tools.py
 - **Tests:** `semantic` tests stay warn-only.
 - **Later growth:** Any later `semantic` source growth cuts lines or comes back for a ruling.
 
+**olliz's rulings, 2026-11-29T19:12Z, via toq:** These replace the stop line above.
+- **Budget:** `semantic-budget` merged at 19:17Z with the source number 11858, which is 11756 + 102, for this branch only. It covers the restored `minItems` and the MUST below. Source on the tip must not pass 11858.
+- **Test ratio:** olliz waiver, DuckDB fixture. This is a one-branch waiver up to 224/146 = 1.53. `TEST_RATIO` stays 1.2, so the fast check and CI's checks job fail on the `test ratio` line alone. The lead accepts that failure when it is the only one and every test shard is green. The 440-odd changed lines are accepted.
+- **`minItems`:** Restored in the `get_context` schema.
+- **The MUST:** An empty domain tag set raises a clear error in `context_sql`. The `or "NULL"` fallback is gone, the set is built once in `configure()` and kept, and one row in the bad-input table test shows that no domain tags give an error envelope. With no data products, the tag set is empty, so the same error covers that case. The lead's 19:14Z ruling dropped a separate `configure()` check so the count fits 11858.
+- **For the review record:** olliz checked that `describe_sql` output on `3d02df28` is byte-identical to base `98b8f907` for three sample objects. So untuned arm D's `uc_describe` SQL is unchanged.
+
 size estimate: 230 changed lines.
 
 | Part | Estimate | With the 25% margin |

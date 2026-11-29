@@ -64,7 +64,9 @@ The matching `tests/pharma_eval/` files are added for you: `test_context.py` and
 
 ## Budget
 
-`eval` is inside olliz's four-branch raise, and this branch's estimate is part of it. This is the last branch, so the headroom is small. If the fast check fails on the `eval` budget, cut lines. If it still does not fit, stop and say so in your report, and the lead takes it to olliz. Never move code into `scripts/` to dodge the budget.
+`eval` is inside olliz's four-branch raise, and this branch's estimate is part of it. This is the last branch, so the headroom is small. `eval` is `(8557, 7922)` on `b3`.
+- **Source over:** If the fast check fails on the `eval` source budget, cut source lines. If it still does not fit, stop and report.
+- **Tests over:** If it fails on the `eval` tests budget, do not cut test lines to fit. That is toq's ruling of 18:10Z. Commit, do not push, and report the fast check numbers. The lead sends them to toq for olliz's ruling. Never move code into `scripts/` to dodge the budget.
 
 size estimate: 280 changed lines, +130 source and +150 test lines net, plus the fixture files.
 
