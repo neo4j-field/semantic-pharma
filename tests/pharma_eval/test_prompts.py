@@ -20,7 +20,7 @@ def _split(prompt: str) -> tuple[str, list[str]]:
     head, heading, rest = prompt.partition("\n\nTools:\n")
     assert heading, f"no tool paragraph in {prompt!r}"
     paragraph, _, tail = rest.partition("\n\n")
-    return f"{head}{heading}\n\n{tail}", paragraph.splitlines()
+    return f"{head}{heading}\n{tail}", paragraph.splitlines()
 
 
 def test_every_arm_prompt_has_one_shape(root: Path) -> None:
