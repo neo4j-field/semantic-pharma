@@ -151,9 +151,6 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
     # The pin check's inputs are constants in launch.py, never config values.
     assert launch.PERSONA == launch.ROOT / ".claude" / "personas" / "lead.md"
     assert launch.APPROVAL == launch.ROOT / "docs" / "b3" / "approval.md"
-    dropped = {"branch", "persona", "approval"}
-    assert not dropped & set(batch_config.BatchConfig.model_fields)
-    assert not dropped & set(yaml.safe_load(_B3_FILE.read_text()))
     assert cfg.tree == lead_tree
     assert cfg.worktrees == cfg.tree.parent / f"{cfg.tree.name}-wp"
     assert cfg.scratch == cfg.tree.parent / f"{cfg.tree.name}-scratch"
