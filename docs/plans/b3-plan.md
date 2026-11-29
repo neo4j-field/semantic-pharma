@@ -1,12 +1,12 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T21:44Z:** Stage O5, under rev 10. Stage O4 ended with the green full run 46313494795 on `801c44f3`, and `docs/b3/stages/stage-O4.md` holds its record. `stage-mypy-2` merged as `040e89af` to fix the first O4 full run's Stage mypy red. `eval-budget-4` is APPROVED and merges at 22:15Z, by olliz's ruling. The `haiku-harness` builder trims its tests under olliz's three MUSTs, then merges after it. `knowledge-gaps` is held for the tuned layer plan, After B3. O5 runs to the 03:00Z stop. The direct Anthropic API is planned as the next session's first item, and it waits on the user's go. The cheat sheet below holds the history.
+**Progress, 2026-11-29T22:26Z:** Stage O5, under rev 10. Stage O4 ended with the green full run 46313494795 on `801c44f3`, and `docs/b3/stages/stage-O4.md` holds its record. `eval-budget-4` merged as `085174f2` and `haiku-harness` as `787c52a0`. The scoring and report rows brief waits on seq's review of the pre-registration. The question pool waits for the next session. `knowledge-gaps` is held for the tuned layer plan, After B3. O5 runs to the 03:00Z stop. The direct Anthropic API is planned as the next session's first item, and it waits on the user's go. The cheat sheet below holds the history.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 21:44Z, b3 at 801c44f3. The sources are this plan, with its phases, checklists, section 8 and the revision log through rev 10. The other sources are `docs/b3/board.md`, the stage files in `docs/b3/stages/` and `docs/b3/blocked.md`.
+As of 2026-11-29 22:26Z, b3 at 787c52a0. The sources are this plan, with its phases, checklists, section 8 and the revision log through rev 10. The other sources are `docs/b3/board.md`, the stage files in `docs/b3/stages/` and `docs/b3/blocked.md`.
 
 Every B3 stage is offline, so each is named O. B3 has no live stage. Each live step waits for "After B3" and its own go from the user. A stage ends when its planned work is done, or at a clean stop the operator asks for. The lead then writes `docs/b3/stages/stage-<name>.md` after a green full run. The lead keeps this sheet current at each stage break.
 
@@ -43,10 +43,10 @@ Every B3 stage is offline, so each is named O. B3 has no live stage. Each live s
 | `new-arms` | Harness code for arms T and K, with B2's W, D and N pinned whole. | Done. Merged alone as `bcbc8d96` at 21:12Z, under olliz's test ratio waiver of 1.71 for 190/111 and condition (C). It fits the `eval` source budget of 8557, at 8556. Tuned D is arm T in `eval/config/arms.yaml`, and K is the knowledge-only arm. |
 | `eval-budget-3` | The `eval` budget raise for the Haiku harness. | Done at 21:19Z. `a37ec010` set `(8586, 7922)`, for `haiku-harness` only, by olliz's GO. |
 | `eval-budget-4` | The second `eval` budget raise for the Haiku harness. | Done at 22:15Z. `085174f2` set `(8596, 7948)`, for `haiku-harness` only, as olliz confirmed at 21:40Z. |
-| Haiku harness | `eval/config/haiku/harness.yaml` from main, with the higher Haiku price for prompts over 100K tokens. | Building since 21:19Z. olliz gave GO at about 21:10Z, with the 1.2 test ratio as a MUST and per-call pricing as a SHOULD. The first build was over budget and over the ratio. The builder is now trimming under olliz's three MUSTs of 21:40Z: at most 68 added test lines, two more test rows, and a diff of at most 190 lines. It merges after `eval-budget-4`. |
+| Haiku harness | `eval/config/haiku/harness.yaml` from main, with the higher Haiku price for prompts over 100K tokens. | Done at 22:25Z. `787c52a0` merged the reviewed tip `033c815c`, after one nit pass. olliz's three MUSTs of 21:40Z are met: 67 added test lines against 68, a ratio of 1.155, and a diff of 183 lines against 190. Each call is priced on its own card. |
 | Scoring and report rows | The rows for the new hypotheses. | Not started. The brief waits for seq's review of the pre-registration. |
 | Tuned layer plan | The knowledge gaps and the fix for each layer, from dev questions only, with equal tuning budgets for D and N. | Open. Backlog 19 joins it. The redeploy waits for After B3. |
-| Question pool | A new frozen pool, written offline by question author subagents. | Not started. It starts tonight only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session. Codex questions wait for After B3. |
+| Question pool | A new frozen pool, written offline by question author subagents. | Not started. By the lead's call at 22:26Z, the whole pool waits for the next session. Its 3 to 5 hour estimate does not fit before 02:00Z. Codex questions wait for After B3. |
 | Direct Anthropic API | The next session's first item: the runner and the scoring extractor call the Anthropic API directly, in place of the AI Gateway. | Planned, waits on the user's go. See "Next session, first item: the direct Anthropic API". Nothing starts tonight. |
 | Blocked list | Hard limits that wait on the operator or the user. | None open. BLK-1 to BLK-5 are closed. |
 
