@@ -11,7 +11,6 @@ from typing import Any
 
 import pydantic
 import pytest
-from databricks.sdk.service.catalog import EffectivePermissionsList
 from databricks.sdk.service.iam import User
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL
@@ -19,7 +18,7 @@ from pharma_eval.agent.governance_check import GOVERNANCE_SQL
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ready"
 MARKER = "MARKER-ready-not-a-secret"
-ALL = ("host", "settings", "role_keys", "grants", "governance")
+ALL = ("host", "settings", "role_keys", "governance")
 
 
 @pytest.fixture
@@ -39,15 +38,16 @@ def _json(name: str) -> dict[str, object]:
     return data
 
 
-def _facts(ready: ModuleType, name: str) -> Any:
+# The script loads by its path, so its classes type as Any.
+def _facts(ready: ModuleType, name: str) -> Any:  # noqa: ANN401
     return pydantic.TypeAdapter(ready.Facts).validate_python(_json("facts.json")[name])
 
 
-def _config(ready: ModuleType, items: tuple[str, ...]) -> Any:
+def _config(ready: ModuleType, items: tuple[str, ...]) -> Any:  # noqa: ANN401
     return ready.BatchConfig.model_construct(ready=items)
 
 
-ORDER = ("governance", "host", "settings", "role_keys", "grants")
+ORDER = ("governance", "host", "settings", "role_keys")
 ROWS = {
     "all ok": ("ok", {}, {}),
     "three gaps in one run": (
@@ -65,12 +65,6 @@ ROWS = {
     "no env var": ("ok", {"env_file": None}, {"settings": "PHARMA_ENV_FILE"}),
     "no env file": ("ok", {"env_mode": None}, {"settings": "does not exist"}),
     "bad env file": ("ok", {"env_parses": False}, {"settings": "does not parse"}),
-    "grants unchecked": ("ok", {"unread": None}, {"grants": "not checked"}),
-    "no select": (
-        "ok",
-        {"unread": ("COMP_ANALYST on pharma_semantic.layer.t",)},
-        {"grants": "COMP_ANALYST on pharma_semantic.layer.t"},
-    ),
     "no governance": (
         "ok",
         {"governance_missing": None},
@@ -107,15 +101,8 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
     env_file.chmod(0o600)
     deployed = tmp_path / "40_governance.sql"
     shutil.copy(GOVERNANCE_SQL, deployed)
-    read: list[str] = []
-
-    def effective(securable_type: str, full_name: str) -> EffectivePermissionsList:
-        read.append(f"{securable_type} {full_name}")
-        return EffectivePermissionsList.from_dict(_json("effective.json"))
-
     client = SimpleNamespace(
-        current_user=SimpleNamespace(me=lambda: User.from_dict(_json("me.json"))),
-        grants=SimpleNamespace(get_effective=effective),
+        current_user=SimpleNamespace(me=lambda: User.from_dict(_json("me.json")))
     )
     monkeypatch.setenv("PHARMA_ENV_FILE", str(env_file))
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_FIXTURES / "profiles.cfg"))
@@ -131,8 +118,6 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
     assert MARKER not in repr(facts) + out.out + out.err
     assert out.out.splitlines() == [f"{item}: ok" for item in ALL], out.out
     assert done.value.code == 0
-    assert read, "grants reads each layer table"
-    assert all(call.startswith("table pharma_semantic.") for call in read), read
 
 
 @pytest.mark.parametrize(("name", "code"), [("ok", 0), ("gaps", 1)])

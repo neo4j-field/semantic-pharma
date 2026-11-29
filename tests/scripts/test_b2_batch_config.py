@@ -167,7 +167,7 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
             "Bash(uv run python scripts/b2/*)",
         )
     }
-    assert cfg.ready == ("host", "settings", "role_keys", "grants", "governance")
+    assert cfg.ready == ("host", "settings", "role_keys", "governance")
     assert cfg.results == cfg.scratch / "results"
     assert "results" not in yaml.safe_load(_B3_FILE.read_text())
 

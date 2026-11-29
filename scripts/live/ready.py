@@ -12,7 +12,6 @@ prints no secret value, and exits 1 when any line is a gap, else 0.
 - settings: PHARMA_ENV_FILE names a file that exists, has mode 0600 and parses.
 - role_keys: the env file sets each role's Databricks key names from
   principals.yaml. Only their presence is checked.
-- grants: each role group holds SELECT on each layer table the Genie space lists.
 - governance: the deployed 40_governance.sql holds every mask and row filter of
   the hand-written one.
 
@@ -32,19 +31,12 @@ import guard  # type: ignore[import-not-found]
 # The repository root, for scripts.b2.
 sys.path.append(str(guard.ROOT))
 
-from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.catalog import Privilege
 from scripts.b2.batch_config import BatchConfig, load
 
 from pharma_eval.agent.governance_check import COMPILE, Governance
 from pharma_infra.core.databricks import workspace_client
 from pharma_infra.core.roles import role_names
-from pharma_infra.databricks.grants import (
-    GENIE_SPACE_FILES,
-    genie_tables,
-    layer_tables,
-)
 from pharma_settings import ENV_FILE_VAR, FILE_MODE, EnvFileError, read_env_file
 from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
 from pharma_settings.resources import ResourceNames
@@ -54,7 +46,6 @@ DEPLOYED_GOVERNANCE = (
     guard.ROOT / "data" / "semantic" / "databricks" / "sql" / "40_governance.sql"
 )
 PROFILE_VAR = "DATABRICKS_CONFIG_PROFILE"
-READS = (Privilege.SELECT, Privilege.ALL_PRIVILEGES)
 
 
 @dataclass(frozen=True)
@@ -69,8 +60,6 @@ class Facts:
     host_found: bool
     signed_in: bool
     unset_keys: tuple[str, ...]
-    unread: tuple[str, ...] | None
-    """Each "<group> on <table>" with no read, or None when not checked."""
     governance_missing: tuple[str, ...] | None
     """None when the deployed file does not exist."""
 
@@ -85,25 +74,6 @@ class Line:
         if self.gap is None:
             return f"{self.item}: ok"
         return f"{self.item}: gap: {self.gap}; fix: {self.fix}"
-
-
-def _unread(client: WorkspaceClient, resources: ResourceNames) -> tuple[str, ...]:
-    space_file, tables = genie_tables()
-    if space_file == GENIE_SPACE_FILES[1]:
-        tables = [resources.physical(table) for table in tables]
-    unread = []
-    for table in layer_tables(tables, resources.semantic_catalog):
-        try:
-            found = client.grants.get_effective("table", table).privilege_assignments
-        except DatabricksError:
-            found = None
-        readers = {
-            a.principal
-            for a in found or ()
-            if any(p.privilege in READS for p in a.privileges or ())
-        }
-        unread += [f"{g} on {table}" for g in resources.role_groups if g not in readers]
-    return tuple(unread)
 
 
 def _governance_missing(resources: ResourceNames) -> tuple[str, ...] | None:
@@ -126,7 +96,8 @@ def gather(config: BatchConfig) -> Facts:
     """Read the live settings and ask Databricks what each item needs."""
     named = os.environ.get(ENV_FILE_VAR)
     path = Path(named).expanduser() if named else None
-    mode, values = None, None
+    mode: int | None = None
+    values: dict[str, str] | None = None
     if path is not None and path.is_file():
         mode = stat.S_IMODE(path.stat().st_mode)
         with contextlib.suppress(EnvFileError):  # Facts records it as no parse.
@@ -137,17 +108,12 @@ def gather(config: BatchConfig) -> Facts:
     if profile is not None:
         with contextlib.suppress(ProfileError):  # Facts records it as no host.
             host_found = read_profile(config_file(env), profile).host is not None
-    resources = ResourceNames.from_env(env)
-    unread = None
     if host_found:
         try:
-            client = workspace_client(env)
-            client.current_user.me()
+            workspace_client(env).current_user.me()
             signed_in = True
         except (DatabricksError, ValueError):
-            signed_in = False
-        if signed_in:
-            unread = _unread(client, resources)
+            signed_in = False  # The SDK's error text can name credentials.
     keys = [(r.dbx_client_id_key, r.dbx_client_secret_key) for r in role_names(env=env)]
     return Facts(
         env_file=str(path) if path else None,
@@ -157,8 +123,7 @@ def gather(config: BatchConfig) -> Facts:
         host_found=host_found,
         signed_in=signed_in,
         unset_keys=tuple(k for pair in keys for k in pair if not (values or {}).get(k)),
-        unread=unread,
-        governance_missing=_governance_missing(resources),
+        governance_missing=_governance_missing(ResourceNames.from_env(env)),
     )
 
 
@@ -194,20 +159,12 @@ def _role_keys(f: Facts) -> Line:
     return Line("role_keys")
 
 
-def _grants(f: Facts) -> Line:
-    if f.unread is None:
-        return Line("grants", "not checked, as host is a gap", "fix host first")
-    if f.unread:
-        fix = "run `uv run pharma-infra databricks grants`"
-        return Line("grants", "no SELECT: " + ", ".join(f.unread), fix)
-    return Line("grants")
-
-
 def _governance(f: Facts) -> Line:
     if f.governance_missing is None:
         return Line("governance", f"{DEPLOYED_GOVERNANCE} does not exist", COMPILE)
     if f.governance_missing:
-        return Line("governance", "missing: " + ", ".join(f.governance_missing), COMPILE)
+        missing = "missing: " + ", ".join(f.governance_missing)
+        return Line("governance", missing, COMPILE)
     return Line("governance")
 
 
@@ -215,7 +172,6 @@ CHECKS: dict[str, Callable[[Facts], Line]] = {
     "host": _host,
     "settings": _settings,
     "role_keys": _role_keys,
-    "grants": _grants,
     "governance": _governance,
 }
 

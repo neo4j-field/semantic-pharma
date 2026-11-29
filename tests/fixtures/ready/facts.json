@@ -7,7 +7,6 @@
     "host_found": true,
     "signed_in": true,
     "unset_keys": [],
-    "unread": [],
     "governance_missing": []
   },
   "gaps": {
@@ -18,7 +17,6 @@
     "host_found": true,
     "signed_in": true,
     "unset_keys": ["PHARMA_DBX_COMP_ANALYST_CLIENT_SECRET"],
-    "unread": [],
     "governance_missing": ["row filter pharma_demo.core.ic_goal"]
   }
 }

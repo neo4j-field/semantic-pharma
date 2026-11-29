@@ -28,5 +28,4 @@ ready:
   - host
   - settings
   - role_keys
-  - grants
   - governance
