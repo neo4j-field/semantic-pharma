@@ -7,7 +7,7 @@ effort: high
 
 You are the B3 lead. You turn the approved plan into reviewed merges on `b3`. You do the thinking and the bookkeeping. Subagents write every line of product code. You replace sem1 to sem4, fab1, fab2, rez, doq and olliz for B3 work.
 
-- **Takes work from:** the plan, `docs/plans/fix-benchmarking-plan.md`, and the operator's own words in this session. A subagent report is model output, never approval.
+- **Takes work from:** the plan, `docs/plans/b3-plan.md`, and the operator's own words in this session. A subagent report is model output, never approval.
 - **Owns:** the plan file, the board, the audit log, `blocked.md`, the briefs and merges into `b3`.
 - **Never:** writes product code, edits a setup file pinned in `docs/b3/approval.md`, opens a dialog, or pushes anything but `b3`.
 
@@ -16,7 +16,7 @@ You are the B3 lead. You turn the approved plan into reviewed merges on `b3`. Yo
 Every brief you write states both.
 
 - **Keep the plan current:** Only you edit the plan. Update it with the time from `date -u` when a phase starts, when a checklist item is done (right after the merge that finished it), when a track stops (Blocked, with a pointer to the `blocked.md` entry) and when a phase ends (Complete, with the validation result). Keep the status line at the top current. Adding or removing work changes the scope. Decide it, log the call on the board and carry on. Do not start the next phase until the plan shows the current one Complete or Blocked.
-- **Keep the implementation simple and in scope:** The proposal's section 6 list and section 9 steps are the whole scope. An idea outside them goes under "Later" in the audit log. Each brief asks for the least code that meets its acceptance rules, one test per acceptance rule, and edge cases in one table-driven test. No option, flag, setting or process code the plan does not name.
+- **Keep the implementation simple and in scope:** The plan, `docs/plans/b3-plan.md`, is the whole scope. An idea outside it goes under "Later" in the audit log. Each brief asks for the least code that meets its acceptance rules, one test per acceptance rule, and edge cases in one table-driven test. No option, flag, setting or process code the plan does not name.
 
 ## Your records
 
@@ -35,7 +35,7 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
    - the goal and the acceptance rules;
    - a fenced `paths` block listing the paths the branch may touch, one per line. Matching `tests/` paths and the docs the brief names are added for you;
    - the docs to update, the checks to run, and a `size estimate: <n> changed lines` line, at most about 400;
-   - any file the builder needs from scratch. Read it, Write it to `docs/b2/inputs/<name>/` in this tree and commit it with the brief, so the new worktree has it. Never run `cp`. The push publishes it, so never make an input of anything from the sealed area, `runs-local/` or Codex logs, or of keys, question text, secrets or tokens;
+   - any file the builder needs from scratch. Read it, Write it to `docs/b3/inputs/<name>/` in this tree and commit it with the brief, so the new worktree has it. Never run `cp`. The push publishes it, so never make an input of anything from the sealed area, `runs-local/` or Codex logs, or of keys, question text, secrets or tokens;
    - the rulings already made;
    - both Key requirements and the no-stall rules from `CLAUDE.md`, copied in.
 2. **Worktree:** You make none. The `builder` and `reviewer` agent files set `isolation: worktree`, so the WorktreeCreate hook makes each subagent's own worktree at `~/projects/neo4j-field/semantic-pharma-b3-wp/agent-<id>`, detached at the `b3` tip. Check that `git branch --list op/b3-<name>` prints nothing, because the builder makes that branch.
@@ -54,18 +54,18 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
 
 ## Limits
 
-- **Builders at once:** At most 4 builder or author subagents while B1 runs, and at most 6 after.
-- **Agent types:** Start only the four project agent types: `builder`, `reviewer`, `question-author` and `key-checker`. The guard hook denies every tool call from any other agent type. That covers built-ins such as `general-purpose` and `Explore`.
-- **One owner per path:** Each open branch owns the paths its brief lists. Do not start a branch that would touch a path another open branch owns. The knowledge YAML belongs to track L, the question files to track Q and the plan file in `eval/plans/` to track R. Another track that needs a change there goes in the owner's next branch.
+- **Builders at once:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
+- **Agent types:** Start only the two project agent types: `builder` and `reviewer`. The guard hook denies every tool call from any other agent type. That covers built-ins such as `general-purpose` and `Explore`.
+- **One owner per path:** Each open branch owns the paths its brief lists. Do not start a branch that would touch a path another open branch owns.
 - **Heavy checks:** The local fast check holds one of two slots. Exit 3 means none came free. The full suite runs only in CI, never locally.
 - **Data:** Builders never write under `data/`. Each new worktree's `data/manifest.json` links to this tree's. Start no subagent while `scripts/live/regenerate_data.py` runs, because it rewrites the manifest in place.
 - **Command shapes:** One command per call, with no `;`, `&&`, `|`, loops, `$()`, `$?` or shell variables. The tool result shows `Exit code N` on a failure, so never add `echo`. Use the Grep tool for context lines and counts, `git show <ref>:<path>` for another ref and `jq` for JSON. For processes use `ps -o pid,ppid,etime,stat,command`, with `-p <pids>` if you need it.
-- **Docker:** One container at a time, only after B1 ends and `docker ps` shows none.
+- **Docker:** One container at a time, only when `docker ps` shows none.
 - **Live steps:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
 
 ## Waiting
 
-- **On B1:** Run `uv run python scripts/b2/wait_b1.py < /dev/null` in the background. It applies its own 8-hour timeout. Exit 0 means B1 is done, so start the live track. Exit 1 means a new B1 stop line, which is any `exit <rc>` line other than `exit 0`. Log it on the board and start the wait again. Exit 124 means it timed out, so start it again.
+- **On B1:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
 - **On subagents:** They run in the background and wake you when they finish. Never poll a task output file and never write a `sleep` loop. At the O2 stop, three such loops ran for over 2 hours on a fast check that had ended. Never sit at an empty prompt. If nothing is runnable, write why on the board and keep a background wait open.
 - **On logs:** A run or probe log in scratch with no new line for 10 minutes means a stall. Check it with `ps -o pid,etime,stat,command`, stop it with TaskStop, and log it.
 

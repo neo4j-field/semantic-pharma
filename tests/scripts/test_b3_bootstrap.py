@@ -463,10 +463,41 @@ def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
         "spend against each cap",
         "arm runs",
         "A stage changes no cap",
+        "fix-benchmarking-plan.md",
+        "section 6 list",
+        "docs/b2/inputs/",
+        "while B1 runs",
+        "after B1 ends",
+        "B1 is done",
+        "wait_b1.py",
+        "start the live track",
+        "question-author",
+        "key-checker",
+        "track L",
+        "track Q",
+        "track R",
     ):
         assert duty not in lead, duty
     pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
-    assert lead.count(pointer) == 3
+    assert lead.count(pointer) == 5
+    for line in ("- **Builders at once:** ", "- **On B1:** "):
+        assert f"\n{line}{pointer}\n" in lead, line
+    builder = (_ROOT / ".claude/agents/builder.md").read_text()
+    assert "docs/b2/inputs/" not in builder
+    assert builder.count("`docs/b3/inputs/") == 2
+    for kept in (
+        "- **Takes work from:** the plan, `docs/plans/b3-plan.md`, and",
+        "The plan, `docs/plans/b3-plan.md`, is the whole scope.",
+        "Write it to `docs/b3/inputs/<name>/` in this tree",
+        "- **Agent types:** Start only the two project agent types: `builder`"
+        " and `reviewer`.",
+        "Do not start a branch that would touch a path another open branch owns.\n",
+        "- **Docker:** One container at a time, only when `docker ps` shows none.\n",
+        "- **Data:** Builders never write under `data/`.",
+        "It stops only for: spend over a cap;",
+        "Codex login renewal; and editing pinned files.",
+    ):
+        assert kept in lead, kept
     for kept in (
         "## Your records",
         "1. **Brief:**",
