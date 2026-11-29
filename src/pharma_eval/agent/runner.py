@@ -101,6 +101,7 @@ class Runner:
     llm: LLMClient
     as_of: str
     manifest_hash: str = "unknown"
+    layer_snapshot: str = "none"  # The compiled layer arm D runs on. Other arms: none.
 
     @property
     def runs_path(self) -> Path:
@@ -121,9 +122,7 @@ class Runner:
     ) -> None:
         batches = {spec.batch for spec in schedule}
         expected = self._transcript_inputs()
-        for record in previous:
-            if record.batch not in batches:
-                continue
+        for record in [r for r in previous if r.batch in batches]:
             pairs = {"manifest_hash": (record.manifest_hash, self.manifest_hash)}
             pairs["model"] = (record.model, self.harness.model)
             changed = [name for name, (old, current) in pairs.items() if old != current]
@@ -140,7 +139,7 @@ class Runner:
         self,
         schedule: list[RunSpec],
         *,
-        on_record: Callable[[RunRecord], None] | None = None,
+        on_record: Callable[[RunRecord], None] = lambda _: None,
     ) -> list[RunRecord]:
         previous = read_runs(self.runs_path) if self.runs_path.exists() else []
         self._check_batch_inputs(schedule, previous)
@@ -153,8 +152,7 @@ class Runner:
                 record, fatal = self._attempt(spec, attempts[spec.run_id])
                 records.append(record)
                 try:
-                    if on_record is not None:
-                        on_record(record)
+                    on_record(record)
                 finally:
                     # A refused request stops the batch even when on_record raises.
                     if fatal is not None:
@@ -231,6 +229,7 @@ class Runner:
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
+        snapshot = self.layer_snapshot if spec.arm is Arm.DATABRICKS else "none"
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -242,7 +241,7 @@ class Runner:
             holdout=spec.question.holdout,
             model=self.harness.model,
             manifest_hash=self.manifest_hash,
-            layer_snapshot="none",
+            layer_snapshot=snapshot,
             started_at=started_at,
             latency_s=run.latency_s,
             model_turns=run.model_turns,
