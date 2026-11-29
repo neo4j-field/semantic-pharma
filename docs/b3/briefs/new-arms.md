@@ -56,6 +56,14 @@ Each new arm then passes an offline dry run on both models. The scoring and repo
    - **Test:** One table-driven test covers all 7 arms. It checks `run_needs` and each arm's `layer_snapshot`.
 7. **Offline dry run on both models:** `pharma-eval dry-run` gains `--harness`, a path that defaults to `<config-dir>/harness.yaml`. It mirrors `Plan.harness` and is the one new option. `--arms` takes every `Arm` value.
    - **Test:** The test runs the dry run for all 7 arms twice, once with `eval/config/harness.yaml` and once with `eval/config/sonnet/harness.yaml`. Each run must write 7 valid C4 records, and each record's `model` must be the model in its harness file.
+8. **The B2 arms stay the default (lead ruling, 20:26Z):** `records.py` gets one ordered tuple, `B2_ARMS = (W, D, N)`, beside the sets in rule 6.
+   - **Report:** Each `for a in Arm` loop in `src/pharma_eval/scoring/report.py` uses `B2_ARMS` instead. There are about 12, at lines 381 to 637 at the base. `UNSEEN` keeps its three keys. No other line in `report.py` changes, and no other scoring file changes. The rows for the new arms stay in the later scoring brief.
+   - **Dry run:** The default `--arms` of `pharma-eval dry-run` is `B2_ARMS`, so a plain dry run writes W, D and N records as it does today.
+   - **Existing tests:** Three test files change on the test side only, with no new test:
+     - `tests/pharma_eval/test_plan.py` compares the plans' arms with `list(B2_ARMS)`;
+     - `tests/pharma_eval/test_loop_runner.py::test_dry_run_cli` compares with `set(B2_ARMS)`;
+     - `tests/pharma_eval/test_supply_demo_fence.py` runs over the arms whose config has `base_tools`.
+   - **Proof:** `tests/pharma_eval/test_scores_report.py` passes with no change to that file. There is no archived B2 replay test, so that file is the replay check here. The lead's item 33 run reproduced B2's report on `b3` at your base.
 
 ## Paths
 
@@ -71,7 +79,11 @@ contracts/results.schema.json
 eval/config/arms.yaml
 eval/config/tuned-d/arms.yaml
 semantic/shared/knowledge/policies.yaml
+src/pharma_eval/scoring/report.py
 tests/pharma_eval/test_new_arms.py
+tests/pharma_eval/test_plan.py
+tests/pharma_eval/test_loop_runner.py
+tests/pharma_eval/test_supply_demo_fence.py
 tests/pharma_semantic_databricks/test_tools.py
 ```
 
@@ -89,7 +101,7 @@ tests/pharma_semantic_databricks/test_tools.py
 ## Report
 
 - **No layer change, proven:** Run `compile_all` for the D layer and the N layer once on your `b3` base and once on your tip, each into folders in scratch. Diff them once. State that the output is byte-identical. If it is not, stop and report, because the `policies.yaml` edit must not reach either layer.
-- **No scoring change, proven:** Find the archived B2 scoring replay test, run it alone by its pytest node id, and give that node id and its result. This shows the `policies.yaml` edit does not reach scoring.
+- **No scoring change, proven:** Run `tests/pharma_eval/test_scores_report.py` alone and give its result. Rule 8 says why this file is the replay check. It shows that neither the `B2_ARMS` swap nor the `policies.yaml` edit changes scoring.
 - **Lines:** Give the `eval` source and test counts, and the test ratio, from the fast check.
 - **K's text:** Give the text's size in characters and its hash. Give no part of the text itself.
 
@@ -117,10 +129,11 @@ size estimate: 285 changed lines.
 - **B2 arms pinned whole (olliz MUST B, 20:25Z):** Rule 2 pins each W, D and N entry and its prompt.
 - **Out of scope:** These belong to later briefs:
   - the scoring and report rows;
-  - the arm mapping in `pharma_eval.scoring` (`context.py`, `route.py`, `scoring_files.py`, `report.py`);
+  - the arm mapping in `pharma_eval.scoring` (`context.py`, `route.py`, `scoring_files.py`, and `report.py` beyond rule 8);
   - plan files for the batch;
   - any live dry run.
-  The archived B2 scoring replay must still match, and it does, because scoring does not change here.
+  The B2 report must still come out the same. Rule 8's `B2_ARMS` swap keeps it so.
+- **Rule 2's hash (lead, 20:26Z):** Hash each W, D and N entry as `yaml.safe_load` reads it from `arms.yaml`, with `json.dumps(entry, sort_keys=True)`. Then the `base_tools` default never enters the hash. This is the builder's plan, and the lead accepts it.
 - **Offline only:** There are no live calls, no layer changes, no redeploy and no live dry run.
 - **No new dependency:** If one seems needed, stop. That is a hard limit.
 - **Merging b3:** Do not `git merge b3` unless the lead asks. `git fetch` is denied, so a merge always uses the local ref: `git merge b3`.

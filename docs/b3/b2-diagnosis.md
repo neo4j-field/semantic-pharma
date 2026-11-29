@@ -172,6 +172,59 @@ daz measured this on 2026-11-29 for operator backlog item 4, with read-only read
 
 **What it shows:** The recorded cost understates the bill by about half on every arm. D's gap over N grows from $0.007 a run recorded to $0.086 a run billed. Of that, Genie is $0.047 a run. D's larger warehouse share, from its longer run time, adds $0.028, and its billed model cost adds $0.012.
 
+## B2 numbers on `b3` (backlog item 33)
+
+The lead ran `pharma-score report` from `b3` on the archived B2 records on 2026-11-29 at about 20:24Z. This is the plan's "B2 numbers" item. The section holds aggregates only.
+
+**Sources:** daz copied B2's `eval/results/` from the final b2 commit `7171d031` into the scratch folder `b2-records/`, read-only, and `diff -rq` found the copy identical. The `runs.jsonl` sha256 values, first 12 characters, are:
+
+| Folder | Runs | `runs.jsonl` sha256 |
+|---|---|---|
+| `b2` | 234 | `66f6914fb288` |
+| `c12` | 45 | `4be5a9aae425` |
+| `p0` | 24 | `50817f4a8057` |
+| `b2-pilot` | 24 | `7be6553ad384` |
+
+The question files came from a protected copy that the user approved for item 33 only. Their `holdout_sha256` matches both run manifests. The report reads them for question tags. Nothing from that copy is in this file. The `b2` and `c12` sets were run with their own manifests. Each plan file was copied into `runs-local/` with its paths pointed at the copies. Both reports went to `runs-local/b3/item33/`. Both exited 0, so every go rule passed.
+
+**Replay:** Every table B2's own `report.md` holds came out with the same numbers. The only changed lines are wording from backlog item 5: "percent" for "%", and the arm D notes, which now give a count of a total and say why. The new rows are Table 25 and the cost and context columns added to Table 18.
+
+**Table 25 against the plan's baseline:** The plan's baseline is daz's measure of the 228 headline runs, without CQ19. `pharma-score report` has no rule that leaves a question out, so its rows cover all 234 runs, 78 an arm. Leaving CQ19 out here would need new `eval` code or a filtered copy of the records, and item 33 uses neither.
+
+| Measure | Baseline W / D / N, 228 runs | `b3` report W / D / N, 234 runs |
+|---|---|---|
+| Metadata chars | 10.9k / 20.8k / 29.3k | 11.0k / 21.1k / 29.4k |
+| SQL result chars | 11.4k / 10.1k / 6.9k | 11.4k / 10.2k / 6.9k |
+| Peak context tokens | 16.3k / 21.4k / 22.4k | 16.3k / 21.6k / 22.5k |
+| Cost, cache write | $0.081 / $0.108 / $0.112 | $0.082 / $0.109 / $0.112 |
+| Cost, output | $0.077 / $0.071 / $0.063 | $0.077 / $0.072 / $0.064 |
+| Cost, cache read | $0.012 / $0.016 / $0.014 | $0.012 / $0.016 / $0.015 |
+| Cost, total | $0.170 / $0.196 / $0.190 | $0.171 / $0.198 / $0.191 |
+
+- **The gaps:** Every gap is at most 0.3k chars, 0.2k tokens or $0.002 a run. Every value moves up or stays the same with CQ19's 6 runs, 2 an arm, added in. That fits a question every arm fails on both runs, which takes more context than the mean. The largest gap is D's metadata chars, at 0.3k. Each gap is explained by CQ19, so the completion rule holds.
+- **Not in the report:** Turns, SQL statements, SQL errors, model seconds, tool seconds and output tokens are in the baseline table but in no report row. The plan's metrics list does not name them, so they stay daz's measure.
+- **Per tool:** N's `get_context` returns 23.8k chars a run in the report, against 23.7k in the baseline.
+
+**The other new rows, 234 runs:**
+
+- **Paired cost gaps per run:** D minus W is $0.027, with a range of [0.013, 0.042]. N minus W is $0.020, with a range of [0.012, 0.029]. D minus N is $0.007, with a range of [-0.007, 0.022].
+- **Strict per dollar:** W gets 3.83, N 3.70 and D 3.56.
+- **Strict per 1k billed tokens:** W gets 0.0083, N 0.0071 and D 0.0065.
+- **Wasted work per run:** Failed SQL is 0.18 on W, 0.22 on D and 0.05 on N. Blocked calls are 0.09 on D and 0 on W and N. No arm retried.
+- **Replicate consistency:** r1 and r2 agree on 92.3 percent of the 39 questions for W and N, and on 97.4 percent for D.
+- **Platform cost:** No B2 record sets `compute_usd`, so the report names platform cost as not measured on every arm. Genie, Aura and layer upkeep are named as not measured too. The billed figures are in "Platform cost" above.
+- **Metadata precision:** W reads 0.916 of its context tables, over 78 runs. N reads 0.264, over 78 runs. D reads 0.974, but only 19 of its 78 runs have a structured context. The other 59 runs have none, so D's figure covers a quarter of its runs.
+
+**Small model, the C-12 set:** These are the 5 C-12 questions only, with 15 Sonnet runs an arm.
+
+| Arm | Sonnet strict | Opus strict | Sonnet cost per run | Opus cost per run | Sonnet peak context | Opus peak context |
+|---|---|---|---|---|---|---|
+| W | 0.800 | 0.800 | $0.076 | $0.209 | 15.6k | 21.3k |
+| D | 0.800 | 0.800 | $0.105 | $0.255 | 26.2k | 27.8k |
+| N | 0.800 | 0.700 | $0.101 | $0.234 | 25.7k | 27.4k |
+
+On these 5 questions, Sonnet scores the same as Opus or better at under half the cost a run on every arm. Five questions are too few to test this, so the B3 batch's model list measures it on the full pool.
+
 ## What this means for Phase 4
 
 These points feed the Phase 4 design. They are not new scope.
