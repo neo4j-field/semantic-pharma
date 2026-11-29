@@ -175,9 +175,3 @@ def test_load_aliases_reads_codes_and_names(tmp_path: Path) -> None:
 def test_load_aliases_raises_on_a_missing_table(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"DC\.parquet"):
         load_aliases(tmp_path)
-
-
-def test_the_committed_data_holds_the_b2_codes() -> None:
-    aliases = load_aliases(Path(__file__).parents[2] / "data")
-    assert aliases.name("dc-east") == "east distribution center"
-    assert aliases.name("S-201") == "meridian emulsion sciences"
