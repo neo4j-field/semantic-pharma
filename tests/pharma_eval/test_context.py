@@ -2,27 +2,34 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from dataclasses import astuple
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.agent.config import ConfigError
+from pharma_eval.records import read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/scoring/context"
-W, D, N = "t_W_QX1_r1", "t_D_QX1_r1", "t_N_QX1_r1"
+W, D, N, W2 = "t_W_QX1_r1", "t_D_QX1_r1", "t_N_QX1_r1", "t_W_QX1_r2"
 W_END = TokenUsage(input=1700, output=6000, cache_read=44000, cache_write=25600)
 D_END = TokenUsage(input=2400, output=4000, cache_read=66000, cache_write=38000)
 D_CHARS = {"genie_ask": 1500, "describe_table": 700, "run_sql": 2500}
-CONTEXTS = {W: RunContext(W, 25800, {"run_sql": 2000}, W_END)}
-CONTEXTS[D] = RunContext(D, 39100, D_CHARS, D_END)
+FAILED = ((2, "run_sql"),)  # (step, tool) of the one failed call in W and in D
+CONTEXTS = {W: RunContext(W, 25800, {"run_sql": 2000}, W_END, FAILED)}
+CONTEXTS[D] = RunContext(D, 39100, D_CHARS, D_END, FAILED)
 FOUR = "'output': 0, 'cache_read': 0, 'cache_write': 0"
 BAD = [{"input": 1}, "[1, 2]", "{'input': ", "{'input': 'x', " + FOUR + "}", 5, None]
 BAD += ["{'input': 1.5, " + FOUR + "}", "{[1]: 2}"]
+ROWS = [
+    {"run_id": i, "agent": i[2], "question": "QX1", "replicate": i[-1], "strict": s}
+    for i, s in ((W, "1"), (W2, "0"), (D, "1"), (N, "1"))
+]
 PER_ARM = [
-    "| W | 1 | 25800.000 | 0.000 | 2000.000 | 0.128 | 0.009 | 0.120 | 0.264 |",
+    "| W | 2 | 25800.000 | 0.000 | 2000.000 | 0.128 | 0.009 | 0.120 | 0.264 |",
     "| D | 1 | 39100.000 | 2200.000 | 2500.000 | 0.095 | 0.007 | 0.040 | 0.146 |",
     "| N | 1 | 13000.000 | 0.000 | 0.000 | 0.050 | 0.000 | 0.100 | 0.162 |",
 ]
@@ -67,10 +74,62 @@ def test_cost_uses_the_runs_own_model_price(root: Path) -> None:
         context.run_cost(_read(D).usage, "claude-x", prices)
 
 
-def test_table_25(root: Path, tmp_path: Path) -> None:
-    """Per arm, a by-tool cell and the paired cost gaps, then the rows that raise."""
+@pytest.mark.parametrize(
+    ("arm", "per_1k", "per_dollar"),
+    [
+        ("W", 0.5 / 77.3, 0.5 / 0.2636),
+        ("D", 1 / 110.4, 1 / 0.1464),
+        ("N", 1 / 18.0, 1 / 0.162),
+    ],
+)
+def test_accuracy_per_tokens_and_dollar(
+    root: Path, arm: str, per_1k: float, per_dollar: float
+) -> None:
+    """Mean strict over mean billed tokens / 1000, and over mean cost. W has two runs
+    of 77300 tokens at $0.2636 with strict 1 and 0."""
     prices = context.price_tables(root / "eval/config")
-    rows = [{"run_id": f"t_{a}_QX1_r1", "agent": a, "question": "QX1"} for a in "WDN"]
+    text = "\n".join(report.table_25(FIXTURES, ROWS, prices))
+    assert f"| {arm} | {per_1k:.4f} | {per_dollar:.4f} |" in text
+
+
+@pytest.mark.parametrize(
+    ("run_id", "want"),
+    [(W, (1, 0, 0)), (D, (0, 1, 0)), (N, (0, 0, 0)), (W2, (0, 0, 1))],
+    ids=["platform SQL error", "guard refusal", "neither", "second attempt"],
+)
+def test_wasted_work(run_id: str, want: tuple[int, int, int]) -> None:
+    """Failed agent SQL, failed calls with no statement at their step and tool, and
+    the attempts after the first."""
+    record = next(r for r in scoring_files.runs(FIXTURES) if r.run_id == run_id)
+    tried = Counter(r.run_id for r in read_runs(FIXTURES / "runs.jsonl"))[run_id]
+    assert astuple(context.waste(record, _read(run_id), tried)) == want
+
+
+def _row(question: str, replicate: str, strict: str) -> dict[str, str]:
+    return {"question": question, "replicate": replicate, "strict": strict}
+
+
+@pytest.mark.parametrize(
+    ("rows", "want"),
+    [
+        ([_row("Q1", "1", "1"), _row("Q1", "2", "1")], ("1.000", 1)),
+        ([_row("Q1", "1", "1"), _row("Q1", "2", "0")], ("0.000", 1)),
+        (
+            [_row("Q1", "1", "0"), _row("Q1", "2", "0"), _row("Q2", "1", "1")],
+            ("1.000", 1),
+        ),
+        ([_row("Q2", "1", "1")], ("n/a", 0)),
+    ],
+    ids=["agree", "disagree", "only r1", "no pairs"],
+)
+def test_consistency(rows: list[dict[str, str]], want: tuple[str, int]) -> None:
+    assert report.consistency(rows) == want
+
+
+def test_table_25(root: Path, tmp_path: Path) -> None:
+    """Per arm, a by-tool cell, the paired cost gaps and a cell of each later part,
+    in order, then the rows that raise."""
+    prices, rows = context.price_tables(root / "eval/config"), ROWS
     text = "\n".join(report.table_25(FIXTURES, rows, prices))
     assert report.COST_NOTE in text
     assert [row for row in PER_ARM if row not in text] == []
@@ -78,6 +137,9 @@ def test_table_25(root: Path, tmp_path: Path) -> None:
     gaps = {"D - W": 0.1464 - 0.2636, "N - W": 0.162 - 0.2636, "D - N": 0.1464 - 0.162}
     for name, gap in gaps.items():
         assert f"| {name} | {gap:.3f} [{gap:.3f}, {gap:.3f}] |" in text
+    parts = ["| N | 0.0556 | 6.1728 |", "| W | 0.500 | 0.000 | 0.500 |"]
+    found = [text.find(p) for p in [*parts, "| D | n/a | 0 |"]]
+    assert -1 not in found and found == sorted(found)
     with pytest.raises(ConfigError, match="run t_X_QX1_r1 has no record"):
         report.table_25(FIXTURES, [*rows, rows[0] | {"run_id": "t_X_QX1_r1"}], prices)
     shutil.copytree(FIXTURES, d := tmp_path / "d")
