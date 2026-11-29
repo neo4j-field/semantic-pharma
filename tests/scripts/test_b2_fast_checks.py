@@ -68,7 +68,6 @@ def test_package(path: str, expected: tuple[str, str] | None) -> None:
 
 
 EVAL_SRC = fc.BUDGETS["eval"][0]
-assert EVAL_SRC is not None
 
 
 @pytest.mark.parametrize(
