@@ -3,12 +3,13 @@
 pharma-score extract --results-dir eval/results/B1 --schemas <folder> --max-calls 74
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score scores --results-dir eval/results/B1 --schemas <folder>
-pharma-score report --results-dir eval/results/B1 --schemas <folder>
+pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
 pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files.
+report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files. It
+exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestE
 
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
+from pharma_eval.agent.plan import load_plan
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
@@ -117,16 +119,21 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    """Writes the whole report, the go rules last, then one stderr line per failed
+    rule. Any failed rule exits EXIT_FAILED."""
     d = args.results_dir
     rows = scores.read_scores(d / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
     t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
     docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
-    text = report.build_report(rows, tags, docs, title=title)
+    harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
+    go, failed = report.go_rules(load_plan(args.plan), d, harness)
+    text = report.build_report(rows, tags, docs, title=title) + "\n".join([*go, ""])
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
-    return common.EXIT_OK
+    sys.stderr.write("".join(f"{line}\n" for line in failed))
+    return common.EXIT_FAILED if failed else common.EXIT_OK
 
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
@@ -180,6 +187,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
     schema_folder(p)
+    p.add_argument("--plan", type=Path, required=True, help="the plan the runs ran")
     p.add_argument("--out", type=Path)
     p.add_argument("--title")
     p.set_defaults(func=cmd_report)

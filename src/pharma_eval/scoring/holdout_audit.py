@@ -200,45 +200,34 @@ def _require_same_ids(question_ids: frozenset[str], key_ids: frozenset[str]) -> 
     """The holdout questions and the holdout key name the same ids. The error
     names ids only."""
     if question_ids != key_ids:
-        raise ConfigError(
-            "holdout questions and holdout key differ: ids only in the holdout "
-            f"questions {sorted(question_ids - key_ids)}, only in the holdout key "
-            f"{sorted(key_ids - question_ids)}"
-        )
+        q, k = sorted(question_ids - key_ids), sorted(key_ids - question_ids)
+        ids = f"ids only in the holdout questions {q}, only in the holdout key {k}"
+        raise ConfigError(f"holdout questions and holdout key differ: {ids}")
 
 
 def _holds(text: str, value: str) -> bool:
     """value appears in text as a whole word. The substring test is cheap and
     skips most regex searches."""
-    return value in text and bool(
-        re.search(rf"(?<![\w.]){re.escape(value)}(?![\w])", text)
-    )
+    word = rf"(?<![\w.]){re.escape(value)}(?![\w])"
+    return value in text and bool(re.search(word, text))
 
 
 def _terms(loaded: dict[str, Question], keys: AnswerKeys) -> HoldoutTerms:
-    held = {v for qid in keys.holdout_ids for v in _leaves(keys.entries[qid])}
-    public = {
-        v
-        for qid, entry in keys.entries.items()
-        if qid not in keys.holdout_ids
-        for v in _leaves(entry)
-    }
+    entries, held_ids = keys.entries, keys.holdout_ids
+    held = {v for qid in held_ids for v in _leaves(entries[qid])}
+    public = {v for qid in entries.keys() - held_ids for v in _leaves(entries[qid])}
     public_texts = [
         text for q in loaded.values() if not q.holdout for text in (q.question, q.check)
     ]
     # A public key value, such as a table name an eval run's sql_cap_reason
     # names, is public text even when a holdout check text names it too.
-    public_shingles = set[tuple[str, ...]]().union(
-        *(_shingles(text) for text in public_texts),
-        *(_shingles(value) for value in public),
-    )
+    shingled = map(_shingles, [*public_texts, *public])
+    public_shingles = set[tuple[str, ...]]().union(*shingled)
     holdout = [q for q in loaded.values() if q.holdout]
     question_texts = tuple(
         t.strip() for q in holdout for t in (q.question, q.check) if t.strip()
     )
-    held_shingles = set[tuple[str, ...]]().union(
-        *(_shingles(t) for t in question_texts)
-    )
+    held_shingles = set[tuple[str, ...]]().union(*map(_shingles, question_texts))
     public_text = {v for v in held - public if any(_holds(t, v) for t in public_texts)}
     values = held - public - public_text
     key_texts = tuple(sorted(v for v in values if len(v.split()) > 1))
@@ -290,9 +279,8 @@ def _raw_start(results_dir: Path, rel: str) -> _RawStart:
     try:
         return _RawStart.model_validate_json(first)
     except ValidationError as exc:
-        raise ConfigError(
-            f"{rel} in {results_dir} does not start with a start line"
-        ) from exc
+        why = f"{rel} in {results_dir} does not start with a start line"
+        raise ConfigError(why) from exc
 
 
 def _agent_inputs(results_dir: Path) -> Iterator[tuple[str, str]]:
@@ -374,10 +362,8 @@ def holdout_audit(
         raise ConfigError(f"{scores} does not exist; run pharma-score scores first")
     report = d / "report.md"
     if not report.is_file() and not inputs.before_report:
-        raise ConfigError(
-            f"{report} does not exist; run pharma-score report first, or pass "
-            "--before-report"
-        )
+        why = "run pharma-score report first, or pass --before-report"
+        raise ConfigError(f"{report} does not exist; {why}")
     findings = _flag_findings(records, terms.question_ids)
     findings += _scores_findings(scores, records)
     texts = [(label, text, AGENT_INPUT) for label, text in _agent_inputs(d)]

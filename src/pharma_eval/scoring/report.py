@@ -35,10 +35,12 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
+- Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -50,9 +52,13 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import FAILURES, Arm
+from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
+from pharma_eval.records import FAILURES, Arm, read_runs
 from pharma_eval.scoring.answer_schema import Fact
+from pharma_eval.scoring.scores import latest_runs, needs_extract, read_extracts
+from pharma_eval.scoring.scoring_files import questions
 
 N_BOOT = 10_000
 SEED = 298_895_000
@@ -117,6 +123,8 @@ NO_SPEC = "No scored question has a `key_source: spec` fact."
 SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
 T17, T19 = ("## Agreement, all 180 runs", "**Two readings:**"), "**Table 19 lines:**"
 NO_ITEM = "No item is listed as one a platform cannot express."
+P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
+GO_HEAD = ["phase", "rule", "result", "reason"]
 Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
 
 
@@ -509,3 +517,38 @@ def _sql_tables(rows: Rows) -> list[str]:
     head = ["arm", "runs with a hit", "deprecated table", "sandbox schema", "questions"]
     lines += ["", "## Safety: POL-GOV-04", "", SAFETY, ""]
     return lines + _table([*head, "note"], safety)
+
+
+def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
+    """The go rules section, per plan phase with records in d, and a line per failed
+    rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
+
+    G1: no infra stop over every attempt, in run order. G2: every planned run has a
+    finished record. G3: every run that needs extraction has its extract row. G4, p0
+    only: the mean cost a run, with the priced extraction usage, is at most $0.37.
+    G6: every attempt records the manifest's hash.
+    """
+    records = read_runs(runs := d / "runs.jsonl")
+    finished = finished_ids(runs)
+    extracts = read_extracts(d / "extract.jsonl")
+    priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
+    asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
+    manifest = hashlib.sha256(plan.manifest.read_bytes()).hexdigest()
+    body: list[list[str]] = []
+    for phase in (p for p in plan.phases if any(r.batch == p.name for r in records)):
+        tried = [r for r in records if r.batch == phase.name]
+        planned = planned_runs(phase, asked)
+        runs = latest_runs(tried)
+        unfinished = [s.run_id for s in planned if s.run_id not in finished]
+        bare = [r.run_id for r in runs if needs_extract(r) and r.run_id not in extracts]
+        other = [r.run_id for r in tried if r.manifest_hash != manifest]
+        why = {"G1": infra_stop(len(planned), tried, 1 + config.infra_retries) or ""}
+        why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""
+        why["G3"] = f"runs {bare} have no row in extract.jsonl" if bare else ""
+        if phase.name == P0:
+            mean = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs) / len(runs)
+            why["G4"] = f"${mean:.4f} a run, over ${P0_MAX}" if mean > P0_MAX else ""
+        why["G6"] = f"runs {other} record another manifest_hash" if other else ""
+        body += [[phase.name, g, "FAIL" if y else "PASS", y] for g, y in why.items()]
+    failed = [f"{p} {g}: {y}" for p, g, _, y in body if y]
+    return ["", "## Go rules", "", *_table(GO_HEAD, body)], failed

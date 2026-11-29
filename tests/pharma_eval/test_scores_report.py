@@ -6,18 +6,20 @@ import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 import yaml
+from pytest import CaptureFixture, MonkeyPatch
 
 from pharma_eval import records
 from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_principals
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.registry import ToolRegistry
@@ -36,6 +38,7 @@ from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import read_scores, write_jsonl
+from pharma_semantic.shared import cli_common as common
 from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
@@ -264,24 +267,50 @@ def _wtl(gap: np.ndarray) -> str:
     return f"{(gap > 0).sum()} | {(gap == 0).sum()} | {(gap < 0).sum()}"
 
 
+Runs, Extracts = list[RunRecord], list[dict[str, Any]]
+Edit = Callable[[Runs, Extracts], tuple[Runs, Extracts]]
+Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
+
+
+def _report_args(
+    d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
+) -> list[str]:
+    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
+    with (d / "scores.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(_rows(strict))
+    (schemas := d / "schemas").mkdir()
+    for i, qid in enumerate(QIDS):
+        doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
+        (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
+    (d / "m.json").write_text("{}")
+    one = {"name": phase, "sections": ["a"], "questions": ["Q1", "Q2"], "seed": 7}
+    one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
+    doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
+    doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
+    (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
+    planned = [f"{phase}_{arm}_{q}_r1" for q in ("Q1", "Q2") for arm in "WN"]
+    done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
+    row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
+    runs = [replace(_record(i), **done) for i in planned]
+    runs, rows = edit(runs, [row | {"run_id": i} for i in planned])
+    for record in runs:
+        append_run(d / "runs.jsonl", record)
+    write_jsonl(d / "extract.jsonl", rows)
+    return f"report --results-dir {d} --schemas {schemas} --plan {plan}".split()
+
+
 def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
     rng = np.random.default_rng(20261128)
     rates = {"W": 0.3, "D": 0.6, "N": 0.5}
     strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
-    with (tmp_path / "scores.csv").open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
-        writer.writeheader()
-        writer.writerows(_rows({a: s.tolist() for a, s in strict.items()}))
-    (schemas := tmp_path / "schemas").mkdir()
-    for i, qid in enumerate(QIDS):
-        doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
-        (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
     out = tmp_path / "report.md"
-    args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
+    args = _report_args(tmp_path, {a: s.tolist() for a, s in strict.items()})
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
-    assert text.endswith("\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n")
+    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n\n" in text
     assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     means = {a: s.mean(axis=1) for a, s in strict.items()}
@@ -307,6 +336,35 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     want = report.H2_ENDS[2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
+
+
+USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
+GO: list[Go] = [("p0", lambda r, x: (r, x), "")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d")] * 2 + r, x), "G1")]
+GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
+for p, g in [("p0", "G4"), ("b2a", "")]:
+    GO += [(p, lambda r, x: (r, [e | USAGE for e in x]), g)]
+GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
+
+
+@pytest.mark.parametrize("case", GO)
+def test_report_checks_the_go_rules(
+    tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
+) -> None:
+    """Each broken case fails its rule alone, two infra attempts being the limit for 4
+    runs, and the report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    (phase, edit, failed), harness = case, HarnessConfig(prices=Prices(1.0, 0, 0, 0))
+    monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
+    code = score_main(_report_args(tmp_path, CALM, phase, edit))
+    text = (tmp_path / "report.md").read_text()
+    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) in text
+    lines = _section(text, "Go rules").strip().splitlines()[2:]
+    rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
+    want = [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
+    assert [line.split(" | ")[:3] for line in lines] == want
+    assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
+    err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
+    assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
 
 
 ZERO = [[0]] * 40

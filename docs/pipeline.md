@@ -161,7 +161,7 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --max-calls <N>
 uv run pharma-score audit --results-dir eval/results/<phase>
 uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder>
-uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder>
+uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --plan <plan>
 uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 ```
 
