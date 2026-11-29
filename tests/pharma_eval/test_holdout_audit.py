@@ -4,10 +4,6 @@ eval agents saw and out of scores.csv and report.md.
 Agent inputs are the transcript's system prompt and question and the raw start
 line's tool names. They are scanned for every holdout term. The published files
 are scanned for exact texts and shingles, and scores.csv eval rows for ids.
-Tool output and the agent's own messages are not scanned. The audit exits 0 on
-a pass, 1 on a failed audit and 2 on a config error. Its output names runs,
-question ids, fields and files, never a key value or a question text. Every
-batch here is synthetic.
 """
 
 from __future__ import annotations
@@ -82,8 +78,6 @@ UNSCANNED = f"{HOLD_Q} {HOLD_LABEL} {HOLD_VALUES[0]} {G_VALUE} H1"
 
 @dataclass(frozen=True)
 class Inputs:
-    """One run's recorded fields: what the agent saw, and its messages."""
-
     system: str = SYSTEM
     question: str = PUBLIC_Q
     tools: tuple[str, ...] = TOOLS
@@ -94,7 +88,6 @@ CLEAN = Inputs()
 
 
 def _files(results: Path, record: RunRecord, inputs: Inputs) -> None:
-    """The transcript and raw log a run record points at."""
     transcript: dict[str, object] = {"system": inputs.system}
     transcript |= {"question": inputs.question, "messages": [inputs.messages]}
     start = {"type": "start", "run_id": record.run_id, "tools": list(inputs.tools)}
@@ -221,7 +214,6 @@ T, R = f"B1/transcripts/{EVAL_ID}.json", f"B1/raw/{EVAL_ID}.jsonl"
 
 
 def _put(rel: str, text: str = "") -> Setup:
-    """Writes text to rel under tmp_path, or removes rel when text is empty."""
     return lambda t, _: (t / rel).write_text(text) if text else (t / rel).unlink()
 
 
@@ -298,7 +290,6 @@ def test_a_bad_input_or_a_holdout_finding_fails(  # noqa: PLR0913, PLR0917
 
 
 def _input(field: str, text: str) -> Inputs:
-    """The eval run's input fields with text in one of them."""
     if field == "tools":
         return Inputs(tools=(*TOOLS, text))
     if field == "system":

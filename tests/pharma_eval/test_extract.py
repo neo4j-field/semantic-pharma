@@ -25,8 +25,6 @@ SCRUBBER = Scrubber(tools=("genie_ask",), terms=())
 
 @dataclass
 class _LLM:
-    """Plays each step in order: a reply text, or an error to raise."""
-
     steps: list[str | Exception]
     requests: list[dict[str, Any]] = field(default_factory=list)
 
@@ -52,7 +50,6 @@ def _extract(llm: _LLM, *facts: dict[str, object], answer: str = ANSWER) -> Extr
 
 
 def _reply(*items: tuple[bool, object, str]) -> str:
-    """The reply JSON, one (given, value, quote) item per position."""
     keys = ("given", "value", "quote")
     rows = {f"f{i}": dict(zip(keys, it, strict=True)) for i, it in enumerate(items, 1)}
     return json.dumps(rows)

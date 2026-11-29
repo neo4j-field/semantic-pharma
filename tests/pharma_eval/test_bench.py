@@ -11,6 +11,7 @@ import pytest
 
 from pharma_eval import bench
 from pharma_eval.agent import cli
+from pharma_eval.agent import plan as plans
 from pharma_eval.agent.config import HarnessConfig, Prices, Principal, load_principals
 from pharma_eval.agent.fakes import text_response, tool_response, tool_use
 from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
@@ -173,7 +174,7 @@ def test_only_a_resume_reruns_an_exhausted_run(
 ) -> None:
     earlier, resume, letters, code, last, new, retries = case
     runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier, retries)
-    monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)
+    monkeypatch.setattr(plans, "RESERVE_USD", 2)
     plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 5}])
     assert bench.main(["run", "--plan", str(plan), *resume]) == code
     out, err = capsys.readouterr()

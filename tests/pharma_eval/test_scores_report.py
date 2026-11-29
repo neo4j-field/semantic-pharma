@@ -52,7 +52,6 @@ ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
 
 
 def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
-    """One question file per id: the units fact, FORBIDDEN and a route key."""
     folder.mkdir(parents=True, exist_ok=True)
     doc = {"answer_schema": [UNITS], "forbidden_tables": [FORBIDDEN]}
     for qid in qids:
@@ -62,14 +61,12 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 
 
 def _hashed(schemas: Path | str) -> list[str]:
-    """--schemas, and a --manifest beside it that records its hash."""
     doc = MANIFEST | {"holdout_sha256": holdout_sha256(Path(schemas))}
     (path := Path(f"{schemas}.json")).write_text(json.dumps(doc))
     return ["--schemas", str(schemas), "--manifest", str(path)]
 
 
 def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
-    """An extract.jsonl row for every latest run of the batch."""
     row = {"values": values or {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
     runs = scores.latest_runs(read_runs(results / "runs.jsonl"))
     rows = [{"run_id": r.run_id} | row | {"model": "claude-opus-5-5"} for r in runs]
@@ -346,7 +343,6 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
 
 
 def _both(r: Runs, x: Extracts) -> tuple[Runs, Extracts]:
-    """Section b's runs and rows as well, copies of section a's."""
     b = [replace(e, run_id=e.run_id.replace("_r1", "_r2"), replicate=2) for e in r]
     return r + b, x + [e | {"run_id": e["run_id"].replace("_r1", "_r2")} for e in x]
 
@@ -745,7 +741,6 @@ class _RecordedLLM:
 
 
 def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
-    """Arm W on Q1 and H1-H3, offline, with recorded turns and a fake SQL backend."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
     questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
     questions += load_questions(holdout_yaml, holdout=True).questions
