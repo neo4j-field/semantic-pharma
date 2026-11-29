@@ -129,7 +129,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 2: Reviews, in parallel
 
-**Status:** In progress. 2a is frozen at 2ac99f4, with no critical or high gap. 2b is done. 2c is running.
+**Status:** In progress. 2a is frozen at 2ac99f4, with no critical or high gap. 2b is done. 2c is done.
 
 **Checklist:**
 - [ ] **2a, gaps (toq and subagents):** They rank the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. toq commits the list to `docs/plans/b2-pretag-gaps.md` on main, and it is frozen there.
@@ -151,6 +151,11 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
   - `s-section-scope` covers S-2 (critical), S-3, S-4, S-5 and S-9. The go rules, infra limits and resumes become per section, not per phase. Infra attempts keep their cost.
   - `s-prompt-shape` covers S-6. The prompts get the design's one prompt shape: tool lines only, no strategy hints, and a shared final-answer block. P0 is the first run on the new prompts.
   - S-7 joins `s-score-normalize`: scoring refuses a schemas folder whose hash does not match the seal.
+- **01:42Z, seq's list, question items, daz alone:** 48 reviewed, 33 with no finding.
+  - GQ07, GQ08 and GQ12 are ambiguous, high. They get a Claude fallback reword with the key unchanged, using seq's text from the sealed review folder.
+  - CQ09, GQ13 and GQ14 are ambiguous, medium. They wait on a user ruling, and the reseal is held for it.
+  - The answer-in-knowledge keeps on GQ05, CQ12, CQ17, GQ08, GQ09 and GQ22 are disclosed in the report.
+  - The question round runs now, in parallel with the code branches. It passes when the key check gives 45 of 47.
 - **Backlog:** The 6 gaps in `b2-pretag-gaps.md` are medium or low, so they wait until after the runs. So do S-8, S-10 and S-11, and the leak scan skipping dropped questions.
 
 **Checklist:**
