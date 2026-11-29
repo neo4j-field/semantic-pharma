@@ -659,6 +659,44 @@ def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> No
         assert "\n".join(report.table_24(one, two)) == want
 
 
+AGREE = "| fact type | pairs | agree |\n|---|---|---|\n| value | 3 | {} |\n| set | 0 | - |"
+AGREE += "\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
+
+
+@pytest.mark.parametrize(("units", "want"), [(4217, "1.000"), (1, "0.667"), (None, "")])
+def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
+    """Three runs with a row in both files, the first read as units. No value shows."""
+    row = {"values": {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": i} for i in ("W_S01_r1", "D_S02_r1", "N_S03_r2")]
+    write_jsonl(tmp_path / "extract.jsonl", rows)
+    if units is not None:
+        sample = [rows[0] | {"values": {"units": units}}, *rows[1:]]
+        write_jsonl(tmp_path / scores.SAMPLE_FILE, sample)
+    got = "\n".join(report.table_15(tmp_path, _rows(CALM), TAGS))
+    assert got.endswith(AGREE.format(want) if want else report.NO_SAMPLE)
+    assert "4217" not in got
+
+
+MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
+SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
+T18 = "| arm | questions | second-model runs | second-model strict | main-model strict "
+T18 += "|\n|---|---|---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 "
+T18 += "| 0.500 |\n| N | 5 | 15 | 0.000 | 0.500 |"
+
+
+@pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
+def test_table_18(tmp_path: Path, folder: str) -> None:
+    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder."""
+    if beside := folder == "b2":
+        (c12 := tmp_path / "c12").mkdir()
+        _report_args(c12, SECOND)
+    (d := tmp_path / folder).mkdir()
+    assert score_main(_report_args(d, MAIN)) == 0
+    text = (d / "report.md").read_text()
+    body = _section(text, "Table 18: second-model side comparison")
+    assert body == f"\n{report.APART}\n\n{T18 if beside else report.NO_C12}\n"
+
+
 HOLDOUT_YAML = """\
 as_of: "2026-09-30"
 holdout: true

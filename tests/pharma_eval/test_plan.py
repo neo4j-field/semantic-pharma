@@ -88,12 +88,17 @@ def test_plan_file_is_validated(tmp_path: Path, edit: Edit, field: str | None) -
     assert (b2.name, b2.arms, b2.cap_usd) == ("B2a", [Arm.WAREHOUSE, Arm.NEO4J], 60.5)
 
 
-def test_the_b2_plan_holds_p0_and_b2(root: Path) -> None:
+def test_the_b2_and_c12_plans(root: Path) -> None:
     p0, b2 = load_plan(root / "eval/plans/b2.yaml").phases
-    got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2)]
-    assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
-    assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(Arm), 1795913405)] * 2
+    [c12] = (plan := load_plan(root / "eval/plans/c12.yaml")).phases
+    got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2, c12)]
+    assert got[:2] == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
+    assert got[2] == ("c12", ["s1", "s2", "s3"], 5, 6.66)
+    assert [(p.arms, p.seed) for p in (p0, b2, c12)] == [(list(Arm), 1795913405)] * 3
     assert not set(p0.questions) & set(b2.questions)
+    assert c12.questions == ["CQ09", "CQ17", "CQ24", "GQ04", "GQ19"]
+    assert set(c12.questions) < set(b2.questions)
+    assert plan.harness == Path("eval/config/sonnet/harness.yaml")
 
 
 @pytest.mark.parametrize("edit", [{}, {"harness": "h.yaml"}])
