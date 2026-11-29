@@ -99,7 +99,7 @@ def log(text: str) -> None:
 
 
 def notice(text: str) -> None:
-    script = f"display notification {json.dumps(text)} with title {json.dumps('B2')}"
+    script = f"display notification {json.dumps(text)} with title {json.dumps('B3')}"
     subprocess.run(["osascript", "-e", script], check=False, timeout=10)
 
 

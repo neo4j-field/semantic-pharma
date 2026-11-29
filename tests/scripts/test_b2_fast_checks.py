@@ -30,6 +30,12 @@ def test_fast_checks_slots_sit_in_b3_scratch_and_the_base_is_b3() -> None:
     scratch = Path.home() / "projects" / "neo4j-field" / "semantic-pharma-b3-scratch"
     assert scratch / "check-slots" == fc.SLOT_DIR
     assert fc.LEAD_BRANCH == "b3"
+    assert fc.BUILDER_PREFIX == "op/b3-"
+    assert "do not push b3" in fc.B2_OVER_BUDGET
+    for name in ("approval.md", "board.md", "audit-log.md", "blocked.md"):
+        assert f"docs/b3/{name}" in fc.NEVER_FENCED
+        assert f"docs/b2/{name}" in fc.NEVER_FENCED
+    assert {"docs/b3/briefs/", "docs/b3/inputs/"} <= set(fc.NEVER_FENCED)
 
 
 def test_no_slot_after_the_wait(tmp_path: Path) -> None:
@@ -95,7 +101,9 @@ BRIEF = """# Brief eval-fix
 Owns these paths. See docs/b2/notes/eval.md, docs/plans/fix-benchmarking-plan.md
 and docs/b2/approval.md. Log it in docs/b2/board.md, docs/b2/blocked.md,
 docs/b2/audit-log.md and docs/b2/briefs/x.md. Read docs/b2/inputs/x/data.csv.
-Notes live under docs/b2.
+Notes live under docs/b2. The b3 records: docs/b3/approval.md,
+docs/b3/board.md, docs/b3/blocked.md, docs/b3/audit-log.md, docs/b3/briefs/x.md
+and docs/b3/inputs/x/data.csv.
 
 ```paths
 src/pharma_eval/agent/
@@ -119,6 +127,12 @@ FENCE_CASES = [
     ("docs/b2/briefs/x.md", True),
     ("docs/b2/inputs/x/data.csv", True),
     ("docs/b2/other.md", True),
+    ("docs/b3/approval.md", True),
+    ("docs/b3/board.md", True),
+    ("docs/b3/blocked.md", True),
+    ("docs/b3/audit-log.md", True),
+    ("docs/b3/briefs/x.md", True),
+    ("docs/b3/inputs/x/data.csv", True),
     ("src/pharma_infra/core/sql.py", True),
 ]
 
@@ -189,27 +203,28 @@ def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
     _git(tmp_path, "config", "commit.gpgsign", "false")
-    (tmp_path / "docs/b2/briefs").mkdir(parents=True)
-    (tmp_path / "docs/b2/briefs/x.md").write_text(BRIEF)
+    (tmp_path / "docs/b3/briefs").mkdir(parents=True)
+    (tmp_path / "docs/b3/briefs/x.md").write_text(BRIEF)
     (tmp_path / "src/pharma_eval").mkdir(parents=True)
     (tmp_path / "src/pharma_eval/cli.py").write_text("x = 1\n")
     _git(tmp_path, "add", "docs", "src")
     _git(tmp_path, "commit", "-q", "-m", "base")
-    _git(tmp_path, "switch", "-q", "-c", "wp/x")
+    _git(tmp_path, "switch", "-q", "-c", "op/b3-x")
     (tmp_path / "tests/pharma_eval").mkdir(parents=True)
     (tmp_path / "tests/pharma_eval/test_a.py").write_text("x = 1\n" * 10)
     (tmp_path / "src/pharma_infra").mkdir(parents=True)
     (tmp_path / "src/pharma_infra/a.py").write_text("x = 1\n")
     _git(tmp_path, "add", "src", "tests")
     _git(tmp_path, "commit", "-q", "-m", "work")
-    results = dict(fc.diff_checks(tmp_path, "wp/x"))
+    results = dict(fc.diff_checks(tmp_path, "op/b3-x"))
     assert results["line budgets"] == []
     assert results["test ratio"] == ["adds 10 test lines for 1 source lines, cap 1.2"]
     assert results["scope fence"] == ["src/pharma_infra/a.py is outside the brief"]
-    # An operator branch at the same commit gets the same checks but no fence.
+    # An operator or old wp/ branch at the same commit gets no fence.
     _git(tmp_path, "branch", "op/x")
     operator = dict(fc.diff_checks(tmp_path, "op/x"))
     assert "scope fence" not in operator
+    assert "scope fence" not in dict(fc.diff_checks(tmp_path, "wp/x"))
     assert operator["test ratio"] == results["test ratio"]
 
 

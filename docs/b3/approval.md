@@ -1,0 +1,50 @@
+# B3 approval record
+
+**Status:** DRAFT
+
+Only the user approves this record. After the user's word, toq changes the status line to `**Status:** APPROVED` and commits it. The launch script's `setup` and `start` refuse until the line reads that way and every hash below matches.
+
+This record pins only the guard, the settings, CI and the launcher. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
+
+## Pinned files
+
+Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This file cannot hold its own hash, so the guard pin rule and the settings deny rules protect it instead. `.github/workflows/b2.yml` stays pinned until `b3.yml` replaces it.
+
+```
+cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
+2902465e8874338f9b77daca37cac8e5eece6c940ac236815bbb2b36b80d271b  .claude/hooks/guard_rules.py
+ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
+05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
+e84a1ddc8568b975ef484a4c445c873aa4a91a19b3b60d91aaab34d5a57cf234  .claude/settings.json
+445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
+f391b4095a6de36a2bcf79a560d7256756e5852f8df8be93205d0ca37bae8e27  scripts/b2/codex-run.sh
+0218e6ca37eba723a63bf2be1b39be0c38ab0809ae96d271a3fa5bfbcb8e63ad  scripts/b2/launch.py
+e79ecad2d243f87025b848423c74c5c53b259f041398a26649e3afb5a4bc10c7  scripts/b2/watcher.py
+```
+
+## User words
+
+The plan and the bootstrap diff:
+
+> have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff
+
+The daz question in section 8:
+
+> The "### daz" question in section 8 - yes
+
+The dialog choices, as `b3-user-decisions.md` in the b3 scratch folder lists them:
+
+> From the 2026-11-29T06:11:02Z user dialog (toq), B3 bootstrap next round:
+> - Tag rules: remove both `git tag b3-start` and `git tag -f b3-start` allow rules from b3 settings.json.
+> - Codex: block codex-run.sh and codex-readcheck.sh for B3. Remove their allow rules from b3 settings and have the guard refuse them.
+> - Records: new docs/b3/ records and a B3 approval record with fresh hashes. Guard and settings point at docs/b3/. B2 records untouched.
+> - CI: new b3.yml for b3 and op/b3-*, copies to the b3 folder name, with a light job for docs-only pushes.
+> From the 2026-11-29T06:18:45Z user dialog (toq), after olliz bootstrap review:
+> - Feedback: add the daz and lead suggestions to B3 Phase 2 as a plan revision, olliz reviews, user approves.
+> - B2 fence (olliz HIGH 1): full fence. Guard blocks the B2 tree, -b2-wp, -b2-scratch, -b2-sealed for every agent incl. the lead, in file tools and shell text; refuses b2-lead and b2-watcher tmux targets; b3 settings.json adds Read deny rules for the four B2 folders; tests per agent kind for Read, cat, grep, cd.
+> - Live gate (olliz LOW 1): b3 guard refuses every live script and pharma-bench run outright, no marker unlock.
+> From the 2026-11-29T06:36:26Z user dialog (toq), after olliz round 3 review:
+> - Parent reads (olliz HIGH 1): refuse them. B2 folders join the guard's hidden-folder handling, so recursive reads and globs rooted at BASE or above cannot reach B2, for every agent.
+> From the 2026-11-29T06:54:19Z user dialog (toq), after olliz round 4 review:
+> - Approval pin (olliz HIGH 2): pin both records. Guard pin rule and TESTED_DOCS name docs/b3/approval.md; b3 settings.json adds Edit and Write deny for it and keeps the docs/b2/approval.md deny.
+> - Codex layer (olliz LOW 2): add a self-refusal; codex-run.sh and codex-readcheck.sh exit 2 when run from a b3 tree; new codex-run.sh hash goes in docs/b3/approval.md.

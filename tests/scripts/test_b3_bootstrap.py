@@ -366,6 +366,75 @@ def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
     assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
 
 
+APPROVAL_REL = "docs/b3/approval.md"
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_every_agent_is_refused_changes_to_the_b3_approval_record(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deny = json.loads((_ROOT / ".claude" / "settings.json").read_text())
+    rules_ = deny["permissions"]["deny"]
+    assert {f"{t}(**/{APPROVAL_REL})" for t in ("Edit", "Write")} <= set(rules_)
+    assert "Edit(**/docs/b2/approval.md)" in rules_
+    record = f"{AGENTS[who][0]}/{APPROVAL_REL}"
+    for command in (f"echo x > {record}", f"cat a >> {record}"):
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "pinned setup file" in reason, command
+    assert rules.PINNED.search(APPROVAL_REL)
+    assert rules.PINNED.search("docs/b2/approval.md")
+    assert set(rules.TESTED_DOCS) == {"docs/b2/approval.md", APPROVAL_REL}
+
+
+def test_the_b3_records_start_empty_with_b3_headings() -> None:
+    docs = _ROOT / "docs" / "b3"
+    heads = {"board.md": "# B3 board", "audit-log.md": "# B3 audit log"}
+    heads["blocked.md"] = "# B3 blocked"
+    for name, head in heads.items():
+        text = (docs / name).read_text()
+        assert text.splitlines()[0] == head
+        assert "B2" not in text and "BLK-" not in text, name
+    for folder in ("briefs", "stages"):
+        assert [p.name for p in (docs / folder).iterdir()] == [".gitkeep"]
+
+
+def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
+    launch = _load_script("scripts/b2/launch.py")
+    assert _ROOT / APPROVAL_REL == launch.APPROVAL
+    text = launch.APPROVAL.read_text()
+    assert "**Status:** DRAFT" in text.splitlines()
+    assert launch.APPROVED not in text.splitlines()
+    assert launch.hash_failures() == []
+    hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
+    kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
+    want = {*hooks, ".claude/settings.json", *kit, ".github/workflows/b2.yml"}
+    assert {path for _, path in launch.HASH_LINE.findall(text)} == want
+    headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
+    assert headings == ["## Pinned files", "## User words"]
+    for words in (
+        "have toq do one more review and then the plan is approved. also approved"
+        " the b3 guard and settings diff",
+        'The "### daz" question in section 8 - yes',
+        "Approval pin (olliz HIGH 2): pin both records.",
+    ):
+        assert words in " ".join(text.split()), words
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "CLAUDE.md",
+        ".claude/personas/lead.md",
+        ".claude/hooks/notify.py",
+        ".claude/agents/builder.md",
+    ],
+)
+def test_the_lead_files_name_the_b3_records(rel: str) -> None:
+    text = (_ROOT / rel).read_text()
+    records = r"docs/b2/(?:board|audit-log|blocked|approval|briefs|stages)"
+    assert re.findall(records, text) == []
+
+
 def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
     claude = (_ROOT / "CLAUDE.md").read_text()
     assert "codex-run.sh" not in claude

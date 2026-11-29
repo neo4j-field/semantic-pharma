@@ -1,12 +1,12 @@
 """Wait for the B2 CI run on one pushed commit and print its result.
 
     uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
-    uv run python scripts/b2/ci_wait.py wp/<name> <sha> [--worktree <path>]
+    uv run python scripts/b2/ci_wait.py op/b3-<name> <sha> [--worktree <path>]
         [--reviewed <sha> | --checked <sha>] < /dev/null
 
-branch is b2 or wp/<name>, and sha is the full hash of the pushed commit.
+branch is b3 or op/b3-<name>, and sha is the full hash of the pushed commit.
 
-On a wp/ branch it first checks the return, in the worktree --worktree names,
+On an op/b3- branch it first checks the return, in the worktree --worktree names,
 or else the one it runs in. It prints `ancestor: yes` when the commit holds
 the b2 tip and `ancestor: no` when not, then fails the return unless all hold:
 the branch points at sha; .fast-checks.txt starts with `tip: <sha>` and
@@ -63,7 +63,7 @@ MAX_MERGES = 20
 OPTIONS = ("--worktree", "--reviewed", "--checked")
 SHA_OPTIONS = ("--reviewed", "--checked")
 OK_CONCLUSIONS = ("success", "skipped")
-BRANCH = re.compile(r"b3|wp/[a-z0-9][a-z0-9-]*")
+BRANCH = re.compile(r"b3|op/b3-[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 GH_ENV = {"GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat", "NO_COLOR": "1"}
 
@@ -345,7 +345,7 @@ def main(argv: list[str]) -> int:
     parsed = parse_args(argv)
     if parsed is None:
         usage = (
-            "<b2 | wp/<name>> <40-hex sha> [--worktree <path>]"
+            "<b3 | op/b3-<name>> <40-hex sha> [--worktree <path>]"
             " [--reviewed <sha> | --checked <sha>]"
         )
         print(f"usage: ci_wait.py {usage}", file=sys.stderr)

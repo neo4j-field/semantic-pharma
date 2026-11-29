@@ -32,7 +32,16 @@ def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
     assert scratch / "ci_wait.log" == cw.LOG
     assert cw.LEAD_BRANCH == "b3"
     assert cw.BRANCH.fullmatch("b3")
-    assert not cw.BRANCH.fullmatch("b2")
+    assert cw.BRANCH.fullmatch("op/b3-x")
+    for name in ("b2", "wp/x", "op/x", "op/b2-x"):
+        assert not cw.BRANCH.fullmatch(name), name
+
+
+def test_ci_wait_usage_names_b3_and_op_b3(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cw.main(["wp/x", "a" * 40]) == cw.BAD_ARGS
+    err = capsys.readouterr().err
+    assert "<b3 | op/b3-<name>>" in err
+    assert "wp/" not in err
 
 
 def _row(
@@ -76,8 +85,9 @@ class FakeGh:
 def _wait(gh: FakeGh, step: float = 30) -> tuple[int, list[str], list[str]]:
     ticks = iter(range(0, 100_000, int(step)))
     logged: list[str] = []
+    commit = cw.Commit("op/b3-x", SHA)
     code, lines = cw.wait(
-        gh, cw.Commit("wp/x", SHA), logged.append, lambda _: None, lambda: next(ticks)
+        gh, commit, logged.append, lambda _: None, lambda: next(ticks)
     )
     return code, lines, logged
 
@@ -92,7 +102,7 @@ def test_green_after_the_run_appears_and_ends() -> None:
     )
     code, lines, logged = _wait(gh)
     assert code == cw.GREEN
-    assert lines == [f"green: run 7, wp/x at {SHA}"]
+    assert lines == [f"green: run 7, op/b3-x at {SHA}"]
     assert len(logged) == 3
     listed = gh.calls[0]
     assert listed[listed.index("--commit") + 1] == SHA
@@ -146,11 +156,11 @@ def test_deadline_ends_a_run_that_never_completes() -> None:
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b3", SHA, "extra"],
-     ["b3", SHA, "--worktree", "/x"], ["wp/x", SHA, "--reviewed", "abc"],
-     ["wp/x", SHA, "--worktree"], ["wp/x", SHA, "--other", "/x"],
-     ["wp/x", SHA, "--worktree", "/x", "--worktree", "/y"],
-     ["wp/x", SHA, "--checked", "abc"], ["wp/x", SHA, "--checked", SHA,
+    [[], ["main", SHA], ["op/b3-x", "abc"], ["op/b3-X Y", SHA], ["b3", SHA, "extra"],
+     ["b3", SHA, "--worktree", "/x"], ["op/b3-x", SHA, "--reviewed", "abc"],
+     ["op/b3-x", SHA, "--worktree"], ["op/b3-x", SHA, "--other", "/x"],
+     ["op/b3-x", SHA, "--worktree", "/x", "--worktree", "/y"],
+     ["op/b3-x", SHA, "--checked", "abc"], ["op/b3-x", SHA, "--checked", SHA,
      "--reviewed", SHA]],
 )  # fmt: skip
 def test_main_refuses_a_bad_argument(
@@ -185,14 +195,14 @@ def _checked(repo: Path, tip: str, tree: str = "clean", last: str = "CLEAN") -> 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """b3 with one commit, and wp/x one commit ahead with a clean fast check."""
+    """b3 with one commit, and op/b3-x one commit ahead with a clean fast check."""
     _git(tmp_path, "init", "-q", "-b", "b3")
     for key, value in (("user.email", "t@example.com"), ("user.name", "t"),
                        ("commit.gpgsign", "false")):  # fmt: skip
         _git(tmp_path, "config", key, value)
     (tmp_path / ".gitignore").write_text(".fast-checks.txt\n")
     _commit(tmp_path, "base.txt", "base\n")
-    _git(tmp_path, "switch", "-q", "-c", "wp/x")
+    _git(tmp_path, "switch", "-q", "-c", "op/b3-x")
     _checked(tmp_path, _commit(tmp_path, "work.txt", "work\n"))
     return tmp_path
 
@@ -200,12 +210,12 @@ def repo(tmp_path: Path) -> Path:
 def _b2_moves(repo: Path, name: str = "more.txt", text: str = "more\n") -> None:
     _git(repo, "switch", "-q", "b3")
     _commit(repo, name, text)
-    _git(repo, "switch", "-q", "wp/x")
+    _git(repo, "switch", "-q", "op/b3-x")
 
 
 def _check(repo: Path, reviewed: str | None = None) -> tuple[list[str], bool]:
-    tip = _git(repo, "rev-parse", "wp/x")
-    return cw.return_failures(repo, cw.Commit("wp/x", tip), reviewed), cw.holds_b2(
+    tip = _git(repo, "rev-parse", "op/b3-x")
+    return cw.return_failures(repo, cw.Commit("op/b3-x", tip), reviewed), cw.holds_b2(
         repo, tip
     )
 
@@ -234,8 +244,8 @@ def test_a_missing_fast_check_and_a_moved_branch_fail(repo: Path) -> None:
     (repo / ".fast-checks.txt").unlink()
     old = _git(repo, "rev-parse", "HEAD")
     _commit(repo, "later.txt", "later\n")
-    failures = cw.return_failures(repo, cw.Commit("wp/x", old), None)
-    assert any("wp/x is at " in f for f in failures)
+    failures = cw.return_failures(repo, cw.Commit("op/b3-x", old), None)
+    assert any("op/b3-x is at " in f for f in failures)
     assert any("no .fast-checks.txt" in f for f in failures)
 
 
@@ -281,7 +291,7 @@ def test_a_merge_of_another_branch_fails(repo: Path) -> None:
     reviewed = _git(repo, "rev-parse", "HEAD")
     _git(repo, "switch", "-q", "-c", "side", "b3")
     _commit(repo, "side.txt", "side\n")
-    _git(repo, "switch", "-q", "wp/x")
+    _git(repo, "switch", "-q", "op/b3-x")
     _git(repo, "merge", "-q", "--no-edit", "side")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, _) = _check(repo, reviewed)
@@ -302,14 +312,14 @@ def test_main_stops_a_failed_return_before_any_gh_call(
     monkeypatch.setattr(cw, "run_gh", no_gh)
     _checked(repo, "b" * 40)
     tip = _git(repo, "rev-parse", "HEAD")
-    assert cw.main(["wp/x", tip, "--worktree", str(repo)]) == cw.RETURN_FAILED
+    assert cw.main(["op/b3-x", tip, "--worktree", str(repo)]) == cw.RETURN_FAILED
     out = capsys.readouterr().out.splitlines()
     assert "ancestor: yes" in out
     assert out[-1].startswith("return check FAIL: ")
 
 
 def test_an_unknown_sha_fails_without_a_traceback(repo: Path) -> None:
-    failures = cw.return_failures(repo, cw.Commit("wp/x", "d" * 40), None)
+    failures = cw.return_failures(repo, cw.Commit("op/b3-x", "d" * 40), None)
     assert any("cannot list the merges" in f for f in failures), failures
 
 
@@ -323,13 +333,13 @@ def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
     _commit(repo, "fix.txt", "fix\n")
     tip = _git(repo, "rev-parse", "HEAD")
     _checked(repo, tip)
-    commit = cw.Commit("wp/x", tip)
+    commit = cw.Commit("op/b3-x", tip)
     assert any("did not ask for" in f for f in cw.return_failures(repo, commit, None))
     assert cw.return_failures(repo, commit, None, checked=merge) == []
     _b2_moves(repo, "c.txt", "c\n")
     _git(repo, "merge", "-q", "--no-edit", "b3")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
-    later = cw.Commit("wp/x", _git(repo, "rev-parse", "HEAD"))
+    later = cw.Commit("op/b3-x", _git(repo, "rev-parse", "HEAD"))
     assert _git(repo, "rev-list", "--merges", "-1", later.sha) == later.sha
     failures = cw.return_failures(repo, later, None, checked=tip)
     assert any("did not ask for" in f for f in failures), failures
@@ -340,5 +350,5 @@ def test_a_checked_tip_off_the_branch_fails(repo: Path, real: bool) -> None:
     tip = _git(repo, "rev-parse", "HEAD")
     _b2_moves(repo)
     off = _git(repo, "rev-parse", "b3") if real else "c" * 40
-    failures = cw.return_failures(repo, cw.Commit("wp/x", tip), None, checked=off)
+    failures = cw.return_failures(repo, cw.Commit("op/b3-x", tip), None, checked=off)
     assert any("does not reach the checked tip" in f for f in failures), failures

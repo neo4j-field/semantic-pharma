@@ -200,7 +200,7 @@ NEVER_TEXT = (
 HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
 SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
-    r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
+    r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
     r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
 )
 CODEX_WORDS = {"ug", "codex"}
@@ -228,7 +228,7 @@ MERGE_OPTS_WITH_VALUE = {"-m", "-F", "--file", "-s", "--strategy", "-X"}
 MERGE_OPTS_WITH_VALUE |= {"--strategy-option", "--cleanup", "--into-name"}
 MERGE_STATE_FLAGS = {"--abort", "--continue", "--quit"}
 # Docs a test reads, so b3 lacking a change to one is not docs-only drift.
-TESTED_DOCS = ("docs/b2/approval.md",)
+TESTED_DOCS = ("docs/b2/approval.md", "docs/b3/approval.md")
 WORKTREE_ADD_OPTS_WITH_VALUE = {"-b", "-B", "--reason", "--orphan"}
 RESTORE_OPTS_WITH_VALUE = {"-s", "--source", "--pathspec-from-file"}
 RUFF_CHECK_ONLY = {"--check", "--diff"}

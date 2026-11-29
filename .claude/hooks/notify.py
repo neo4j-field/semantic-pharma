@@ -3,7 +3,7 @@
 
 In the dontAsk mode no permission prompt should ever appear. If one does, the
 setup has a hole. This hook writes one line to runs-local/b3/watcher.log in the
-lead's worktree, which the lead copies into docs/b2/blocked.md, and shows a
+lead's worktree, which the lead copies into docs/b3/blocked.md, and shows a
 macOS notice so the operator sees it. Standard library only and Python 3.9
 safe, because /usr/bin/python3 runs it.
 """

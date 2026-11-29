@@ -359,6 +359,15 @@ def test_launch_and_watcher_share_the_nudge() -> None:
     assert launch.LEAD_TMUX == watcher.LEAD_TMUX
 
 
+def test_the_watcher_notice_has_a_b3_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(watcher.subprocess, "run", lambda cmd, **_: calls.append(cmd))
+    watcher.notice("lead stopped")
+    assert calls == [
+        ["osascript", "-e", 'display notification "lead stopped" with title "B3"']
+    ]
+
+
 def test_launch_watcher_and_wait_b1_point_at_b3() -> None:
     scratch = Path.home() / "projects" / "neo4j-field" / "semantic-pharma-b3-scratch"
     assert (launch.BRANCH, launch.LEAD_TMUX, launch.WATCHER_TMUX) == (

@@ -30,13 +30,13 @@ that package cuts lines.
   source line.
 - Tests: with no flag, or with --no-pytest, pytest does not run here. The
   CI test shards run the full suite on the pushed tip. --full runs it here.
-- Scope fence, on wp/<name> branches only: every changed path must be in the
-  brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
+- Scope fence, on op/b3-<name> branches only: every changed path must be in
+  the brief docs/b3/briefs/<name>.md on b3. Its ```paths block lists the paths. A
   listed path also covers the matching tests/ paths, and every file the brief
   names under docs/ is covered. A docs name counts only when it
   has a file extension. The plan doc, the approval record, the lead's board,
-  audit log and blocked.md, docs/b2/briefs/ and the builder input files in
-  docs/b2/inputs/ belong to the lead, so no branch may change them.
+  audit log and blocked.md, the briefs/ and the builder input files in inputs/,
+  under docs/b2 and docs/b3, belong to the lead, so no branch may change them.
   pyproject.toml and uv.lock may change only to remove lines, which is how a
   dependency removal looks, or to add lines that name an approved dependency.
 
@@ -72,7 +72,7 @@ SHARD_TAIL = 400
 OUTPUT_NAME = ".fast-checks.txt"
 SLOT_DIR = Path.home() / "projects/neo4j-field/semantic-pharma-b3-scratch/check-slots"
 LEAD_BRANCH = "b3"
-BUILDER_PREFIX = "wp/"
+BUILDER_PREFIX = "op/b3-"
 TEST_RATIO = 1.2
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
 # The user approved certifi as a declared dependency in the BLK-18 ruling.
@@ -85,6 +85,12 @@ NEVER_FENCED = (
     "docs/b2/blocked.md",
     "docs/b2/briefs/",
     "docs/b2/inputs/",
+    "docs/b3/approval.md",
+    "docs/b3/board.md",
+    "docs/b3/audit-log.md",
+    "docs/b3/blocked.md",
+    "docs/b3/briefs/",
+    "docs/b3/inputs/",
 )
 KIT_DIRS = ("scripts/b2", "scripts/live", ".claude/hooks")
 PYTEST = ("uv", "run", "pytest", "-q")
@@ -127,7 +133,7 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
 WARN_ONLY = {("semantic", "tests")}
 WARNING = " (warning)"
 B2_OVER_BUDGET = (
-    "the merged branches together go over: do not push b2, log the call on the "
+    "the merged branches together go over: do not push b3, log the call on the "
     "board, and the next branch for that package cuts lines"
 )
 PACKAGE = re.compile(r"(src|tests)/(?:pharma_([a-z]+)|(scripts))[/_]")
@@ -361,7 +367,7 @@ def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     ]
     if branch.startswith(BUILDER_PREFIX):
         name = branch.removeprefix(BUILDER_PREFIX)
-        rel = f"docs/b2/briefs/{name}.md"
+        rel = f"docs/b3/briefs/{name}.md"
         try:
             brief = git(root, "show", f"{LEAD_BRANCH}:{rel}")
         except subprocess.CalledProcessError:

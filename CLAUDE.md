@@ -1,6 +1,6 @@
 # Agent rules for B3
 
-These rules apply to every session in the B3 worktree: the lead, every builder, reviewer, question author and key checker. The plan is `docs/plans/fix-benchmarking-plan.md` and the proposal is `docs/plans/fix-benchmarking.md`. The operator approved both once, with the setup files pinned in `docs/b2/approval.md`.
+These rules apply to every session in the B3 worktree: the lead, every builder, reviewer, question author and key checker. The plan is `docs/plans/fix-benchmarking-plan.md` and the proposal is `docs/plans/fix-benchmarking.md`. The operator approved both once, with the setup files pinned in `docs/b3/approval.md`.
 
 ## Key requirements
 
@@ -13,7 +13,7 @@ These rules apply to every session in the B3 worktree: the lead, every builder, 
 
 ### Stages
 
-- B3 runs in stages of about 5 hours, as the plan's Stages section says. At each stage end the lead commits `docs/b2/stages/stage-<name>.md` and goes on by itself.
+- B3 runs in stages of about 5 hours, as the plan's Stages section says. At each stage end the lead commits `docs/b3/stages/stage-<name>.md` and goes on by itself.
 - The lead stops only when every track left waits on the operator. It then writes the stage name, such as O2, to `runs-local/b3/stage-stop` and stops. The operator answers and restarts it with `uv run python scripts/b2/launch.py next`.
 
 ### Keep the implementation simple and in scope
@@ -22,7 +22,7 @@ These rules apply to every session in the B3 worktree: the lead, every builder, 
 - Write the least code that meets the brief's acceptance rules. A maintained library or stock tool beats hand-written code.
 - Each acceptance rule gets one test. Edge cases of one rule go in one table-driven test. A review fix extends an existing test. One-off scripts get no tests.
 - Add no option, flag, setting, abstraction or process code that the plan does not name.
-- The fast check holds a line budget ratchet and a scope fence. The approval record gives the budgets, and each brief in `docs/b2/briefs/` lists the paths its branch may touch.
+- The fast check holds a line budget ratchet and a scope fence. The approval record gives the budgets, and each brief in `docs/b3/briefs/` lists the paths its branch may touch.
 
 ## Roles
 
@@ -33,7 +33,7 @@ These rules apply to every session in the B3 worktree: the lead, every builder, 
 
 ## Questions and blocks
 
-- There are no dialogs and no sem1. The lead decides every block itself, logs the call on the board and carries on. Only a hard limit under Stop rules goes to `docs/b2/blocked.md`, as one entry. Work goes on in every track that does not depend on it.
+- There are no dialogs and no sem1. The lead decides every block itself, logs the call on the board and carries on. Only a hard limit under Stop rules goes to `docs/b3/blocked.md`, as one entry. Work goes on in every track that does not depend on it.
 - The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope is the lead's call, logged on the board.
 - Never edit memory, user settings or any setup file pinned in the approval record.
 
@@ -85,7 +85,7 @@ The lead stops a track and writes one `blocked.md` entry only for these hard lim
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
 - The gate is the local fast check plus a green CI run on the pushed tip. The local check is `uv run python scripts/b2/fast_checks.py < /dev/null`. It runs ruff check, the format check, strict mypy on the kit folders, the import contracts, the line budgets and the scope fence. It runs no pytest. The CI test shards run the full suite on the pushed tip. It writes `.fast-checks.txt`. Exit 3 means no check slot came free, so run it again.
-- CI runs every check and the whole suite on each push of `b3` or an `op/b3-<name>` branch. Full mypy runs only in its stage mypy job, on a `b3` push that adds or changes a file in `docs/b2/stages/`. `uv run python scripts/b2/ci_wait.py <branch> <full sha> < /dev/null` waits for that run and prints the result. It has its own deadline, so run it in the background with no `timeout`. Exit 0 is green, 1 is red, 3 is no run found and 124 is no result in time. Never pass `--full`, because CI runs the whole suite.
+- CI runs every check and the whole suite on each push of `b3` or an `op/b3-<name>` branch. Full mypy runs only in its stage mypy job, on a `b3` push that adds or changes a file in `docs/b3/stages/`. `uv run python scripts/b2/ci_wait.py <branch> <full sha> < /dev/null` waits for that run and prints the result. It has its own deadline, so run it in the background with no `timeout`. Exit 0 is green, 1 is red, 3 is no run found and 124 is no result in time. Never pass `--full`, because CI runs the whole suite.
 - A test checks behavior, not only that IDs or keys exist.
 - Do not add a regex to handle one more answer wording.
 - Docker tests wait until B1 ends. Run one container at a time, after `docker ps` shows none.
