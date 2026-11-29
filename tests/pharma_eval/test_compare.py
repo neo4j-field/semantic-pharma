@@ -97,8 +97,8 @@ OTHER += [("fraction", "12.5%", True), ("bare", "12.5", True), ("bare", "Q12.5",
 OTHER += [("n", "4,217 of 5,000", False), ("bare", "\N{MINUS SIGN}12.5", False)]
 # A scale word after the number reads no number. A number key reads a text member.
 OTHER += [("twelve", "12 thousand", False), ("twelve", "12 Million", False)]
-OTHER += [("twelve", "12 units", True), ("count", "4217.0", True)]
-OTHER += [("count", "4,217", True), ("count", "4217 units", False), ("code", "2", False)]
+OTHER += [("twelve", "12 units", True), ("count", "4217.0", True), ("code", "2", False)]
+OTHER += [("count", "4,217", True), ("count", "4217 units", False)]
 # An ISO date key matches that date at midnight, as a Databricks TIMESTAMP gives it.
 OTHER += [("due", "2026-03-31 00:00:00", True), ("due", "2026-03-31T00:00:00", True)]
 OTHER += [("due", "2026-03-31 13:00:00", False), ("due", "2026-04-01", False)]
