@@ -22,7 +22,9 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 **What is left, 19:20Z:**
 - **Merged:** `eval-budget-2`, the three metric branches, `stage-mypy-1` and `semantic-budget` (`c659f5e2`).
 - **In flight:** `uc-context`, the only open branch, at `4cc3533f`. It is under review, and its CI run 46300115564 is running. The merge needs APPROVED, and the only failure must be the waived ratio line.
-- **Clean stop (toq, 19:20Z):** The offline time is about 22:00Z. No new builder starts after 20:00Z, and no fix round after 21:00Z. 21:00Z to 22:00Z is the stage-end full run and the O4 stage file. Lead-only docs work may go on until 21:00Z if it is committed and pushed. A builder still out at a cutoff commits, pushes and stops.
+- **Clean stop (toq, 19:22Z, replaces 19:20Z):** The offline time is about 03:00Z on 2026-11-30. New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. A builder still out at a cutoff commits, pushes and stops.
+- **Next, in plan order:** `uc-context`, the design file, the pre-registration draft, the harness code briefs for the new arms, then the open backlog fixes. The question pool starts only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session.
+- **Stage O4:** It started at 17:07Z, so its checkpoint falls at about 22:00Z. That checkpoint gets its own green full run and stage file. A new stage O5 then runs to the 03:00Z stop.
 
 **Earlier, for tonight's clean stop (16:52Z):** The O3 stage end is written in `docs/b3/stages/stage-O3.md`, and full run 46286131131 on `bee0d30c` is green. No builder or reviewer is out. `lenient-wire` and `parse-compare` merged in `3579801b`. The metric branches `context-cost`, `context-ratios` and `context-precision` wait on the `eval` budget ask. Item 19 is not briefed. In Phase 4, fix 1's brief `uc-context` is in plan section 8 for the user's go. It also needs a `semantic` budget ruling and an input-form ruling from toq and olliz. The diagnosis waits for seq. See the 16:32Z calls below.
 
@@ -295,6 +297,7 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:24Z `uc-context` CI run 46300115564 on `4cc3533f`: Tests 0 to 4 are all green. Checks failed, and its log shows only `FAIL test ratio: adds 226 test lines for 148 source lines, cap 1.2`. That meets the waiver ruling. The merge waits on the review.
 - 2026-11-29T19:19Z `uc-context` at `4cc3533f`. The builder merged `b3` at `44da8e3f` cleanly and pushed, and CI run 46300115564 is in progress.
   - **Return check by hand:** `ci_wait.py` always runs the return check on `op/b3-` branches and needs `.fast-checks.txt` to end CLEAN, so a waived branch can never pass it. It exited 5 for the builder, on the waived ratio and on the asked merge with no `--reviewed`. So the lead checked by hand:
     - The branch ref is at `4cc3533f`.
