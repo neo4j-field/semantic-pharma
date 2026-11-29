@@ -35,6 +35,11 @@ def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
     assert cw.BRANCH.fullmatch("op/b3-x")
     assert "holds\nthe b3 tip" in str(cw.__doc__)
     assert str(cw.__doc__).startswith("Wait for the B3 CI run")
+    doc = " ".join(str(cw.__doc__).split())
+    assert "builders merge b3 only when the lead asks" in doc
+    assert "a clean merge of b3: two parents, the second on b3" in doc
+    assert "the run of .github/workflows/b3.yml" in doc
+    assert "b2" not in doc.replace("scripts/b2/", "")
     for name in ("b2", "wp/x", "op/x", "op/b2-x"):
         assert not cw.BRANCH.fullmatch(name), name
 
@@ -200,13 +205,20 @@ def _wait_timed(gh: FakeGh) -> tuple[int, list[str], list[float]]:
 
 
 @pytest.mark.parametrize(
-    ("stderr", "reset", "nap", "until"),
-    [(RATE_403, NOW + 4000, 3700, "09:01:40Z"), (RATE_429, NOW + 10, 15, "08:00:15Z")],
+    ("stderr", "reset", "chunks", "until"),
+    [
+        # 3700 s in 300 s chunks, so the log gains a line every 5 minutes.
+        (RATE_403, NOW + 4000, [300] * 12 + [100], "09:01:40Z"),
+        # A reset that is near or past still waits one poll.
+        (RATE_429, NOW + 10, [60], "08:01:00Z"),
+        (RATE_403, NOW - 100, [60], "08:01:00Z"),
+    ],
 )
 def test_a_rate_limit_sleeps_until_the_reset_without_counting(
-    stderr: str, reset: int, nap: float, until: str
+    stderr: str, reset: int, chunks: list[float], until: str
 ) -> None:
     assert cw.POLL_S == 60
+    assert cw.SLEEP_CHUNK_S == 300
     gh = FakeGh(
         lists=[(1, stderr), (0, json.dumps([_row()]))],
         views=[(0, _view("completed", "success", []))],
@@ -214,8 +226,24 @@ def test_a_rate_limit_sleeps_until_the_reset_without_counting(
     )
     code, logged, slept = _wait_timed(gh)
     assert code == cw.GREEN
-    assert slept == [nap]
+    assert slept == chunks
     assert logged[0] == f"rate limited, remaining 0, sleeping until {until}"
+    still = f"rate limited, still sleeping until {until}"
+    assert logged[1 : 1 + len(chunks)] == [still] * len(chunks)
+    assert not any("gh failed" in line for line in logged)
+
+
+def test_a_secondary_limit_waits_one_poll_not_the_core_reset() -> None:
+    gh = FakeGh(
+        lists=[(1, RATE_429), (0, json.dumps([_row()]))],
+        views=[(0, _view("completed", "success", []))],
+        limits=[(0, _limit(4000, NOW + 3000))],
+    )
+    code, logged, slept = _wait_timed(gh)
+    assert code == cw.GREEN
+    assert slept == [cw.POLL_S]
+    want = f"secondary rate limit, core remaining 4000, sleeping {cw.POLL_S}s"
+    assert logged[0] == want
     assert not any("gh failed" in line for line in logged)
 
 
@@ -318,7 +346,7 @@ def _b2_moves(repo: Path, name: str = "more.txt", text: str = "more\n") -> None:
 
 def _check(repo: Path, reviewed: str | None = None) -> tuple[list[str], bool]:
     tip = _git(repo, "rev-parse", "op/b3-x")
-    return cw.return_failures(repo, cw.Commit("op/b3-x", tip), reviewed), cw.holds_b2(
+    return cw.return_failures(repo, cw.Commit("op/b3-x", tip), reviewed), cw.holds_lead(
         repo, tip
     )
 
@@ -358,7 +386,11 @@ def test_a_b2_merge_the_lead_did_not_ask_for_fails(repo: Path) -> None:
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, holds) = _check(repo)
     assert holds
-    assert any("merge the lead did not ask for" in f for f in failures)
+    assert any("did not ask for; merge b3 only when asked" in f for f in failures)
+    # The helpers name the lead branch, not B2.
+    assert not hasattr(cw, "holds_b2")
+    assert not hasattr(cw, "clean_b2_merge")
+    assert not cw.clean_lead_merge(repo, _git(repo, "rev-parse", "HEAD^1"))
 
 
 def test_clean_b2_merges_after_the_reviewed_tip_pass(repo: Path) -> None:
@@ -383,11 +415,11 @@ def test_a_merge_with_an_edit_or_a_new_commit_after_review_fails(repo: Path) -> 
     _git(repo, "commit", "-q", "--no-edit")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, _) = _check(repo, reviewed)
-    assert any("is not a clean merge of b2" in f for f in failures), failures
+    assert any("is not a clean merge of b3" in f for f in failures), failures
     _commit(repo, "extra.txt", "x\n")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, _) = _check(repo, reviewed)
-    assert any("is not a clean merge of b2" in f for f in failures), failures
+    assert any("is not a clean merge of b3" in f for f in failures), failures
 
 
 def test_a_merge_of_another_branch_fails(repo: Path) -> None:
@@ -398,7 +430,7 @@ def test_a_merge_of_another_branch_fails(repo: Path) -> None:
     _git(repo, "merge", "-q", "--no-edit", "side")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, _) = _check(repo, reviewed)
-    assert any("is not a clean merge of b2" in f for f in failures), failures
+    assert any("is not a clean merge of b3" in f for f in failures), failures
 
 
 def test_a_reviewed_tip_off_the_branch_fails(repo: Path) -> None:

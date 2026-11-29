@@ -483,8 +483,13 @@ def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
         "track L",
         "track Q",
         "track R",
+        "regenerate_data.py",
+        "L5",
     ):
         assert duty not in lead, duty
+    data = "- **Data:** Builders never write under `data/`. Each new worktree's"
+    assert f"\n{data} `data/manifest.json` links to this tree's.\n" in lead
+    assert "with a name such as O2, and commit it on `b3`" in lead
     pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
     assert lead.count(pointer) == 4
     assert f"\n- **On B1:** {pointer}\n" in lead
