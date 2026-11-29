@@ -250,8 +250,8 @@ def _genie_scores(d: Path, *flag: str) -> dict[str, str]:
     transcripts, own has Genie SQL and w is arm W."""
     shutil.copytree(GENIE_RUNS, d)
     _extract_all(d)
-    schemas = str(_schema_files(d / "h/schemas", ["Q1"]))
-    assert score_main(["scores", "--results-dir", str(d), *_hashed(schemas), *flag]) == 0
+    schemas = _hashed(_schema_files(d / "h/schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", str(d), *schemas, *flag]) == 0
     columns = (*COLUMNS[-2:], "crossing", "first_sql_ok", "sql_origins")
     rows = read_scores(d / "scores.csv")
     return {r["run_id"]: " ".join(r[c] or "-" for c in columns) for r in rows}

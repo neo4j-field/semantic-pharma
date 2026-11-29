@@ -165,12 +165,13 @@ def score_row(
     return {column: _cell(row.get(column)) for column in SCORES_COLUMNS}
 
 
-def write_scores(
+def write_scores(  # noqa: PLR0913
     path: Path,
     records: Iterable[RunRecord],
     schemas: Schemas,
     extracts: Mapping[str, Extraction],
     audits: Mapping[str, Mapping[str, Any]],
+    *,
     genie: Mapping[str, Sent] = {},
 ) -> list[dict[str, Any]]:
     """Write scores.csv. schemas is keyed by question id, the rest by run id."""

@@ -126,8 +126,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
     extracts = scores.read_extracts(d / "extract.jsonl")
     audits, h = scores.read_jsonl(d / "audit.jsonl"), args.query_history_csv
     genie = scoring_files.genie_history(d, records, _history_csv(h)) if h else {}
-    found = extracts, audits, genie
-    rows = scores.write_scores(d / "scores.csv", records, schemas, *found)
+    found = schemas, extracts, audits
+    rows = scores.write_scores(d / "scores.csv", records, *found, genie=genie)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return common.EXIT_OK
 
