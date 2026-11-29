@@ -435,8 +435,6 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
 
 
 def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
-    """The report, with run n of each question in replicate sections[n - 1] of
-    batch B<batches[n - 1]>, which starts on day n."""
     rows = _rows(strict)
     for row in rows:
         n = int(row["run_id"][-1])
@@ -482,7 +480,9 @@ SIM = {
     "layer_calls": "0 2 - 1 3 0 2",
     "first_data_turn": "- 2 - 1 4 3 2",
 }
-LOWER, PART = report.D_NOTE.format(20, 40), report.PARTIAL.format(10, 20)
+LOWER = "20 of 40 arm D runs have no recorded Genie SQL, so arm D's SQL-quality counts "
+PART = "10 of 20 arm D cross-source runs have crossing unknown, because their Genie "
+LOWER, PART = LOWER + "are a lower bound", PART + "SQL was not recorded"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality-and-safety by-group-and-author "
 EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
@@ -545,11 +545,11 @@ GENIE_NO = "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.
 GENIE_NO += "0.000 | 0.000 |\n\nNo arm D"
 SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
 SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
-SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17"
+SPEC_T += "rank | 2 | 3 |\n\n2 of 42 facts are spec facts, 4.8 percent. The live key "
+SPEC_T += "check skips these facts.\n\n## Table 17"
 
 
 def _sim() -> str:
-    """The SIM cells on strict W 1, D 1 on S01-S20 and N 0 with 2 runs on S01-S20."""
     rows = _rows({"W": [[1]] * 40, "D": _halves([1], [0]), "N": _halves([0, 0], [0])})
     for row in rows:
         band = (int(row["question"][1:]) - 1) // 10
