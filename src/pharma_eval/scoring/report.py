@@ -34,7 +34,6 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
-- Table 15: per fact type, how often the two extractions agree on the sampled runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
@@ -47,7 +46,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 import numpy as np
 import yaml
@@ -57,8 +56,7 @@ from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
 from pharma_eval.records import FAILURES, Arm, read_runs
-from pharma_eval.scoring.answer_schema import Fact, FactType
-from pharma_eval.scoring.compare import fact_holds
+from pharma_eval.scoring.answer_schema import Fact
 from pharma_eval.scoring.scores import latest_runs, needs_extract, read_extracts
 from pharma_eval.scoring.scoring_files import questions
 
@@ -125,8 +123,6 @@ NO_SPEC = "No scored question has a `key_source: spec` fact."
 SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
 T17, T19 = ("## Agreement, all 180 runs", "**Two readings:**"), "**Table 19 lines:**"
 NO_ITEM = "No item is listed as one a platform cannot express."
-SAMPLE_FILE = "extract-sample.jsonl"  # the second extractor's rows
-NO_SAMPLE = f"No {SAMPLE_FILE}, so no second extraction to compare."
 P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
 GO_HEAD = ["phase", "rule", "result", "reason"]
 Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
@@ -523,22 +519,6 @@ def _sql_tables(rows: Rows) -> list[str]:
     return lines + _table([*head, "note"], safety)
 
 
-def table_15(d: Path, rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
-    """Per fact type, the run and fact pairs of the scored runs with a row in both
-    extract files, and the share whose fact holds under both or under neither."""
-    lines = ["", "## Table 15: extractor agreement", ""]
-    if not (path := d / SAMPLE_FILE).exists():
-        return [*lines, NO_SAMPLE]
-    one, two = read_extracts(d / "extract.jsonl"), read_extracts(path)
-    agree: dict[str, list[bool]] = {t: [] for t in get_args(FactType)}
-    for run, qid in ((r["run_id"], r["question"]) for r in rows if r["run_id"] in two):
-        for fact in tags[qid].answer_schema if run in one else ():
-            held = [fact_holds(fact, e[run].values.get(fact.name)) for e in (one, two)]
-            agree[fact.type].append(held[0] == held[1])
-    body = [[t, len(a), _mean(a)] for t, a in agree.items()]
-    return lines + _table(["fact type", "pairs", "agree"], body)
-
-
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
     """The go rules section, per plan phase with records in d, and a line per failed
     rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
@@ -548,8 +528,8 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     only: the mean cost a run, with the priced extraction usage, is at most $0.37.
     G6: every attempt records the manifest's hash.
     """
-    records = read_runs(path := d / "runs.jsonl")
-    finished = finished_ids(path)
+    records = read_runs(runs := d / "runs.jsonl")
+    finished = finished_ids(runs)
     extracts = read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())

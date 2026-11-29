@@ -19,7 +19,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
-from pytest import CaptureFixture, MonkeyPatch
 
 from pharma_eval.records import RunRecord, append_run
 from pharma_eval.scoring.answer_schema import AnswerSchema
@@ -126,8 +125,9 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
     _files(results, h1, Inputs(question=HOLD_Q, messages=UNSCANNED))
     fact = {"name": "n", "type": "boolean", "tolerance": "exact", "key": True}
     fact |= {"weight": "main", "key_source": "spec", "prompt": "Holds?"}
-    data = {"answer_schema": [fact], "forbidden_tables": []}
-    schema = AnswerSchema.model_validate(data)
+    schema = AnswerSchema.model_validate(
+        {"answer_schema": [fact], "forbidden_tables": []}
+    )
     row = {"values": {"n": True}, "failed": [], "calls": 1, "usage": {}}
     rows = [row | {"run_id": run_id} for run_id in (EVAL_ID, HOLD_ID)]
     write_jsonl(results / "extract.jsonl", rows)
@@ -179,7 +179,10 @@ def _rewrite_runs(results: Path, *records: RunRecord) -> None:
 
 @pytest.mark.parametrize("question", [PUBLIC_Q, f"{SHARED_VALUE} and {PUBLIC_Q}"])
 def test_a_clean_batch_passes(
-    tmp_path: Path, capsys: CaptureFixture[str], monkeypatch: MonkeyPatch, question: str
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    question: str,
 ) -> None:
     # A shared key value and the public question's shingles are not holdout-only.
     code, out = _audit(_batch(tmp_path, Inputs(question=question)), capsys, monkeypatch)
@@ -194,8 +197,9 @@ def test_tool_output_and_agent_messages_are_not_scanned(
     # in a query result or an answer is shared data.
     args = _batch(tmp_path, Inputs(messages=UNSCANNED))
     leaky = replace(_record(EVAL_ID, qid="Q1"), final_answer=UNSCANNED)
-    hold = replace(_record(HOLD_ID, qid="H1"), holdout=True)
-    _rewrite_runs(tmp_path / "B1", leaky, hold)
+    _rewrite_runs(
+        tmp_path / "B1", leaky, replace(_record(HOLD_ID, qid="H1"), holdout=True)
+    )
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 0
     assert out.splitlines()[-1] == "PASS"
@@ -304,14 +308,18 @@ def _label(field: str) -> str:
 
 FIELDS = ["system", "question", "tools"]
 SHINGLE = "the violet capsule order total for each pharmacy"
-VALUES = [(v, "values 1, exact texts 0,") for v in (*HOLD_VALUES, G_VALUE)]
-VALUES += [(HOLD_LABEL, "values 1, exact texts 1,")]
-VALUES += [(SHINGLE, "values 0, exact texts 0, shingles 2, ids 0")]
-VALUES += [("H1", "values 0, exact texts 0, shingles 0, ids 1")]
 
 
 @pytest.mark.parametrize("field", FIELDS)
-@pytest.mark.parametrize(("value", "counts"), VALUES)
+@pytest.mark.parametrize(
+    ("value", "counts"),
+    [
+        *[(v, "values 1, exact texts 0,") for v in (*HOLD_VALUES, G_VALUE)],
+        (HOLD_LABEL, "values 1, exact texts 1,"),
+        (SHINGLE, "values 0, exact texts 0, shingles 2, ids 0"),
+        ("H1", "values 0, exact texts 0, shingles 0, ids 1"),
+    ],
+)
 def test_holdout_content_in_an_agent_input_fails(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -332,7 +340,10 @@ def test_holdout_content_in_an_agent_input_fails(  # noqa: PLR0913, PLR0917
 
 @pytest.mark.parametrize("value", [*HOLD_VALUES, G_VALUE])
 def test_a_single_value_in_a_published_file_is_not_a_finding(
-    tmp_path: Path, capsys: CaptureFixture[str], monkeypatch: MonkeyPatch, value: str
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
 ) -> None:
     # A short number in a score or a count matches by chance.
     args = _batch(tmp_path)
@@ -343,11 +354,15 @@ def test_a_single_value_in_a_published_file_is_not_a_finding(
     assert out.splitlines()[-1] == "PASS"
 
 
-# "quarter" is in the public question, "count" in the public check text.
-LEAVES = [("quarter", False), ("count", False), ("harbourmaster", True)]
-
-
-@pytest.mark.parametrize("case", LEAVES)
+@pytest.mark.parametrize(
+    "case",
+    [
+        # "quarter" is in the public question, "count" in the public check text.
+        ("quarter", False),
+        ("count", False),
+        ("harbourmaster", True),
+    ],
+)
 def test_a_key_value_in_a_public_question_or_check_text_is_not_holdout_only(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -356,12 +371,16 @@ def test_a_key_value_in_a_public_question_or_check_text_is_not_holdout_only(
 ) -> None:
     leaf, flagged = case
     args = _batch(tmp_path, Inputs(question=f"{PUBLIC_Q} {leaf}"))
-    key = {"H1": {"value": HOLD_VALUES[0], "extra": [leaf]}}
-    _write_key(tmp_path / "holdout_key.json", key)
+    _write_key(
+        tmp_path / "holdout_key.json",
+        {"H1": {"value": HOLD_VALUES[0], "extra": [leaf]}},
+    )
     code, out = _audit(args, capsys, monkeypatch)
     dropped = 0 if flagged else 1
-    why = f"({dropped} dropped as public question or check text)"
-    assert f"holdout-only key values {2 - dropped} {why}" in out
+    assert (
+        f"holdout-only key values {2 - dropped} ({dropped} dropped as public "
+        "question or check text)"
+    ) in out
     if flagged:
         assert code == 1
         assert f"{_label('question')}: holdout-only values 1," in out
@@ -385,8 +404,9 @@ def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
     # An eval row's cell names its own key's tables. A holdout check
     # text that names the same public table does not make that text holdout-only.
     args = _batch(tmp_path)
-    check = HOLDOUT_YAML.replace(HOLD_CHECK, f"{HOLD_CHECK} from {TABLE}")
-    (tmp_path / "holdout.yaml").write_text(check)
+    (tmp_path / "holdout.yaml").write_text(
+        HOLDOUT_YAML.replace(HOLD_CHECK, f"{HOLD_CHECK} from {TABLE}")
+    )
     entry: dict[str, object] = {"value": SHARED_VALUE}
     if in_public_key:
         entry["must_not_use"] = [TABLE]

@@ -1,4 +1,4 @@
-# The second extractor: eval/config/harness.yaml with the Sonnet model and prices.
+# The second extractor: eval/config/harness.yaml with Sonnet's model and prices (USD per million tokens).
 model: claude-sonnet-5-5
 effort: high
 max_turns: 25
@@ -6,7 +6,6 @@ max_tokens: 16000
 thinking_display: summarized
 llm:
   endpoint: system.ai.claude-sonnet-5-5
-# USD per million tokens.
 prices:
   input: 2.0
   output: 10.0

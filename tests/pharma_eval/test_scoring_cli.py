@@ -12,15 +12,14 @@ from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
 from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
-from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import SAMPLE_FILE, Tags, question_tags
-from pharma_eval.scoring.scores import read_jsonl, write_jsonl
+from pharma_eval.scoring.report import question_tags
+from pharma_eval.scoring.scores import SAMPLE_FILE, read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
 from .scores_fixtures import TAGS, _record
-from .test_extract import _LLM, GOOD, OUTAGE, _fact
+from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _schema_files
 
 KEY_TEXT = "KEY-TEXT-7"
@@ -157,9 +156,8 @@ SONNET_ROW |= {"model": (SONNET := "system.ai.claude-sonnet-5-5")}
 def test_extract_sample_draws_8_runs_per_section_and_arm(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, calls: int
 ) -> None:
-    """A group under 8 gives all its runs, never the infra run. A second folder with
-    the same records draws the same runs, past an extract.jsonl it never reads or
-    writes, and past the drawn runs that have a row."""
+    """A group under 8 gives all its runs, never the infra run. A rerun draws the same
+    runs, skips the drawn runs with a row, and never reads or writes extract.jsonl."""
     monkeypatch.chdir(root)
     llm = _LLM([GOOD] * 60)
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
@@ -187,36 +185,6 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     assert score_main(["extract", *args.split(), str(second)]) == EXIT_OK
     assert (read_jsonl(second / SAMPLE_FILE), len(llm.requests)) == (drawn, calls)
     assert read_jsonl(second / "extract.jsonl") == before
-
-
-FOUR = [_fact("v", "value", 4217), _fact("s", "set", ["LOT-ZZ1"])]
-FOUR += [_fact("r", "ranked_list", ["LOT-ZZ2", "LOT-ZZ3"]), _fact("b", "boolean", True)]
-KEYED = {"v": 4217, "s": ["LOT-ZZ1"], "r": ["LOT-ZZ2", "LOT-ZZ3"], "b": True}
-TYPES = ["value", "set", "ranked_list", "boolean"]
-T15 = [({"s": ["LOT-ZZ1"]}, "1.000"), ({"s": ["LOT-ZZ9"]}, "0.500"), (None, "")]
-
-
-@pytest.mark.parametrize(("second", "share"), T15, ids=["agree", "set differs", "none"])
-def test_table_15_gives_the_agreement_per_fact_type(
-    tmp_path: Path, second: dict[str, object] | None, share: str
-) -> None:
-    """Run r2's facts fail under both extractions, which is agreement. A row with no
-    scores row or no row in the other file is left out."""
-    doc = TAGS["S01"].model_dump(mode="json") | {"answer_schema": FOUR}
-    tags = {"Q1": Tags.model_validate(doc)}
-    rows = [{"run_id": i, "question": "Q1"} for i in ("r1", "r2")]
-    base = DONE_ROW | {"usage": {}}
-    one = [base | {"run_id": "r1", "values": KEYED}, base | {"run_id": "r2"}]
-    write_jsonl(tmp_path / "extract.jsonl", [*one, base | {"run_id": "r3"}])
-    if second is not None:
-        two = [one[0] | {"values": KEYED | second}, one[1], base | {"run_id": "r4"}]
-        write_jsonl(tmp_path / SAMPLE_FILE, two)
-    lines = report.table_15(tmp_path, rows, tags)
-    body = [f"| {t} | 2 | {share if t == 'set' else '1.000'} |" for t in TYPES]
-    head = ["| fact type | pairs | agree |", "|---|---|---|"]
-    want = [*head, *body] if share else [report.NO_SAMPLE]
-    assert lines == ["", "## Table 15: extractor agreement", "", *want]
-    assert not any(k in "\n".join(lines) for k in ("4217", "LOT-ZZ"))
 
 
 def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None:

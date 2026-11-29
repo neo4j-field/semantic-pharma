@@ -51,7 +51,7 @@ from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
-SAMPLE = 8  # the runs a phase, section and arm give the second extractor
+SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
 Schema = tuple[AnswerSchema, RouteKey | None]
 Schemas = Mapping[str, Schema]
 
