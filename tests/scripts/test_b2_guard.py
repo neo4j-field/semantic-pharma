@@ -48,7 +48,7 @@ BASH_CASES = [
     ("env A=1 codex exec hi", LEAD, None, True),
     ("sh -c 'codex exec hi'", LEAD, None, True),
     ("cd /tmp && ug codex exec", LEAD, None, True),
-    (f"{LEAD}/scripts/b2/codex-run.sh key {SEALED}/briefs/k1.md", LEAD, None, False),
+    (f"{LEAD}/scripts/b2/codex-run.sh key {SEALED}/briefs/k1.md", LEAD, None, True),
     ("git add .", LEAD, None, True),
     ("git add -A", LEAD, None, True),
     ("git add -u", LEAD, None, True),

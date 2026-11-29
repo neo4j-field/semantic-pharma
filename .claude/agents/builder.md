@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Builds one B2 change on branch op/b3-<name> in its own worktree from a brief in docs/b2/briefs/, proves it with the fast check and CI, and returns the branch and tip SHA for review.
+description: Builds one B3 change on branch op/b3-<name> in its own worktree from a brief in docs/b2/briefs/, proves it with the fast check and CI, and returns the branch and tip SHA for review.
 disallowedTools: Agent
 isolation: worktree
 skills:

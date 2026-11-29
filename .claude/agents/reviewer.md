@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews one B2 branch at one tip SHA against its brief and merge base, for bugs, scope and simplicity. Read only. Returns APPROVED or CHANGES REQUESTED.
+description: Reviews one B3 branch at one tip SHA against its brief and merge base, for bugs, scope and simplicity. Read only. Returns APPROVED or CHANGES REQUESTED.
 tools: Read, Grep, Glob, Bash
 isolation: worktree
 skills:

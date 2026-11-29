@@ -88,14 +88,17 @@ They also hold the rules a pattern cannot express:
   word after the action.
 - File tools: a Grep or Glob root that holds runs-local/ is blocked, like a
   recursive Bash search.
-- Codex runs only through scripts/b2/codex-run.sh. A command whose command
-  word is `ug` or `codex`, after env assignments and wrappers such as
-  `timeout`, is blocked. Paths that hold the word, such as codex-run.sh, pass.
+- Codex does not run on b3. A command whose command word is `ug` or `codex`,
+  after env assignments and wrappers such as `timeout`, is blocked, and so is
+  a run of codex-run.sh or codex-readcheck.sh, by name, for every caller.
 - Python runs only the fixed scripts under scripts/b2/ and scripts/live/ of
   the lead's worktree, a builder worktree or the author view. No `python -c`,
   `-m`, stdin or other files, because dontAsk lets some of those through.
-- Live scripts run only after the B1 done marker exists, from the lead's
-  worktree, on `b3`, with no local change under `scripts/live/`.
+- Live scripts and `pharma-bench run` never run on b3, whatever markers exist.
+- The B2 fence: no caller, the lead included, may name or use the B2 tree or
+  its -wp, -scratch and -sealed folders, by text, by path or with symlinks
+  followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
+  command that names the b2-lead or b2-watcher session is blocked.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
   is blocked. The two authors also run no git.
@@ -138,6 +141,13 @@ WP = BASE / "semantic-pharma-b3-wp"
 SCRATCH = BASE / "semantic-pharma-b3-scratch"
 SEALED_NAME = "semantic-pharma-b3-sealed"
 SEALED = BASE / SEALED_NAME
+B2_ROOTS = tuple(
+    BASE / f"semantic-pharma-b2{n}" for n in ("", "-wp", "-scratch", "-sealed")
+)
+B2_REF = re.compile(r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])")
+B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])")
+TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])")
+CODEX_SCRIPTS = {"codex-run.sh", "codex-readcheck.sh"}
 AUTHOR_VIEW = WP / "author-view"
 AUTHOR_VENV = WP / "author-venv"
 RUNS_LOCAL = MAIN_TREE / "runs-local"
@@ -899,18 +909,6 @@ def check_python(words: list[str], cwd: Path) -> None:
         block("python runs only the fixed scripts in scripts/b2/ and scripts/live/")
 
 
-def check_live(cwd: Path) -> None:
-    """A live script runs only after B1, from a clean lead tree on b3."""
-    if not B1_DONE.exists():
-        block("live scripts wait for the B1 done marker")
-    if not in_tree(cwd, LEAD_TREE):
-        block("live scripts run only from the lead's worktree")
-    if current_branch(cwd) != LEAD_BRANCH:
-        block("live scripts run only on b3")
-    if git_out(cwd, "status", "--porcelain", "--", LIVE_DIR) != "":
-        block("scripts/live/ has a local change, so no live script runs")
-
-
 def is_live(words: list[str]) -> bool:
     if words[:2] == ["pharma-bench", "run"]:
         return True
@@ -1129,7 +1127,11 @@ def home_glob(path: Path) -> bool:
 
 
 def check_path(path: Path, agent: str | None) -> None:
-    """The runs-local, secret, home and sealed rules on one path."""
+    """The B2, runs-local, secret, home and sealed rules on one path."""
+    if any(in_tree(path, r) for r in B2_ROOTS) or any(
+        in_tree(path.resolve(), r) for r in B2_ROOTS
+    ):
+        block("B3 sessions may not use the B2 folders")
     if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
         block("commands may not use the main checkout's runs-local/")
     if secret_path(path):
@@ -1162,7 +1164,11 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
 
 
 def check_text(text: str, agent: str | None) -> None:
-    """Rules on raw text: never-list names and the sealed folder."""
+    """Rules on raw text: the B2 fence, never-list names and the sealed folder."""
+    if B2_REF.search(text):
+        block("B3 sessions may not use the B2 folders")
+    if TMUX_WORD.search(text) and B2_SESSION.search(text):
+        block("tmux may not name the b2-lead or b2-watcher session")
     for name in NEVER_TEXT:
         if name in text:
             block(f"commands may not name {name}")
@@ -1228,7 +1234,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if words[0] == "find" and set(words) & FIND_ACTIONS:
         block("find runs no -delete, -exec, -execdir, -ok or -okdir")
     if words[0] in CODEX_WORDS:
-        block("run Codex only through scripts/b2/codex-run.sh")
+        block("Codex does not run on b3")
     if words[0] in CLOUD_TOOLS and set(words) & CLOUD_DELETE_WORDS:
         block("no resource delete or Aura pause; the never list holds")
     if agent in AUTHORS and words[0] == "git":
@@ -1240,7 +1246,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
         check_pinned(ruff_targets(words[1:], cwd), cwd)
     check_python(words, cwd)
     if is_live(words):
-        check_live(cwd)
+        block("live scripts and pharma-bench run do not run on b3")
     if call := git_call(words, cwd):
         check_git_c(words, *call[:2])
         check_git(*call)
@@ -1335,6 +1341,16 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
+def check_codex_script(words: list[str], cwd: Path, redirects: list[Path]) -> None:
+    """No run of codex-run.sh or codex-readcheck.sh, direct or through a shell.
+
+    A redirect target is a segment of its own, and writing one is no run.
+    """
+    script = words[1] if words[0] in SHELLS and len(words) > 1 else words[0]
+    if Path(script).name in CODEX_SCRIPTS and resolve(cwd, script) not in redirects:
+        block("Codex does not run on b3, so the Codex scripts are refused")
+
+
 def check_bash(
     command: str, cwd: Path, agent: str | None, home: Path | None = None
 ) -> None:
@@ -1358,6 +1374,7 @@ def check_bash(
                 check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
+        check_codex_script(words, cwd, redirects)
         if words[0] == "rm":
             check_rm(raw, words, cwd, agent, home)
         if home is not None:

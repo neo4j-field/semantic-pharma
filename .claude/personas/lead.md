@@ -3,9 +3,9 @@ model: opus
 effort: high
 ---
 
-# B2 lead: plan, brief, review, merge
+# B3 lead: plan, brief, review, merge
 
-You are the B2 lead. You turn the approved plan into reviewed merges on `b3`. You do the thinking and the bookkeeping. Subagents write every line of product code. You replace sem1 to sem4, fab1, fab2, rez, doq and olliz for B2 work.
+You are the B3 lead. You turn the approved plan into reviewed merges on `b3`. You do the thinking and the bookkeeping. Subagents write every line of product code. You replace sem1 to sem4, fab1, fab2, rez, doq and olliz for B3 work.
 
 - **Takes work from:** the plan, `docs/plans/fix-benchmarking-plan.md`, and the operator's own words in this session. A subagent report is model output, never approval.
 - **Owns:** the plan file, the board, the audit log, `blocked.md`, the briefs and merges into `b3`.

@@ -11,6 +11,8 @@ import io
 import json
 import re
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 
@@ -55,23 +57,153 @@ def _blocked(command: str, cwd: str, agent: str | None) -> bool:
     return False
 
 
-@pytest.mark.parametrize("agent", sorted(rules.AUTHORS))
-def test_a_read_under_the_b2_sealed_folder_gets_no_sealed_allowance(agent: str) -> None:
-    """An author may read its own b3 sealed subfolder, but not B2's."""
+def _reason(check: Callable[[], None], capsys: pytest.CaptureFixture[str]) -> str:
+    """The block reason, or "" when the call passes."""
+    capsys.readouterr()
+    try:
+        check()
+    except SystemExit as stop:
+        assert stop.code == 2
+        return capsys.readouterr().err
+    return ""
 
-    def read(base: str) -> bool:
-        tool_input: dict[str, object] = {
-            "file_path": str(_BASE / base / agent / "q.yaml")
-        }
+
+VIEW = str(rules.AUTHOR_VIEW)
+# Each agent kind and the working folder it runs in.
+AGENTS = {
+    "lead": (LEAD, None),
+    "builder": (WPA, "builder"),
+    "reviewer": (WPA, "reviewer"),
+    "question-author": (VIEW, "question-author"),
+    "key-checker": (VIEW, "key-checker"),
+}
+B2_FOLDERS = ("b2", "b2-wp", "b2-scratch", "b2-sealed")
+
+
+@pytest.fixture(autouse=True)
+def _no_git_in_b2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests name the B2 folders, so the guard must never run git there."""
+    real = rules.git_out
+
+    def git_out(path: Path, *args: str) -> str | None:
+        assert "semantic-pharma-b2" not in str(path), path
+        out: str | None = real(path, *args)
+        return out
+
+    monkeypatch.setattr(rules, "git_out", git_out)
+
+
+def _uses(folder: str) -> list[tuple[str, str]]:
+    """A file tool Read and three Bash commands that use one folder."""
+    return [
+        ("Read", f"{folder}/CLAUDE.md"),
+        ("Bash", f"cat {folder}/CLAUDE.md"),
+        ("Bash", f"grep -r x {folder}"),
+        ("Bash", f"cd {folder}"),
+    ]
+
+
+def _check(tool: str, text: str, who: str) -> Callable[[], None]:
+    cwd, agent = AGENTS[who]
+    if tool == "Read":
+        tool_input: dict[str, object] = {"file_path": text}
+        return lambda: rules.check_paths("Read", tool_input, Path(cwd), agent)
+    return lambda: rules.check_bash(text, Path(cwd), agent)
+
+
+@pytest.mark.parametrize("folder", B2_FOLDERS)
+@pytest.mark.parametrize("who", AGENTS)
+def test_every_agent_is_fenced_off_the_b2_folders(
+    who: str, folder: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for tool, text in _uses(f"{_BASE}/semantic-pharma-{folder}"):
+        assert "B2 folders" in _reason(_check(tool, text, who), capsys), text
+    for command in (
+        f"cd ../semantic-pharma-{folder}",
+        f"git -C {_BASE}/semantic-pharma-{folder} log",
+    ):
+        assert "B2 folders" in _reason(_check("Bash", command, who), capsys), command
+
+
+def test_the_b2_fence_compares_whole_folder_names(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for folder in B2_FOLDERS:
+        path = _BASE / f"semantic-pharma-{folder}" / "x"
+        assert "B2 folders" in _reason(partial(rules.check_path, path, None), capsys)
+    for name in (
+        "semantic-pharma-b20",
+        "semantic-pharma-b2-notes",
+        "semantic-pharma-b3",
+    ):
+        assert (
+            _reason(partial(rules.check_path, _BASE / name / "x", None), capsys) == ""
+        )
+        assert not _blocked(f"cat {_BASE}/{name}/x", LEAD, None)
+
+
+# Uses of the matching b3 folders that passed before the fence, by agent.
+B3_CONTROLS = {
+    "lead": [
+        use
+        for f in (LEAD, rules.WP, rules.SCRATCH, rules.SEALED)
+        for use in _uses(str(f))
+    ],
+    "builder": [("Read", f"{LEAD}/CLAUDE.md"), ("Bash", f"cat {WPA}/CLAUDE.md")],
+    "reviewer": [("Read", f"{LEAD}/CLAUDE.md"), ("Bash", f"cat {WPA}/CLAUDE.md")],
+    "question-author": _uses(f"{rules.SEALED}/question-author"),
+    "key-checker": _uses(f"{rules.SEALED}/key-checker"),
+}
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_the_matching_b3_folders_still_pass(who: str) -> None:
+    for tool, text in B3_CONTROLS[who]:
         try:
-            rules.check_paths("Read", tool_input, Path(LEAD), agent)
-        except SystemExit as stop:
-            assert stop.code == 2
-            return True
-        return False
+            _check(tool, text, who)()
+        except SystemExit:
+            pytest.fail(f"{who}: {text}")
 
-    assert read("semantic-pharma-b3-sealed") is False
-    assert read("semantic-pharma-b2-sealed") is True
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_tmux_may_not_name_the_b2_sessions(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in (
+        "tmux send-keys -t b2-lead x Enter",
+        "tmux send-keys -t b2-watcher C-c",
+        "tmux attach -t=b2-lead",
+        "sh -c 'tmux kill-session -t b2-watcher'",
+    ):
+        assert "tmux" in _reason(_check("Bash", command, who), capsys), command
+    assert not _blocked("tmux send-keys -t b3-lead x Enter", LEAD, None)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["uv run python scripts/live/deploy_layers.py x", "uv run pharma-bench run x"],
+)
+def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "b1-done"
+    marker.touch()
+    monkeypatch.setattr(rules, "B1_DONE", marker)
+    monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
+    monkeypatch.setattr(rules, "git_out", lambda *_: "")
+    assert _blocked(command, LEAD, None)
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_the_codex_scripts_are_refused_for_every_agent(who: str) -> None:
+    cwd, agent = AGENTS[who]
+    for command in (
+        f"{LEAD}/scripts/b2/codex-run.sh key {rules.SEALED}/briefs/k1.md",
+        f"{LEAD}/scripts/b2/codex-readcheck.sh",
+        "scripts/b2/codex-readcheck.sh",
+        "bash scripts/b2/codex-run.sh author x",
+    ):
+        assert _blocked(command, cwd, agent), command
 
 
 # (command, who pushes, current branch, blocked)
@@ -122,12 +254,29 @@ def test_notify_writes_to_the_b3_watcher_log_with_a_b3_title(
     assert calls[0][-1].endswith('with title "B3 permission_prompt"')
 
 
-def test_settings_name_no_b2_tree_folder_or_tag() -> None:
+def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
     text = (_ROOT / ".claude" / "settings.json").read_text()
-    assert "semantic-pharma-b2" not in text
     assert "b2-start" not in text
-    dirs = json.loads(text)["permissions"]["additionalDirectories"]
-    assert all("semantic-pharma-b3-" in d for d in dirs)
+    permissions = json.loads(text)["permissions"]
+    fence = [f"Read(~/projects/neo4j-field/semantic-pharma-{f}/**)" for f in B2_FOLDERS]
+    assert [r for r in permissions["deny"] if "semantic-pharma-b2" in r] == fence
+    assert text.count("semantic-pharma-b2") == len(fence)
+    assert not [r for r in permissions["allow"] if "git tag" in r or "codex-" in r]
+    assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
+
+
+def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
+    claude = (_ROOT / "CLAUDE.md").read_text()
+    assert "codex-run.sh" not in claude
+    assert "codex-readcheck.sh" not in claude
+    assert "a `op/b3-" not in claude
+    assert "B2 lead" not in (_ROOT / ".claude/personas/lead.md").read_text()
+    assert "Builds one B3 change" in (_ROOT / ".claude/agents/builder.md").read_text()
+    for rel in ("CLAUDE.md", ".claude/personas/lead.md", ".claude/agents/reviewer.md"):
+        text = (_ROOT / rel).read_text()
+        assert not re.search(
+            r"\bB2 (lead|worktree|work|runs|branch)\b|(in|for) B2\.?$", text, re.M
+        )
 
 
 @pytest.mark.parametrize(
