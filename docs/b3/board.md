@@ -4,7 +4,8 @@
 |---|---|---|---|---|---|---|
 | op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built, unpushed; ratio fits (30 test for 25 source); fails only the `eval` budgets; waits on `eval-budget` (BLK-5) | cc081580 | 0 |
 | op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Built, unpushed; waits on `eval-budget` (BLK-5) | 1c1a2c33 | 0 |
-| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Pushed; builder waits on CI; merge waits for olliz's go (BLK-5) | 73ace49f | 0 |
+| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | APPROVED at 73ace49f with one nit; nit tip a77eb1c5 waits on CI; then the lenient waiver raise; merge waits for olliz's go (BLK-5) | a77eb1c5 | 1 |
+| op/b3-lenient | Phase 3, backlog 26 (port of daz's lenient scorer, MAIN bd2eba7a) | docs/b3/briefs/lenient.md | src/pharma_eval/scoring/lenient.py, compare.py; tests/pharma_eval/test_lenient.py, test_compare.py (run only) | Briefed 16:01Z | | 0 |
 
 Totals: not measured yet.
 
@@ -207,4 +208,17 @@ Totals: not measured yet.
     3. **Diagnosis input:** daz's sort and daz's list of real errors go into `docs/b3/b2-diagnosis.md`, by question ID, with no key values.
     4. **Phase 4:** The answer-format fix at the source goes into `docs/b3/benchmark-design.md`, written now by toq's word. Phase 4 itself stays Not started.
   - The pending rescore disclosure for quick from item 26 is dropped. The lenient score replaces it.
+- 2026-11-29T16:01Z toq: daz's lenient scorer is MAIN `bd2eba7a`. It is local only and visible through the shared object store. It adds `lenient.py` (+171 lines), a `compare.py` change (+14 -8) and `test_lenient.py` (+183 lines, 31 cases).
+  - What changed since toq's last message:
+    - The rate width is capped at 0.05 pt.
+    - A lead-in that ends in a letter reads nothing.
+    - Sign words are not read.
+    - Lenient is strict OR lenient, so it never turns a pass into a fail.
+  - The B2 rescore gives 48 flips from 0 to 1 and none from 1 to 0. The headline is W 0.882, D 0.934 and N 0.934. Left wrong: CQ01 W, CQ10, GQ11, GQ15 W2, GQ17 on all arms, and GQ24.
+  - Ruling for item 26: brief `op/b3-lenient` to cherry-pick `bd2eba7a` onto `b3`, with one B3 review. The `eval` line budget is waived for this port only.
+  - How the lead carries out the waiver: before `eval-budget` merges, its numbers rise by the port's net lines (+177 source, +183 tests) to `(8330, 7790)`. The port then spends none of the B3 headroom. The nit-pass reviewer reviews that change too.
+  - Merge order: `eval-budget`, then `lenient`, then `extract-cap` and `route-metric-views`.
+  - Items 20 and 21 are cut to what lenient does not cover once the port merges.
+  - In Phase 4, the pre-registration fixes both strict and lenient scores.
+  - `cherry-pick -x` makes the commit message name the local-only MAIN SHA. That names no secret, so it is accepted.
 - 2026-11-29T15:41Z The `relaxed-parse` brief's paths block now names its three test files. Denied call, not retried: `git grep` with a backtick pattern; the lead read the brief with Read.

@@ -11,6 +11,8 @@ Package `eval` is far over its line budgets in `scripts/b2/fast_checks.py`: 7942
 1. **The budget:** the `"eval"` entry in `BUDGETS` becomes `(8150, 7600)`. That is the 2026-11-29 count of 7942 source and 7273 test lines, plus about 200 source and 300 test lines of B3 headroom. Give it a one-line comment that says so. No other budget, `TEST_RATIO`, `WARN_ONLY` or any other check changes.
 2. **The test:** `test_budget_fails_only_on_a_rise_over_budget` in `tests/scripts/test_b2_fast_checks.py` uses fixed numbers around the old 3400. Rewrite its rows from `fc.BUDGETS["eval"][0]`, so they keep the same four cases: a rise that ends over the budget fails; staying at the budget passes; a fall that ends over passes; a rise that ends under passes. If any other test in that file depends on the old `eval` numbers, update it the same way and say so in your report.
 
+**Lead ruling, 2026-11-29T16:01Z:** toq waived the `eval` line budget for one port: daz's lenient scorer, MAIN `bd2eba7a`, in `op/b3-lenient`. It nets +177 source and +183 test lines. So rule 1's numbers become `(8330, 7790)`, which is the old figures plus the port. The comment names the count, the port and the B3 headroom. Rule 2 is unchanged.
+
 ## Paths
 
 ```paths
