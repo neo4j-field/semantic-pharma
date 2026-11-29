@@ -1,6 +1,6 @@
 # B3 plan: a reusable operator kit, the post-B2 fixes, and the LangGraph move
 
-**Status:** Draft rev 2, 2026-11-29. daz wrote it at the user's request. Rev 2 applies toq's review: 2 critical, 4 high and 6 low findings. The user approves it next. No B3 work starts before that approval.
+**Status:** Approved, rev 3, 2026-11-29. daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. One scope question stays open in section 8.
 
 ## Summary
 
@@ -51,7 +51,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - **Offline only:** No live calls, paid calls, deploys, grants, Genie use, warehouse use, AI Gateway calls or Aura resets. Each one would change arm D's query history, load the shared warehouse, cost money, or break arm N mid-run.
 - **No Docker tests:** OrbStack crashed from memory once, and B2 runs on this laptop. The full suite runs in CI.
 - **Light load:** At most one builder and one reviewer subagent run at once. Builders run only their own tests by node id. B2's section cap counts wall time at $3.36 an hour, under the cap basis in the B2 go rules G4 and O-15. So B3 load that slows B2 costs B2 money. If the B2 lead or Genie slows while a B2 section runs, toq pauses the B3 builder until the section ends.
-- **No B2 data:** B3 sessions never read the sealed folder, Codex logs, `eval/results/p0/`, `eval/results/b2/`, `runs-local/b2/` or B2's question files.
+- **No B2 data:** B3 sessions never read the sealed folder, Codex logs, `eval/results/p0/`, `eval/results/b2/`, `runs-local/b2/` or B2's question files. There are two exceptions, and only toq runs them, read-only: toq's B2 failover check, and the Phase 1 check of B2's watcher log. Their output goes to `toq-checks.log`, never into B3 records. b3-lead and its subagents keep the full ban.
 - **Hands off B2:** B3 never touches the `b2` branch, the `b2-start` tag, the B2 worktree and its hooks and settings, `runs-local/b2/`, or the `b2-lead` and `b2-watcher` tmux sessions.
 - **Shared git:** B3 writes nothing under `.git/info` and changes no shared git config. It changes only its own branches and worktrees. Every B3 git command runs with `gc.auto=0`, so B3 never starts a git gc while B2 runs.
 - **tmux:** Every B3 tmux command names its session by exact match, so no prefix can reach a B2 session.
@@ -72,7 +72,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - **A stage-based record set stays the core:** The plan status, the board, the audit log, `blocked.md` and the stage stop marker worked in B2. The kit keeps them as they are and only removes the B2 names.
 - **Questions never go in dialogs:** The B2 rule stays. The lead decides blocks itself and logs them. Hard limits go in `docs/b3/blocked.md`. toq settles them with daz first. A user-only question goes in a "### toq" entry in section 8 of this plan, and toq tells the user in text.
 - **The live copy of this plan lives on `b3`:** After the user approves it, the lead's first commit puts this file on `b3`, and that copy carries the status. The main copy gets one line that points there.
-- **LangGraph source of truth:** At `b2-start`, the LangGraph plan is the root `langgraph.md`. Main's `docs/plans/langgraph.md` is 24 lines newer. B3 reads main's copy as the source of truth. A Phase 3 item moves the file to `docs/plans/` on `b3` with main's text, and B3 records its results in that copy. Main's copy is not edited until the merge, so the merge has no drift.
+- **LangGraph source of truth:** At `b2-start`, the LangGraph plan is the root `langgraph.md`. Main's `docs/plans/langgraph.md` is 24 lines newer. B3 reads main's copy as the source of truth. A Phase 3 item moves the file to `docs/plans/` on `b3` with main's text, and B3 records its results in that copy. Main's copy is not edited until the merge, so the merge has no drift. If main's copy changes before the merge, the b3 copy takes that change first.
 - **A failed qualification ends the LangGraph track:** If no maintained adapter passes both offline blockers, B3 records the gap and keeps the current loop. It never writes a custom adapter, because `langgraph.md` treats a custom implementation of a library's job as a blocker.
 - **LangGraph stays offline until B2 is done:** The live Gateway probe, its repeat through the framework, the tracing check and the three-arm pilot bill the model and share the warehouse. They need the user's go and a cost estimate, after the B2 final merge.
 
@@ -95,8 +95,14 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Checklist:**
 
 - [ ] **Worktree:** toq creates `~/projects/neo4j-field/semantic-pharma-b3` on a new branch `b3` at tag `b2-start`, plus `-b3-wp` and `-b3-scratch` beside it.
-- [ ] **Hooks first:** A builder that is a subagent of toq's session, so it does not run under the b3 tree's hooks, makes the first commit on `op/b3-bootstrap`. Every tree, folder, state path and branch name in the guard, notify and worktree hooks points at the b3 values. The push rule allows only `b3` and `op/b3-*`. olliz reviews this commit before anything else is built.
-- [ ] **User go on the guard diff:** The user approves the exact diff of the b3 guard and settings files. toq sends it in text.
+- [ ] **Hooks first:** A builder that is a subagent of toq's session, so it does not run under the b3 tree's hooks, makes the first commit on `op/b3-bootstrap`. Every tree, folder, state path and branch name in the guard, notify and worktree hooks and in `.claude/settings.json` points at the b3 values. The push rule allows only `b3` and `op/b3-*`. olliz reviews this commit before anything else is built.
+- [ ] **Builder allow rules first:** The builder edits and commits in the b3 tree, outside main's project folder, so its edits and git calls may prompt in toq's session. toq sends the user the exact allow rules the builder needs before the bootstrap starts, so the first build does not stall on a prompt.
+- [ ] **Guard diff, approved in advance:** At about 05:50Z the user approved the b3 guard and settings diff in advance. The approval holds only if the diff points paths and branches at b3 and the push rule allows only `b3` and `op/b3-*`. Anything more goes back to the user. toq checks this before the merge.
+- [ ] **Other files that point at B2:** At `b2-start`, these files outside `docs/` also name B2's tree or state:
+  - `CLAUDE.md`, `.claude/personas/lead.md`, and `.claude/agents/builder.md`, `key-checker.md` and `question-author.md`;
+  - `scripts/b2/worktree.py`, `fast_checks.py`, `ci_wait.py`, `codex-run.sh`, `codex-readcheck.sh` and `wait_b1.py`;
+  - `scripts/live/guard.py`.
+  Every b3 session and subagent reads `CLAUDE.md`, the persona and the builder agent. `codex-run.sh` writes to B2's watcher log. Before `start`, each file is retargeted to b3. Benchmark-only scripts and agents are made unreachable instead: the b3 guard refuses them, or the b3 persona and agents stop naming them. The retarget diff for `CLAUDE.md`, the persona and `.claude/agents/` goes to the user unless the user confirms the section 8 question.
 - [ ] **Rest of the bootstrap:** The same builder adds:
   - a renamed copy of the B2 launcher and watcher, with the `b3` branch, the `b3-lead` and `b3-watcher` tmux names, `runs-local/b3/` state and `docs/b3/` records;
   - a B3 persona that drops the B2 benchmark duties;
@@ -105,7 +111,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Review:** olliz does the quick design review before tests, with every suggested fix marked UNTESTED. `b3` advances only to a CI-green, reviewed commit.
 - [ ] **Allow rules:** The user adds the allow rules for the B3 launcher commands. toq sends the exact list in text.
 - [ ] **Checks before start:**
-  - A search of the b3 tree for `semantic-pharma-b2`, `runs-local/b2` and a `b2` lead branch finds only intended hits, each listed.
+  - A search of the b3 tree for `semantic-pharma-b2`, `runs-local/b2` and a `b2` lead branch finds only intended hits, each listed with its reason. Only `eval/plans/*.yaml`, the B2 tests and `.github/workflows/b2.yml` may hit.
   - The B2 tree's guard files and settings hash the same before and after the B3 setup.
 - [ ] **Start:** toq runs `setup` and `start` from the B3 tree. Then it schedules its B3 operator check cron, built from the B2 cron with B3 names. It writes to its own log, `semantic-pharma-b3-scratch/toq-b3-checks.log`, apart from the B2 `toq-checks.log`.
 
@@ -245,6 +251,10 @@ The local exclude lines are removed at the main merge.
 - [ ] B2 ran with no B3 interference. No B3 line appears in the B2 records or logs.
 
 ## Section 8: questions for the user
+
+### daz
+
+- **Scope of the guard and settings approval, open:** Does the user's approval of "the b3 guard and settings diff" also cover retargeting paths and names only in `CLAUDE.md`, `.claude/personas/lead.md` and `.claude/agents/`? Until the user says yes, that part of the diff goes back to the user before `start`.
 
 ### toq
 
