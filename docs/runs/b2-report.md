@@ -305,6 +305,7 @@ Each arm answers the same questions with the same model and the same limits. Onl
 - Ranges are 95% percentile bootstrap ranges over questions, with 10,000 resamples and seed 298895000.
 - A p-value is two-sided: twice the smaller of the shares of resampled gaps at or below zero and at or above zero.
 - Holm's correction runs over the three gaps D minus W, N minus W and D minus N.
+- **38-question source:** The headline's 38-question numbers come from two scripts in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`: `draft2.py` (sha256 `a78afb57…bffd`) for the strict score, gaps, p-values, Holm p and the fact and old scores, and `headline.py` (sha256 `98060cda…89b5`) for cost, time, rule breaks and the skill and author splits. Each reads the tagged `eval/results/b2/scores.csv`, drops the CQ19 rows, and calls the tagged report code's bootstrap, range, Holm and win, tie and loss functions. The command is `timeout 300 uv run --project ~/projects/neo4j-field/semantic-pharma-b2 python <script> < /dev/null`. On all 39 questions the same code gives tagged table 2 exactly, digit for digit.
 - The design's power estimate, from the pilot's spread, put the smallest detectable gap at about 0.18 to 0.27. A true gap near 0.05 is well below that.
 
 ### Hypotheses
