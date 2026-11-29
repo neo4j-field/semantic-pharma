@@ -12,8 +12,8 @@ extract calls the AI Gateway once per run that needs it, until the run's section
 its --plan cap; nothing else calls a model.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
 file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
-report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
-../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
+report also reads the design and C-1 docs, the parity files, extract-sample.jsonl,
+../c12/scores.csv, the raw logs and each harness.yaml under eval/config. It exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
 from pharma_eval.records import read_runs
 from pharma_eval.scoring import auditor as audit
-from pharma_eval.scoring import report, scores, scoring_files
+from pharma_eval.scoring import context, report, scores, scoring_files
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
@@ -165,7 +165,9 @@ def cmd_report(args: argparse.Namespace) -> int:
     docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
-    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
+    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows)]
+    prices = context.price_tables(common.DEFAULT_CONFIG)
+    tail += [*report.table_25(d, rows, prices), *go, ""]
     text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")

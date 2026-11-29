@@ -64,7 +64,7 @@ def _alias_tables(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "DATA", tmp_path / "a")
 
 
-T25 = "| table 25 |"
+T25 = "## Table 25 stub"
 
 
 @pytest.fixture(autouse=True)

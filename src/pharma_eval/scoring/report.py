@@ -35,6 +35,7 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
 - Tables 15 and 18: the two extractions' agreement; c12 strict beside this folder's.
+- Table 25: per arm peak context, metadata and data chars and cost parts; paired gaps.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -54,11 +55,11 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
 from pharma_eval.records import FAILURES, Arm, read_runs
-from pharma_eval.scoring import scores
+from pharma_eval.scoring import context, scores, scoring_files
 from pharma_eval.scoring.answer_schema import Fact, FactType
 from pharma_eval.scoring.compare import fact_holds
 from pharma_eval.scoring.scoring_files import questions
@@ -137,6 +138,11 @@ C12 = "c12"  # the second-model phase; its results folder sits beside this one
 APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
 NO_C12 = f"No {C12} scores beside this results folder, or this is the {C12} folder."
 T18_HEAD = ["arm", "questions", "second runs", "second strict", "main strict"]
+COST_NOTE = "Costs are token counts times the runner's price table for each run's "
+COST_NOTE += "model, not billed cost. In B2, Databricks billed Opus tokens at 1.651 "
+COST_NOTE += "times those prices, per docs/b3/b2-diagnosis.md."
+T25_HEAD = ["arm", "runs", "peak context tokens", "metadata chars", "data chars"]
+T25_HEAD += ["cache write cost", "cache read cost", "output cost", "total cost"]
 
 
 @dataclass(frozen=True)
@@ -270,6 +276,36 @@ def table_18(d: Path, rows: Rows) -> list[str]:
         means = [_mean([float(r["strict"]) for r in runs]) for runs in (got, same)]
         body.append([arm, len(asked), len(got), *means])
     return lines + _table(T18_HEAD, body)
+
+
+def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
+    """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps."""
+    records = {r.run_id: r for r in scoring_files.runs(d)}
+    runs: dict[str, tuple[context.RunContext, context.RunCost]] = {}
+    for run_id in (row["run_id"] for row in rows):
+        if (record := records.get(run_id)) is None:
+            raise ConfigError(f"run {run_id} has no record in {d / 'runs.jsonl'}")
+        ctx = context.read_context(d / record.raw_path, run_id)
+        runs[run_id] = ctx, context.run_cost(ctx.usage, record.model, prices)
+    _, means = _question_means(rows, lambda r: runs[r["run_id"]][1].total)
+    per_arm, by_tool = list[list[Any]](), list[list[Any]]()
+    for arm, got in _by_arm(rows).items():  # every arm has runs, as means checks
+        pairs = [runs[r["run_id"]] for r in got]
+        values = [
+            (c.peak_context, c.metadata_chars, c.data_chars, k.cache_write)
+            + (k.cache_read, k.output, k.total)
+            for c, k in pairs
+        ]
+        per_arm.append([arm, len(got), *map(_mean, zip(*values, strict=True))])
+        for tool in sorted({t for c, _ in pairs for t in c.tool_chars}):
+            chars = [c.tool_chars.get(tool, 0) for c, _ in pairs]
+            by_tool.append([arm, tool, _mean(chars)])
+    gaps = [[f"{a} - {b}", _ci(means[a] - means[b])] for a, b in COMPARISONS]
+    lines = ["", "## Table 25: context and cost", "", COST_NOTE, ""]
+    lines += [*_table(T25_HEAD, per_arm), "", "Result chars per run, by arm and tool.", ""]
+    lines += [*_table(["arm", "tool", "result chars per run"], by_tool), ""]
+    lines += ["Paired cost gaps per run.", ""]
+    return lines + _table(["gap", "mean [95 percent range]"], gaps)
 
 
 def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
