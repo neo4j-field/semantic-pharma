@@ -184,7 +184,7 @@ def _attempts(*runs: str) -> list[RunRecord]:
         (5, ["fo", "fo"], "limit of 2"),
         (120, ["fff", "fff", "o", "fff"], None),
         (120, ["fff", "fff", "fff"], "3 runs in a row"),
-        (120, ["fff"] * 4, "3 runs in a row"),
+        (240, ["fff"] * 4, "3 runs in a row"),
         (120, ["FFF"] * 4 + ["fff", "fff"], None),
         (120, ["fff", "fo", "fff", "fff"], None),
         (120, ["fff", "fff", "0:fff"], None),

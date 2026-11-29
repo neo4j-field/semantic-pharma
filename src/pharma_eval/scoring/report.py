@@ -552,13 +552,15 @@ def _sql_tables(rows: Rows) -> list[str]:
 
 
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
-    """The go rules section, per plan phase with records in d, and a line per failed
-    rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
+    """The go rules section, per plan section with records in d, labelled "<phase>
+    <section>", and a line per failed rule. The manifest hash is the sha256 of its
+    bytes, as pharma-bench run reads it. Each rule reads only that section's planned
+    runs and records.
 
     G1: no infra stop over every attempt, in run order. G2: every planned run has a
-    finished record. G3: every run that needs extraction has its extract row. G4, p0
-    only: the mean cost a run, with the priced extraction usage, is at most $0.37.
-    G6: every attempt records the manifest's hash.
+    finished record, so an exhausted run fails it. G3: every run that needs
+    extraction has its extract row. G4, p0 only: the mean cost a run, with the priced
+    extraction usage, is at most $0.37. G6: every attempt records the manifest's hash.
     """
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
@@ -566,20 +568,25 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
     manifest = hashlib.sha256(plan.manifest.read_bytes()).hexdigest()
     body: list[list[str]] = []
-    for phase in (p for p in plan.phases if any(r.batch == p.name for r in records)):
-        tried = [r for r in records if r.batch == phase.name]
-        planned, runs = planned_runs(phase, asked), scores.latest_runs(tried)
+    sections = [(p, n, s) for p in plan.phases for n, s in enumerate(p.sections, 1)]
+    for phase, n, section in sections:
+        tried = [r for r in records if (r.batch, r.replicate) == (phase.name, n)]
+        if not tried:
+            continue
+        planned = [s for s in planned_runs(phase, asked) if s.replicate == n]
+        runs = scores.latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         need = [r.run_id for r in runs if scores.needs_extract(r)]
         bare = [i for i in need if i not in extracts]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]
-        why = {"G1": infra_stop(len(planned), tried, 1 + config.infra_retries) or ""}
+        why = {"G1": infra_stop(len(planned), tried, 1 + config.infra_retries, n) or ""}
         why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""
         why["G3"] = f"runs {bare} have no row in extract.jsonl" if bare else ""
         if phase.name == P0:
             mean = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs) / len(runs)
             why["G4"] = f"${mean:.4f} a run, over ${P0_MAX}" if mean > P0_MAX else ""
         why["G6"] = f"runs {other} record another manifest_hash" if other else ""
-        body += [[phase.name, g, "FAIL" if y else "PASS", y] for g, y in why.items()]
+        label = f"{phase.name} {section}"
+        body += [[label, g, "FAIL" if y else "PASS", y] for g, y in why.items()]
     failed = [f"{p} {g}: {y}" for p, g, _, y in body if y]
     return ["", "## Go rules", "", *_table(GO_HEAD, body)], failed

@@ -9,7 +9,8 @@ Layout under eval/results/<batch>/:
 - raw/<run_id>.jsonl          start, model, tool and end events in the original style
 
 A run that fails for an infra reason gets a record with infra_error set, the error
-class and its message. pharma_eval.agent.infra decides what counts. The runner tries
+class and its message, and the cost of the model calls answered before the failure.
+pharma_eval.agent.infra decides what counts. The runner tries
 the same spec again, with the same seed and replicate, up to harness.infra_retries
 more times, and a restart runs the ones whose last attempt still failed. Every
 attempt stays in runs.jsonl, so the report can count them. A retry's
@@ -34,14 +35,14 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
-from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.infra import InfraError, error_text
-from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
+from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
 from pharma_eval.agent.plan import pending_runs
@@ -76,6 +77,18 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
             tail = (stmt.get("rows_returned"), stmt.get("error"), call.name, call.step)
             statements.append(ExecutedStatement(*head, *tail))
     return statements
+
+
+@dataclass
+class _Metered:
+    """The model client, adding up the usage of each call it answered."""
+
+    llm: LLMClient
+    usage: Usage = field(default_factory=Usage)
+
+    def create(self, **request: Any) -> LLMResponse:
+        self.usage.add((response := self.llm.create(**request)).usage)
+        return response
 
 
 @dataclass
@@ -183,7 +196,7 @@ class Runner:
         fatal: LLMRequestError | None = None
         try:
             run = run_agent(
-                llm=self.llm,
+                llm=(llm := _Metered(self.llm)),
                 registry=registry,
                 system=system,
                 user=user_message(question.role, question.question),
@@ -200,7 +213,7 @@ class Runner:
             elif not isinstance(exc, INFRA_ERRORS):
                 log.exception("run %s failed", spec.run_id)
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
-            run = AgentRun(stop_reason="infra_error")
+            run = AgentRun(stop_reason="infra_error", usage=llm.usage)
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         record = self._record(spec, principal, started_at, run, infra_error, stem)
         self._write(spec, record, run, system, start_event, principal.application_id)
