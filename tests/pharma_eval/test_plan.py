@@ -38,11 +38,10 @@ phases:
 - {{name: B2a, sections: [a], questions: {IDS[:4]}, arms: [W, N], seed: 7,
    workers: 1, cap_usd: 60.5}}
 """
+Edit = Callable[[dict[str, Any]], object] | None
 
 
-def _plan(
-    tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None = None
-) -> Plan:
+def _plan(tmp_path: Path, edit: Edit = None) -> Plan:
     data = yaml.safe_load(PLAN)
     if edit is not None:
         edit(data)
@@ -76,23 +75,25 @@ def _questions(root: Path) -> list[Question]:
         (lambda p: p.update(holdout_questions=["sealed/holdout/../H"]), "outside"),
     ],
 )
-def test_plan_file_is_validated(
-    tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None, field: str | None
-) -> None:
+def test_plan_file_is_validated(tmp_path: Path, edit: Edit, field: str | None) -> None:
     if field is not None:
         with pytest.raises(ConfigError, match=field):
             _plan(tmp_path, edit)
         return
     plan = _plan(tmp_path)
     assert plan.holdout_questions == [Path("sealed/holdout/H1.yaml")]
-    p0, b2a = plan.phases
+    p0, b2 = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
     assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
-    assert (b2a.name, b2a.arms, b2a.cap_usd) == (
-        "B2a",
-        [Arm.WAREHOUSE, Arm.NEO4J],
-        60.5,
-    )
+    assert (b2.name, b2.arms, b2.cap_usd) == ("B2a", [Arm.WAREHOUSE, Arm.NEO4J], 60.5)
+
+
+def test_the_b2_plan_holds_p0_and_b2(root: Path) -> None:
+    p0, b2 = load_plan(root / "eval/plans/b2.yaml").phases
+    got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2)]
+    assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
+    assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(Arm), 1795913405)] * 2
+    assert not set(p0.questions) & set(b2.questions)
 
 
 @pytest.mark.parametrize("edit", [{}, {"harness": "h.yaml"}])
@@ -125,11 +126,8 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
 
 
 def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
-    runs = [
-        run
-        for phase in _plan(tmp_path).phases
-        for run in planned_runs(phase, _questions(root))
-    ]
+    questions = _questions(root)
+    runs = [r for p in _plan(tmp_path).phases for r in planned_runs(p, questions)]
     assert len(runs) == 2 * 8 * 3 + 4 * 2
     assert len({r.run_id for r in runs}) == len(runs)
     for r in runs:
@@ -159,12 +157,10 @@ def test_phase_stops_at_its_cap(
     tmp_path: Path, costs: tuple[float, ...], stops: bool
 ) -> None:
     """The same check refuses a phase at its start and stops it while it runs."""
-    reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs))
-    if not stops:
-        assert reason is None
-    else:
-        assert reason is not None and "\n" not in reason
-        assert "P0" in reason and "$25.00" in reason
+    reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1)
+    assert (reason is not None) is stops
+    if reason is not None:
+        assert "\n" not in reason and "P0" in reason and "$25.00" in reason
 
 
 def _attempts(*runs: str) -> list[RunRecord]:
@@ -197,7 +193,6 @@ def test_phase_stops_at_its_infra_limit(
 ) -> None:
     """Every earlier attempt counts, so a resume stops at the same check."""
     got = infra_stop(planned, _attempts(*runs), attempts_per_run=3)
-    if reason is None:
-        assert got is None
-    else:
+    assert (got is None) is (reason is None)
+    if reason is not None:
         assert got is not None and reason in got and "\n" not in got
