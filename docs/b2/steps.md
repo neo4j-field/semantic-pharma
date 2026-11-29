@@ -86,6 +86,15 @@
 - **Kit friction:** A `jq` comparison of the two count files was denied in `dontAsk` mode, so the lead compared them by hand. daz logged it as post-B2 kit friction.
 - **Follow-ups:** C-12, the second model, started at 10:14:35Z on `eval/plans/c12.yaml`, with daz's 10:16Z ruling that it is not held.
 
+## C-12
+
+- **Delivered:** C-12 ran the second model, `claude-sonnet-5-5` on the Sonnet harness, on CQ09, CQ17, CQ24, GQ04 and GQ19. It ran each one on arms W, D and N in sections s1, s2 and s3, one run at a time. All 45 runs are ok and ended on `end_turn`. Every record carries manifest hash `eae38afe…45c2` from `runs-local/b2/c12-manifest.json`.
+- **Scoring:** Extract did 15 runs per section with 0 failed, at `--max-calls 15`, on the default extractor config. It used the sealed schemas and the C-12 manifest. The audit, with the sealed `scored.yaml`, found 0 violations over 45 runs. Scores wrote 45 rows to `eval/results/c12/scores.csv`, with 0 unparsed facts and 0 of 288 SQL statements unparsed. The b2 report was rerun at $0 with its usual paths, and table 18 reads the c12 scores from beside the b2 folder. The go rules for `b2 b2a` and `b2 b2b` did not change.
+- **Table 18, strict:** On the second model W is 0.800, D 0.800 and N 0.800 over 15 runs each. On the main model, on the same 5 questions, W is 0.800, D 0.800 and N 0.700. The report labels it a side comparison, apart from the hypotheses.
+- **Spend:** Agent runs cost $4.24 against the $20 C-12 cap: $1.35 for s1, $1.50 for s2 and $1.38 for s3, each under the $6.66 section cap. Extraction made 45 gateway calls, which the run records do not price.
+- **Rulings and BLKs:** daz ruled at 10:16Z that C-12 is not held. BLK-33 held s2 from 10:26:58Z to 10:28:56Z, because the untracked c12 results would trip the manifest tree check. daz's ruling, option (a) as in BLK-32, added `/eval/results/c12/` to the main checkout's exclude, with no commit and no tag move.
+- **Departures from the plan:** None.
+
 ## B-9
 
 - **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.
