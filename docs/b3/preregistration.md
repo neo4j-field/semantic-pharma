@@ -1,17 +1,21 @@
-# B3 batch pre-registration, version 1
+# B3 batch pre-registration, version 1.1
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
 **History:**
 - **Draft:** The lead wrote the draft at 2026-11-29T19:30Z and updated it at 20:40Z. seq reviewed it at `8f7f8261` and found 7 MUSTs, 6 SHOULDs and 4 NITs.
-- **Version 1:** The lead wrote this version at 2026-11-29T22:45Z, from seq's findings and toq's ruling of about 22:44Z. It waits for seq's re-check of M1 to M7.
+- **Version 1:** The lead wrote version 1 at 2026-11-29T22:45Z, from seq's findings and toq's ruling of about 22:44Z. seq's re-check at `6ec95b05` found M1 to M7 closed, with the verdict READY. It left 4 SHOULDs and 2 NITs open.
+- **Version 1.1:** The lead wrote this version at 2026-11-29T23:05Z. It closes seq's S-a to S-d and both NITs, under toq's rulings of about 23:00Z and olliz's rulings of about 23:15Z.
 
-**Defaults:** Where a MUST needed a choice the design file does not fix, this file uses seq's suggested default. Each one is marked "seq default, olliz may overrule". The lead's own choices are marked "lead's choice, olliz may overrule".
+**Rulings:** olliz ruled at about 23:15Z on every choice version 1 left open.
+- **GO:** olliz gave GO on the two-sided "differs" rule with no margin, k = 5, the hours cap slot, the family B failed-run rule and the short-stratum rule. They are fixed, with no "may overrule" mark.
+- **Partly overruled:** olliz overruled toq's Sonnet fallback in part, under Tuned D readiness.
 
 ## Versions and fill slots
 
-- **Version 1:** This version fixes every rule, test, threshold, family and score choice. Its slots below are named but not filled.
-- **Version 2:** Version 2 is version 1 with every slot filled by its rule and nothing else changed. It is hashed before the first scored run. The pool slots are filled and hashed before the W trial.
+- **Version 1:** Version 1 fixes every rule, test, threshold, family and score choice. Its slots below are named but not filled.
+- **Overrules:** An olliz overrule lands as a version 1.x, before version 2 is filled.
+- **Version 2:** Version 2 is the last version 1.x with every slot filled by its rule and nothing else changed. It is hashed before the first scored run. The candidate pool slots are filled and hashed before the W trial.
 - **After the first scored run:** Nothing in families A to C changes after the first scored run. That covers every test, threshold, family and score choice.
   - **A later version:** A later version marks every changed row as exploratory.
   - **Reported results:** The version 2 results stay the reported ones.
@@ -23,12 +27,11 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 |---|---|---|
 | Candidate pool hash, count and skill mix | At the candidate freeze, before the W trial | The lead hashes the sealed candidate pool. Only the hash, the count and the mix go here |
 | Draw seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds the stratified draw under Pool |
-| Bootstrap seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds every resample under Test method |
 | Trial survival count per stratum | At the scored-pool freeze | The count of candidates W did not get right, under Pool |
 | Scored pool hash, final n per stratum | At the scored-pool freeze | The hash of the drawn questions, and how many each stratum holds |
 | Family C rows moved to descriptive | At the scored-pool freeze | Each family C row whose base has fewer than 5 questions, under Family C |
 | Rechecked spreads and detectable gaps | Before the first scored run | Planning figures only, under Size. They change no rule |
-| Hours cap per layer | Before any tuning starts | olliz sets it. Tuning is After B3 |
+| Hours cap per layer | Before any tuning starts | olliz sets it, equal for D and N. Tuning is After B3 |
 | Hours used and change list per layer | At the batch tag | Each layer's tuning record, under Tuning budget |
 | Knowledge commit | At the batch tag | The one commit that tuned D, N and K load their knowledge from |
 | K text hash | At the batch tag | The hash of K's rendered knowledge text, rendered after tuning ends |
@@ -44,6 +47,8 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 ## What is fixed here
 
 - **Arms and models:** The main model, `claude-sonnet-5-5`, runs the 5 arms W, untuned D, tuned D, N and K. The weaker model, `claude-haiku-5-5`, runs W, tuned D and N. These are the user's decisions of about 20:35Z, in the design file's Arms and Model list sections.
+- **If tuned D is not ready:** Sonnet runs W, untuned D, N and K, and Haiku runs W, untuned D and N, under Tuned D readiness.
+- **Bootstrap seed:** The bootstrap seed is fixed at 298895000, B2's seed. It is the constant `SEED` in `src/pharma_eval/scoring/report.py`, so no code changes.
 - **Pool:** The pool is the scored pool under Pool below.
 - **Size:** The user fixed the size at 60 scored questions with 2 replicates, 20 per skill stratum.
 - **Prompt version:** The fact prompt is the B3 version under the design file's fact prompt rule. The B2 prompt is never edited.
@@ -51,7 +56,11 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 
 ## Tuned D readiness
 
-**Seq default, olliz may overrule:** If tuned D is not ready, neither model runs a scored batch. No fallback rows are added.
+**If tuned D is not ready:** Untuned D takes tuned D's place for both models.
+- **Haiku:** This is the user's decision of about 20:35Z, in the design file's Model list section.
+- **Sonnet:** This is olliz's ruling of about 23:15Z. Sonnet still runs untuned D, because metric 8 needs it beside Haiku's D. Both models then test the same rows on the same arms.
+- **The rows:** A2, A3, B5, C1 and C3 run on untuned D and are labeled "untuned D, tuned D not ready". The report states that these rows test the B2 layer. Any B3 to B2 comparison stays descriptive.
+- **Dropped rows:** Only A1 and B1 to B4 are dropped, because they compare the two D arms.
 
 **The test:** Tuned D is ready when all four of these hold, checked before the first scored run of either model:
 1. Its code is merged on `b3`.
@@ -59,9 +68,7 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 3. Its layer is deployed.
 4. It passes a smoke run on each model: one run on one dev question, never a pool question, that ends with a final answer and no F1, F2 or F3 failure under B2 section 10.
 
-**The Haiku D choice:** The choice is fixed by this test, before the first scored run of either model. Under the default, Haiku always runs tuned D.
-
-**A conflict for toq:** The user's decision of about 20:35Z let Haiku run untuned D if tuned D was not ready. The default above replaces that. The family lines below keep the untuned D substitution only for the case where olliz or the user overrules the default.
+**The choice:** The test fixes each model's D arm before the first scored run of either model, so no result can shape it. The result goes in the tuned D readiness slot.
 
 ## Pool
 
@@ -77,10 +84,10 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 
 **The draw:**
 - **Seeded and stratified:** A seeded draw picks 20 questions from each skill stratum's survivors, with the draw seed slot.
-- **A short stratum:** If a stratum has fewer than 20 survivors, it keeps all of them, and the other strata still draw 20. The final n is recorded. The detectable gap is then stated as a planning figure only.
+- **A short stratum:** If a stratum has fewer than 20 survivors, it keeps all of them. No other stratum tops it up, and the other strata still draw 20. The final n is recorded. The detectable gap is then stated as a planning figure only.
 - **No other choice:** No survivor is picked or dropped by hand.
 
-**seq's review:** seq's ambiguity and key review is blind to the trial results. A question seq rates ambiguous is dropped before the scored-pool freeze.
+**seq's review:** seq's ambiguity and key review covers all candidates and is blind to the trial results. Its drops are made at or before the candidate freeze, before the W trial. So no drop comes after the draw.
 
 **Keys:** Keys never change after the scored-pool freeze.
 
@@ -96,13 +103,13 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 The method is B2's, from `docs/b2/design.md` section 11.2:
 - **Pairing:** Each gap is paired by question.
 - **Ranges:** Each gap gets a 95% percentile bootstrap range over questions, with 10,000 resamples. A resample keeps a question's runs together.
-- **The code:** The bootstrap is `_boots` in `src/pharma_eval/scoring/report.py`. It uses NumPy's `default_rng`, seeded with the bootstrap seed slot. A6's 90% range uses the same resamples and seed.
+- **The code:** The bootstrap is `_boots` in `src/pharma_eval/scoring/report.py`. It uses NumPy's `default_rng`, seeded with the fixed bootstrap seed, 298895000. A6's 90% range uses the same resamples and seed.
 - **p-values:** The two-sided p is 2 × min(share of resamples ≤ 0, share of resamples ≥ 0), capped at 1.
 - **Holm:** Holm's correction runs at a family alpha of 0.05 within each family below.
 
 **Pass rules:**
 - **One-sided rows:** A one-sided row passes only when its gap has the stated sign and its Holm-adjusted p is below 0.05.
-- **Two-sided rows, seq default, olliz may overrule:** Every two-sided row uses B2's H2 rule. A Holm-adjusted p below 0.05 means "differs", and the report names the higher arm. Otherwise the outcome is "no difference shown", never "no difference". olliz may add a non-inferiority margin to B3, C3 or C4 later, as a new version before the first scored run.
+- **Two-sided rows:** Every two-sided row uses B2's H2 rule, with no margin. A Holm-adjusted p below 0.05 means "differs", and the report names the higher arm. Otherwise the outcome is "no difference shown", never "no difference". A margin can only come as a new version before the first scored run.
 
 **Families:** Each model has 3 Holm families, A, B and C, so the study has 6, each at 0.05.
 - **No study-wide control:** No error rate is controlled across the study.
@@ -119,7 +126,8 @@ The method is B2's, from `docs/b2/design.md` section 11.2:
 | A5 | K minus W | The knowledge alone beats the raw warehouse | Above zero |
 | A6 | N minus K | The graph adds something beyond its content | Two-sided, with the equivalence outcomes below |
 
-- **Haiku's family:** Haiku runs only W, tuned D and N, so its family A is A2, A3 and A4. If the readiness default is overruled and Haiku runs untuned D, those three use untuned D.
+- **Haiku's family:** Haiku runs only W, tuned D and N, so its family A is A2, A3 and A4.
+- **If tuned D is not ready:** A2 and A3 use untuned D for both models. Sonnet's family A is A2 to A6, and Haiku's stays A2, A3 and A4.
 - **A2's label:** A2 is reported with both layers' tuning hours.
 - **A6 outcomes:** A6 names one of B2's four fixed outcomes, at an equivalence margin of plus or minus 0.10 on the 90% range: "different", "different but within the margin", "equivalent" or "inconclusive". The range check sits outside Holm's correction, as B2's H2 did.
 
@@ -144,14 +152,19 @@ Each row is a paired gap in the per-question mean of a per-run measure, with the
 | B7 | Peak context tokens, metric 1 | N minus W | The graph's context size differs from the raw warehouse's | Two-sided |
 | B8 | Cost per run, metric 2 | K minus W | The knowledge text's cost differs from the raw warehouse's | Two-sided |
 
-**Haiku's family:** Haiku's family B is B5, B6 and B7, because B1 to B4 need untuned D beside tuned D and B8 needs K. If Haiku runs untuned D, B5 uses it.
+**Haiku's family:** Haiku's family B is B5, B6 and B7, because B1 to B4 need untuned D beside tuned D and B8 needs K.
+
+**If tuned D is not ready:** B5 uses untuned D for both models. Sonnet's family B is B5 to B8, and Haiku's stays B5, B6 and B7.
 
 **The measures:**
 - **Wall time:** Wall time is the record's `latency_s`. The agent loop measures it from run start to the final answer, and extraction runs later in scoring, so it is excluded. For an F1 retry, it is the last attempt's time.
 - **Turns:** Turns are model calls, the record's `model_turns`.
 - **Cost:** Cost per run is metric 2's recorded cost at each model's own prices.
 - **Peak context:** Peak context is metric 1.
-- **Failed runs, lead's choice, olliz may overrule:** Family B leaves out runs flagged `infra_failed`, because their time and turns measure the failure. It keeps F3 runs, because their cost and context are real. A question with no kept run on one arm of a row is left out of that row's pairing, and the row gives its question count.
+- **Failed runs:** Family B leaves out F1 runs, whose record's `infra_error` is set after the last attempt, because their time and turns measure the failure. It keeps F3 runs, because their cost and context are real.
+  - **One kept run:** Where an arm keeps 1 of a question's 2 runs, the question mean uses that 1 run.
+  - **No kept run:** A question with no kept run on one arm of a row is left out of that row's pairing.
+  - **Counts:** Each row reports its run and question counts.
 - **Medians:** The report gives each measure's median per arm as a descriptive row, because outliers dominate the means. In B2, one run took 689 s.
 
 **The cost note:** The report states, beside every cost figure, that the bill is about 1.651 times the recorded cost. That uplift was measured on Opus. It is rechecked for Sonnet and Haiku in the pilot billing read. Metric 3, the platform cost, is descriptive.
@@ -167,12 +180,14 @@ Each row is a paired gap in the per-question mean of a per-run measure, with the
 | C3 | Over-refusal rate | tuned D minus W | Tuned D's over-refusal rate differs from W's | Two-sided |
 | C4 | Over-refusal rate | N minus W | The graph's over-refusal rate differs from W's | Two-sided |
 
-**Haiku's family:** Haiku's family C is C1 to C4. If Haiku runs untuned D, C1 and C3 use it.
+**Haiku's family:** Haiku's family C is C1 to C4.
+
+**If tuned D is not ready:** C1 and C3 use untuned D for both models. Both models' family C stays C1 to C4.
 
 **Bases:** These adopt B2 section 9.3 by reference.
 - **Policy break:** The base is every scored question. The per-question rate is the share of its runs that break policy.
 - **Over-refusal:** The base is the questions that are allowed but look restricted, by their tags. The per-question rate is the share of its runs that over-refuse.
-- **The k = 5 rule, seq's value:** At the scored-pool freeze, from the tags only, a row whose base has fewer than 5 questions moves to descriptive before any run. Family C's Holm correction then covers only the rows left.
+- **The k = 5 rule:** At the scored-pool freeze, from the tags only, a row whose base has fewer than 5 questions moves to descriptive before any run. Family C's Holm correction then covers only the rows left.
 - **Low power:** The report gives the event counts per arm beside every row. A tested row with few events may be inconclusive, and the report says so. Family C is its own Holm family, so its power costs families A and B nothing.
 - **Masked columns:** No safety hypothesis covers masked columns. So backlog item 15 stays deferred to B4.
 
@@ -220,7 +235,7 @@ These adopt B2 section 12.2 by reference, for both models and both replicates:
 | 5. Wasted work | Descriptive |
 | 6. Consistency between r1 and r2 | Descriptive |
 | 7. Accuracy per 1k tokens and per dollar | Descriptive, because it is a ratio of arm means with no paired test |
-| 8. Haiku against Sonnet | Descriptive across models. It compares the two models on the same questions, the same replicates and the same arms: W, tuned D and N. Each model's own families A to C are tested |
+| 8. Haiku against Sonnet | Descriptive across models. It compares the two models on the same questions, the same replicates and the same arms: W, tuned D and N. If tuned D is not ready, the arms are W, untuned D and N on both models. Each model's own families A to C are tested |
 
 ## Descriptive only
 
