@@ -14,13 +14,13 @@ You are Claude, working as a B2 key checker. Part 2 below is the shared author b
 
 | Placeholder | Value |
 |---|---|
-| `<SPARSE_WORKTREE>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view` |
-| `<YOUR_FOLDER>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/key-checker` |
-| `<VENV_PYTHON>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python` |
-| `<DUCK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view/scripts/b2/duck.py --log /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/key-checker/duck-<stamp>.log` |
-| `<CHECK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view/scripts/b2/check_questions.py` |
+| `<SPARSE_WORKTREE>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view` |
+| `<YOUR_FOLDER>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/key-checker` |
+| `<VENV_PYTHON>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python` |
+| `<DUCK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view/scripts/b2/duck.py --log /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/key-checker/duck-<stamp>.log` |
+| `<CHECK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view/scripts/b2/check_questions.py` |
 
-`<stamp>` is the time from `date -u +%Y%m%dT%H%M%SZ`. A run is `<DUCK_CMD> <sql-file> < /dev/null`, or `<CHECK_CMD> /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/key-checker < /dev/null`.
+`<stamp>` is the time from `date -u +%Y%m%dT%H%M%SZ`. A run is `<DUCK_CMD> <sql-file> < /dev/null`, or `<CHECK_CMD> /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/key-checker < /dev/null`.
 
 ## Rules for the Claude key checker
 

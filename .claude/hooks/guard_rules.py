@@ -6,9 +6,9 @@ command text as written, so these rules also catch the same commands inside
 They also hold the rules a pattern cannot express:
 
 - Git: no broad staging, no branch switch, stash or hard reset in the lead's
-  worktree, and only two pushes. The lead pushes `b2` from its worktree, and a
-  builder pushes its own `wp/<name>` branch from its own worktree. A lead
-  commit on `b2` may hold only `docs/` and `eval/questions/` files. After the
+  worktree, and only two pushes. The lead pushes `b3` from its worktree, and a
+  builder pushes its own `op/b3-<name>` branch from its own worktree. A lead
+  commit on `b3` may hold only `docs/` and `eval/questions/` files. After the
   B2.a marker exists, no commit may change anything outside `docs/`.
 - Main checkout: B1 runs there. When the working folder or `git -C` resolves
   there, only git reads run. `git worktree add` may not put a worktree there.
@@ -95,7 +95,7 @@ They also hold the rules a pattern cannot express:
   the lead's worktree, a builder worktree or the author view. No `python -c`,
   `-m`, stdin or other files, because dontAsk lets some of those through.
 - Live scripts run only after the B1 done marker exists, from the lead's
-  worktree, on `b2`, with no local change under `scripts/live/`.
+  worktree, on `b3`, with no local change under `scripts/live/`.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
   is blocked. The two authors also run no git.
@@ -133,9 +133,9 @@ from typing import NoReturn
 
 BASE = Path.home() / "projects" / "neo4j-field"
 MAIN_TREE = BASE / "semantic-pharma"
-LEAD_TREE = BASE / "semantic-pharma-b2"
-WP = BASE / "semantic-pharma-b2-wp"
-SCRATCH = BASE / "semantic-pharma-b2-scratch"
+LEAD_TREE = BASE / "semantic-pharma-b3"
+WP = BASE / "semantic-pharma-b3-wp"
+SCRATCH = BASE / "semantic-pharma-b3-scratch"
 SEALED_NAME = "semantic-pharma-b2-sealed"
 SEALED = BASE / SEALED_NAME
 AUTHOR_VIEW = WP / "author-view"
@@ -152,8 +152,8 @@ ENV_LISTERS = {"export", "declare", "typeset"}
 JQ_ENV = re.compile(r"\$ENV|(?<![\w.$])env(?!\w)")
 PS_OPTS_WITH_VALUE = {"-o", "-O", "-p", "-t", "-U", "-u", "-G", "-g", "-M", "-N"}
 
-LEAD_BRANCH = "b2"
-BUILDER_PREFIX = "wp/"
+LEAD_BRANCH = "b3"
+BUILDER_PREFIX = "op/b3-"
 PUSH_REMOTE = "origin"
 PUSH_FLAGS = {"-q", "--quiet", "-n", "--dry-run", "-u", "--set-upstream"}
 LEAD_COMMIT_DIRS = ("docs", "eval/questions")
@@ -217,7 +217,7 @@ UV_OPTS_WITH_VALUE = UV_DIR_OPTS | {
 MERGE_OPTS_WITH_VALUE = {"-m", "-F", "--file", "-s", "--strategy", "-X"}
 MERGE_OPTS_WITH_VALUE |= {"--strategy-option", "--cleanup", "--into-name"}
 MERGE_STATE_FLAGS = {"--abort", "--continue", "--quit"}
-# Docs a test reads, so b2 lacking a change to one is not docs-only drift.
+# Docs a test reads, so b3 lacking a change to one is not docs-only drift.
 TESTED_DOCS = ("docs/b2/approval.md",)
 WORKTREE_ADD_OPTS_WITH_VALUE = {"-b", "-B", "--reason", "--orphan"}
 RESTORE_OPTS_WITH_VALUE = {"-s", "--source", "--pathspec-from-file"}
@@ -560,7 +560,7 @@ def git_call(tokens: list[str], cwd: Path) -> tuple[str, list[str], Path] | None
 
 
 def check_push(args: list[str], where: Path) -> None:
-    """Allow `git push origin b2` from the lead tree and own wp/<name> elsewhere."""
+    """Allow `git push origin b3` from the lead tree and own op/b3-<name> elsewhere."""
     words = [a for a in args if not a.startswith("-")]
     if bad := [a for a in args if a.startswith("-") and a not in PUSH_FLAGS]:
         block(f"push takes no {', '.join(bad)}; force pushes and deletes are denied")
@@ -652,8 +652,8 @@ def check_merge(args: list[str], where: Path) -> None:
 
 
 def check_up_to_date(args: list[str], where: Path) -> None:
-    """In the lead's worktree, a merge brings in only a branch that holds the b2
-    tip, or lacks only b2 commits that change docs/. The merged tree is then the
+    """In the lead's worktree, a merge brings in only a branch that holds the b3
+    tip, or lacks only b3 commits that change docs/. The merged tree is then the
     tree CI tested on that branch, apart from docs, which run no tests. The
     TESTED_DOCS files are read by a test, so they count as code here."""
     if MERGE_STATE_FLAGS & set(args):
@@ -665,12 +665,12 @@ def check_up_to_date(args: list[str], where: Path) -> None:
         # Exit 1 means rev lacks HEAD; a failure blocks the same way.
         if git_out(where, "merge-base", "--is-ancestor", "HEAD", rev) is not None:
             continue
-        # The paths b2 changed since it and rev split.
+        # The paths b3 changed since it and rev split.
         lacked = git_must(where, "diff", "--name-only", f"{rev}...HEAD").split()
         if not all(p.startswith("docs/") and p not in TESTED_DOCS for p in lacked):
             block(
-                f"{rev} lacks b2 commits outside docs/, so its CI run did not "
-                "test the merge; the builder merges b2, pushes and waits for CI"
+                f"{rev} lacks b3 commits outside docs/, so its CI run did not "
+                "test the merge; the builder merges b3, pushes and waits for CI"
             )
 
 
@@ -870,9 +870,9 @@ def check_commit(args: list[str], where: Path) -> None:
 
 
 def check_lead_tree(sub: str, flags: set[str]) -> None:
-    """The lead's worktree stays on b2 and never loses work."""
+    """The lead's worktree stays on b3 and never loses work."""
     if sub == "switch" or (sub == "checkout" and flags & {"-b", "-B", "--orphan"}):
-        block("the lead's worktree stays on b2; use a builder worktree")
+        block("the lead's worktree stays on b3; use a builder worktree")
     if sub == "stash":
         block("the stash is shared with every worktree; commit WIP on a branch")
     if sub in {"reset", "clean"} and flags & {"--hard", "-f", "-fd", "-fdx", "--force"}:
@@ -900,13 +900,13 @@ def check_python(words: list[str], cwd: Path) -> None:
 
 
 def check_live(cwd: Path) -> None:
-    """A live script runs only after B1, from a clean lead tree on b2."""
+    """A live script runs only after B1, from a clean lead tree on b3."""
     if not B1_DONE.exists():
         block("live scripts wait for the B1 done marker")
     if not in_tree(cwd, LEAD_TREE):
         block("live scripts run only from the lead's worktree")
     if current_branch(cwd) != LEAD_BRANCH:
-        block("live scripts run only on b2")
+        block("live scripts run only on b3")
     if git_out(cwd, "status", "--porcelain", "--", LIVE_DIR) != "":
         block("scripts/live/ has a local change, so no live script runs")
 

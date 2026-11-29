@@ -4,8 +4,8 @@
 Claude Code runs this hook in place of its own worktree code when the lead
 starts a subagent whose agent file sets `isolation: worktree`. The hook input
 names the worktree `agent-<agent_id>`. The hook runs
-`git worktree add --detach WP/<name> b2` from the lead's worktree, so the
-subagent starts in its own folder, detached at the b2 tip. Its working folder
+`git worktree add --detach WP/<name> b3` from the lead's worktree, so the
+subagent starts in its own folder, detached at the b3 tip. Its working folder
 is then its own worktree, and it runs plain git with no `cd` and no `git -C`.
 A builder names its branch with `git switch -c wp/<name>`. A reviewer moves
 to the commit under review with `git switch --detach <sha>`. The hook links
@@ -66,7 +66,7 @@ def worktree_name(text: str) -> str:
 
 
 def make(name: str) -> Path:
-    """Add the worktree WP/<name>, detached at the b2 tip, with the manifest."""
+    """Add the worktree WP/<name>, detached at the b3 tip, with the manifest."""
     path = WP / name
     if path.exists():
         raise RefusedError(f"{path} already exists")

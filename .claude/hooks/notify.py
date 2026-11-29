@@ -2,7 +2,7 @@
 """Notification hook for B2: log every notice and raise a desktop notice.
 
 In the dontAsk mode no permission prompt should ever appear. If one does, the
-setup has a hole. This hook writes one line to runs-local/b2/watcher.log in the
+setup has a hole. This hook writes one line to runs-local/b3/watcher.log in the
 lead's worktree, which the lead copies into docs/b2/blocked.md, and shows a
 macOS notice so the operator sees it. Standard library only and Python 3.9
 safe, because /usr/bin/python3 runs it.
@@ -20,9 +20,9 @@ LOG = (
     Path.home()
     / "projects"
     / "neo4j-field"
-    / "semantic-pharma-b2"
+    / "semantic-pharma-b3"
     / "runs-local"
-    / "b2"
+    / "b3"
     / "watcher.log"
 )
 
@@ -37,7 +37,7 @@ def main() -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open("a") as log:
         log.write(line + "\n")
-    title = json.dumps(f"B2 {kind}")
+    title = json.dumps(f"B3 {kind}")
     script = f"display notification {json.dumps(message)} with title {title}"
     subprocess.run(["osascript", "-e", script], check=False, timeout=10)
 
