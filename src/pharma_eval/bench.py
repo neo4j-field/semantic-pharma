@@ -1,12 +1,13 @@
 """pharma-bench: run a benchmark plan, and write the input manifest it checks.
 
-pharma-bench run --plan <plan.yaml>
+pharma-bench run --plan <plan.yaml>       runs one section, then exits
 pharma-bench manifest --plan <plan.yaml>
 
 The plan file names the manifest, the question files, the holdout folder and the
-phases. Each phase runs in order, under eval/results/<phase>/, only its runs with no
-finished record. A cap stop exits 4 and an infra stop 3, with the stop line last.
-Both commands load the plan's harness file, so a plan's manifest pins its model.
+phases. run runs the first section, in plan order, with a pending run, under
+eval/results/<phase>/, and prints "section done: <phase> <section>" last, or "plan
+done" when no run is pending. A cap stop exits 4 and an infra stop 3, with the stop
+line last. Both commands load the plan's harness file, so its manifest pins its model.
 """
 
 # ruff: noqa: T201
@@ -33,26 +34,26 @@ class PhaseStopError(Exception):
     """A phase stop: its line and its exit code."""
 
 
-def _stop(line: str | None, code: int) -> None:
-    if line is not None:
-        raise PhaseStopError(line, code)
-
-
-def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -> None:
+def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -> bool:
     def check(*new: RunRecord) -> None:
         for record in new:
             cli.print_record(record)
         records.extend(new)
-        _stop(plans.cap_stop(phase, records), EXIT_CAP)
-        _stop(plans.infra_stop(len(planned), records, attempts), EXIT_INFRA)
+        if line := plans.cap_stop(phase, records, place):
+            raise PhaseStopError(line, EXIT_CAP)
+        if line := plans.infra_stop(len(planned), records, attempts):
+            raise PhaseStopError(line, EXIT_INFRA)
 
     runner = replace(root, results_dir=root.results_dir / phase.name)
-    if not plans.pending_runs(planned, plans.finished_ids(runner.runs_path)):
-        return
+    if not (left := plans.pending_runs(planned, plans.finished_ids(runner.runs_path))):
+        return False
+    place = left[0].replicate
     records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
     attempts = 1 + runner.harness.infra_retries
     check()
-    runner.run_all(planned, on_record=check)
+    runner.run_all([s for s in planned if s.replicate == place], on_record=check)
+    print(f"section done: {phase.name} {phase.sections[place - 1]}")
+    return True
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -68,10 +69,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         with cli.open_runner(plan, arms, used, as_of) as r:
             for phase in plan.phases:
-                _run_phase(phase, plans.planned_runs(phase, used), r)
+                if _run_phase(phase, plans.planned_runs(phase, used), r):
+                    return EXIT_OK
     except PhaseStopError as stop:
         print(stop.args[0], file=sys.stderr)
         return int(stop.args[1])
+    print("plan done")
     return EXIT_OK
 
 
