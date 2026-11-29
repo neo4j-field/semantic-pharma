@@ -82,6 +82,10 @@
 
 ## Later
 
+- `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
+
+- `extract-cap` review, Later: in `--sample` mode with a Sonnet config, earlier Opus `extract.jsonl` rows are priced at Sonnet rates, so the spend is undercounted. Extract always charges the phase's full `cap_usd`, where `bench.py`'s resume path uses a reserve cap. The extract docs do not mention the cap stop or exit code 4.
+
 - 2026-11-29T10:16Z From the `records-tests` reviewer: `docs/plans/b3-plan.md` is typed out at several places in `tests/scripts/test_b3_bootstrap.py`; one module constant would hold it.
 - 2026-11-29T10:30Z From the `batch-config` reviewer: `_outside_tree` in `scripts/b2/batch_config.py` compares path text only, so a `results` path that reaches into `tree` through `..` or a symlink passes; and `state` and `records` may be absolute. Neither is in the brief.
 - 2026-11-29T10:50Z From the `launch-config` reviewer: a `ps` failure in the first `lead_alive` call inside `next` reports as "the kickoff failed"; a YAML parse error in `batch_config.load` prints several lines, not one; `test_a_bad_config_refuses_to_start` would run the real watcher loop to its 60 s timeout if the refusal regressed.
