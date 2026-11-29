@@ -120,11 +120,26 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 - On the sampled GQ10 and GQ14 runs, arm N had the approved definitions and arm W did not. Both reached the same result.
 - Write-up Table 18 ran `claude-sonnet-5-5` on 5 questions. W, D and N all scored 0.800, and the main model's figures were 0.800, 0.800 and 0.700. Five questions are too few to show whether a weaker model needs the layer more.
 
+## Operator input: daz's hand sort of the extracts
+
+Added 2026-11-29T15:55Z from toq's ruling, made at the user's request. The sort is daz's. The lead did not repeat it.
+
+- **Format, not answer:** Most strict-0 runs gave the right answer in a format the scorer rejects. daz counts W 16 of 25, D 16 of 21 and N 17 of 21.
+- **Scoring change:** The B2 report uses a lenient score that replaces O-16. daz builds it on MAIN. Backlog item 26 ports it onto `b3`.
+- **Real errors daz lists:**
+  - `CQ01`: arm W used a definition that is not the ratified one.
+  - `GQ11`: 5 of 6 runs ignore the quarter filter.
+  - `GQ17`: all 6 runs give the same three products, and the key holds only one of them. Check that key.
+  - `b2_W_CQ10_r1`: a policy break.
+  - `b2_W_GQ15_r2`: an over-refusal.
+  - `GQ24`: a sign error.
+- **Effect on the verdicts:** The strict means above count format misses as wrong answers. So the tie under hypotheses 1 and 2 rests partly on the scorer. These verdicts stand until the lenient score is in. Under hypothesis 3, GQ17 now points to the key, as the agreeing answers suggested.
+
 ## What this means for Phase 4
 
 These points feed the Phase 4 design. They are not new scope.
 
 - **Questions:** A layer can only win where the raw schema misleads the model. CQ01 is the one clean case of that in B2. New questions should need knowledge the warehouse cannot show, and the authors' `w_answerable` tag needs a check against a W dry run.
 - **Keys:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. A key check on such patterns belongs before the scored runs.
-- **Scoring:** GQ24 shows that two equal answers can score differently. The relaxed-parse rescore, backlog item 26, measures part of this.
+- **Scoring:** GQ24 shows that two equal answers can score differently. daz's sort shows that format misses cause most strict-0 runs. The fix at the source is an answer format contract, in `docs/b3/benchmark-design.md`. The lenient scorer port, backlog item 26, covers B2's answers.
 - **Genie routing:** Genie's lower strict score comes from the questions it was called on. Phase 4 should not read Table 23 as a Genie quality result.

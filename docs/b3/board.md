@@ -2,10 +2,9 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py; tests/pharma_eval/test_compare.py, test_scores_report.py, scores_fixtures.py | Builder running since 15:33Z | | 0 |
-| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built, unpushed; fits the ratio, then waits on `eval-budget` (BLK-5) | 8dd4574d | 0 |
+| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built, unpushed; ratio fits (30 test for 25 source); fails only the `eval` budgets; waits on `eval-budget` (BLK-5) | cc081580 | 0 |
 | op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Built, unpushed; waits on `eval-budget` (BLK-5) | 1c1a2c33 | 0 |
-| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Briefed 15:53Z; merge waits for olliz's go (BLK-5) | | 0 |
+| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Pushed; builder waits on CI; merge waits for olliz's go (BLK-5) | 73ace49f | 0 |
 
 Totals: not measured yet.
 
@@ -195,4 +194,17 @@ Totals: not measured yet.
   - No budget exception, because the budgets are pinned. The builder may cut existing code in its own files, as in the `history-route` ruling: restating docstrings, dead code, table folds of existing cases, and duplicate tests named in the report.
   - If it still fails, it stops and reports the gap.
 - 2026-11-29T15:43Z `extract-cap` stopped before any code. Rule 3's import of `bench.EXIT_CAP` breaks the `eval-layers` contract, because `bench` sits above `scoring`. Ruling: `cli.py` defines `EXIT_CAP = 4` once, and the cap test asserts it equals `bench.EXIT_CAP`. `bench.py` and `cli_common.py` stay as they are. The builder's design is accepted, including a `ConfigError` for a run whose batch is not a plan phase. Sent back; not a fix round.
+- 2026-11-29T15:55Z toq's ruling on daz's B2 scorer finding, made at the user's request. daz hand-sorted the B2 extracts. Most strict-0 runs were right answers in a format the scorer rejects: W 16 of 25, D 16 of 21 and N 17 of 21. The B2 report uses a lenient score that replaces O-16. daz builds it test-first on MAIN in `src/pharma_eval/scoring`. Its rules:
+  - (a) DC and supplier code-to-name aliases come from `data/fabric/dbo` `DC.parquet` and `SUPPLIER.parquet`. An ID in parentheses or a leading ID also matches.
+  - (b) A digits-only key, such as an NDC, compares on digits only.
+  - (c) Dates parse with a short fixed strptime list.
+  - (d) A rate holds within half a unit of the answer's last stated digit, with a 0.1 pp floor.
+  - (e) The reader takes the first number after a digit-free lead-in.
+  - No regex for one-off wordings.
+  - Lead actions:
+    1. **`relaxed-parse` does not merge.** It was stopped at its return, tip `a9f62952` with CI 46280840730 green. Its reviewer was stopped with no verdict. Both worktrees are removed. The local and remote branch stay, unmerged, for reference. Item 26 is re-scoped to port daz's lenient scorer onto `b3`. It waits for the MAIN SHA, which toq relays. The `relaxed-parse` brief is superseded.
+    2. **Items 20 (parse) and 21 (compare) are held** until the port merges. Then they are cut to what the lenient rules do not cover.
+    3. **Diagnosis input:** daz's sort and daz's list of real errors go into `docs/b3/b2-diagnosis.md`, by question ID, with no key values.
+    4. **Phase 4:** The answer-format fix at the source goes into `docs/b3/benchmark-design.md`, written now by toq's word. Phase 4 itself stays Not started.
+  - The pending rescore disclosure for quick from item 26 is dropped. The lenient score replaces it.
 - 2026-11-29T15:41Z The `relaxed-parse` brief's paths block now names its three test files. Denied call, not retried: `git grep` with a backtick pattern; the lead read the brief with Read.
