@@ -1,6 +1,6 @@
 # B2 pre-tag review plan, 2026-11-29
 
-**Status:** Revision 2, written at about 01:40Z. daz wrote it at about 01:35Z, and toq's review at about 01:38Z is folded in. It waits for the user's go. The decisions marked **[user]** need the user's choice.
+**Status:** Revision 2, written at about 01:40Z. daz wrote it at about 01:35Z, and toq's review at about 01:38Z is folded in. The user approved revision 2 at 01:33Z on 2026-11-29 and chose no Codex cross-review and no extra revise runs. Phase 1 is in progress: at 01:33Z the lead got the hold ruling, toq got the go for 2a and 2b, and seq got its brief for 2c.
 
 ## Proposal
 
@@ -117,13 +117,13 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 1: Start
 
-**Status:** Pending.
+**Status:** In progress.
 
 **Checklist:**
-- [ ] daz tells the lead to hold the C-8 tag request until this gate clears. The other pre-tag work goes on.
-- [ ] daz briefs toq for Phases 2a and 2b. toq copies the CLAUDE.md no-stall rules into every subagent brief.
-- [ ] daz briefs seq for Phase 2c. seq confirms it can read the sealed run folder, records the hash before writing anything, and writes only to the review folder.
-- [ ] If the user chose the Codex cross-review or more revise runs, daz starts the kit fix through olliz.
+- [x] daz tells the lead to hold the C-8 tag request until this gate clears. The other pre-tag work goes on.
+- [x] daz briefs toq for Phases 2a and 2b. toq copies the CLAUDE.md no-stall rules into every subagent brief.
+- [x] daz briefs seq for Phase 2c. seq confirms it can read the sealed run folder, records the hash before writing anything, and writes only to the review folder.
+- [x] If the user chose the Codex cross-review or more revise runs, daz starts the kit fix through olliz. Not needed: the user chose neither.
 
 **Done when:** All the chosen reviews have started, and seq's hash matches the C-5 seal hash in the audit log.
 
