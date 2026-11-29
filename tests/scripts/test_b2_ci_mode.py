@@ -198,6 +198,33 @@ def test_main_reads_the_pins_and_the_tests_from_the_tree(
     assert _mode(tmp_path, monkeypatch, capsys) == want
 
 
+LIB_LIGHT = "mode=light\nscript=scripts/b2/lib.py\ntest=tests/scripts/test_b2_lib.py\n"
+
+
+@pytest.mark.parametrize(
+    ("importer", "want"),
+    [
+        ({"scripts/b2/user.py": "from lib import x\n"}, "mode=full\nscript=\ntest=\n"),
+        ({"src/pkg/uses.py": "import lib\n"}, "mode=full\nscript=\ntest=\n"),
+        ({"scripts/b2/run.sh": "python3 lib\n"}, LIB_LIGHT),
+        ({"docs/lib.py": "import lib\n"}, LIB_LIGHT),
+        ({}, LIB_LIGHT),
+    ],
+)
+def test_a_script_another_script_imports_runs_in_full(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    importer: dict[str, str],
+    want: str,
+) -> None:
+    lib = {"scripts/b2/lib.py": "x = 1\n", "tests/scripts/test_b2_lib.py": "x = 1\n"}
+    _branch(tmp_path, BASE | lib | importer)
+    # The script naming its own stem does not count.
+    _write(tmp_path, {"scripts/b2/lib.py": '"""lib"""\nx = 2\n'})
+    assert _mode(tmp_path, monkeypatch, capsys) == want
+
+
 @pytest.mark.parametrize(
     ("approval", "error"),
     [(None, FileNotFoundError), ("no pins\n", ValueError)],

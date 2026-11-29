@@ -9,7 +9,8 @@ It diffs HEAD against its merge base with b3 and prints `mode=<name>`,
 - light: one Python script under scripts/ changed, alone or with its own test
   file, tests/scripts/test_<folder>_<name>.py or else tests/scripts/test_<name>.py,
   when docs/b3/approval.md does not pin the script and no other tracked file
-  under tests/ names its stem as a word;
+  under tests/, and no other tracked .py file under scripts/ or src/, names its
+  stem as a word;
 - full: the b3 tip, an empty diff and every other diff.
 
 A rename counts as a delete of the old path and an add of the new one.
@@ -74,8 +75,9 @@ def classify(branch: str, paths: list[str], tree: Tree) -> Mode:
     test = next((t for t in own_tests(script) if tree.exists(t)), None)
     if test is None or set(paths) - {script, test}:
         return FULL
-    # A pinned script, or one another test loads, needs the whole suite.
-    if script in tree.pinned() or tree.naming(PurePosixPath(script).stem) - {test}:
+    # A pinned script, or one another test or script loads, needs the whole suite.
+    stem = PurePosixPath(script).stem
+    if script in tree.pinned() or tree.naming(stem) - {script, test}:
         return FULL
     return Mode("light", script, test)
 
@@ -101,18 +103,21 @@ def pinned_paths(root: Path) -> frozenset[str]:
     return pins
 
 
-def tests_naming(root: Path, stem: str) -> frozenset[str]:
-    """The tracked files under tests/ that hold `stem` as a whole word."""
+def files_naming(root: Path, stem: str) -> frozenset[str]:
+    """The tracked files under tests/, and the tracked .py files under scripts/
+    and src/, that hold `stem` as a whole word."""
     word = re.compile(rf"\b{re.escape(stem)}\b".encode())
-    files = _git(root, "ls-files", "-z", "tests").split("\0")
-    return frozenset(f for f in files if f and word.search((root / f).read_bytes()))
+    tests = _git(root, "ls-files", "-z", "tests").split("\0")
+    code = _git(root, "ls-files", "-z", "scripts", "src").split("\0")
+    files = [f for f in tests if f] + [f for f in code if f.endswith(".py")]
+    return frozenset(f for f in files if word.search((root / f).read_bytes()))
 
 
 def disk_tree(root: Path) -> Tree:
     return Tree(
         lambda p: (root / p).is_file(),
         lambda: pinned_paths(root),
-        lambda stem: tests_naming(root, stem),
+        lambda stem: files_naming(root, stem),
     )
 
 

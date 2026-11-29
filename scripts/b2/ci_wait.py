@@ -29,7 +29,9 @@ failure. ci_wait asks `gh api rate_limit`, which does not count against the
 limit, logs the reset time and sleeps until RESET_PAD_S after it, at least
 POLL_S and at most MAX_SLEEP_S at a time. It sleeps in chunks of at most
 SLEEP_CHUNK_S and logs a line per chunk. That sleep does not count toward FIND_S
-or DEADLINE_S. When the core limit still has calls left, the limit is a
+or DEADLINE_S, until the core sleeps add up to PAUSE_CAP_S. After that a core
+limit waits one POLL_S poll on the clock, so a reset time that stays in the past
+still ends in exit 124. When the core limit still has calls left, the limit is a
 secondary one, so it waits one POLL_S poll instead, and that wait counts toward
 DEADLINE_S. When that check fails too, the call counts as a gh failure.
 
@@ -63,6 +65,7 @@ GH_TIMEOUT_S = 60
 GH_FAILURES = 3
 RESET_PAD_S = 5
 MAX_SLEEP_S = 3700
+PAUSE_CAP_S = MAX_SLEEP_S + DEADLINE_S
 SLEEP_CHUNK_S = 300
 TAIL_LINES = 15
 MAX_JOBS = 3
@@ -267,6 +270,19 @@ def limit_nap(
     return rate_limit_nap(gh, log, clocks.wall)
 
 
+def pausing_nap(
+    nap: Nap | None, paused: float, log: Callable[[str], None]
+) -> Nap | None:
+    """nap when it is a core nap that pauses the deadline, else None. Core naps
+    stop pausing once they add up to PAUSE_CAP_S."""
+    if nap is None or nap.secondary:
+        return None
+    if paused >= PAUSE_CAP_S:
+        log(f"rate-limit pause cap {PAUSE_CAP_S}s reached, waiting {POLL_S}s")
+        return None
+    return nap
+
+
 def sleep_through_limit(nap: Nap, log: Callable[[str], None], clocks: Clocks) -> float:
     """Seconds slept through a core rate limit. It logs a line per chunk, so a
     long sleep still writes to the log every SLEEP_CHUNK_S."""
@@ -334,10 +350,10 @@ def wait(
             failures = 0
         except (GhError, ValidationError) as err:
             nap = limit_nap(gh, log, clocks, err)
-            if nap is not None and not nap.secondary:
-                paused += sleep_through_limit(nap, log, clocks)
+            if (core := pausing_nap(nap, paused, log)) is not None:
+                paused += sleep_through_limit(core, log, clocks)
                 continue
-            # A secondary limit waits out the poll sleep below, on the clock.
+            # A secondary or capped limit waits out the poll sleep below, on the clock.
             if nap is None:
                 failures += 1
                 log(f"gh failed, {failures} in a row: {str(err)[:200]}")

@@ -266,6 +266,53 @@ def test_secondary_limits_count_toward_the_deadline() -> None:
     assert not any("gh failed" in line for line in logged)
 
 
+def test_stale_core_resets_stop_pausing_at_the_cap_and_end_in_124() -> None:
+    # The reset is always in the past, so every core nap is the POLL_S floor.
+    polls = (cw.PAUSE_CAP_S + cw.DEADLINE_S) // cw.POLL_S + 5
+    gh = FakeGh(
+        lists=[(1, RATE_403)] * polls,
+        views=[],
+        limits=[(0, _limit(0, NOW - 100))] * polls,
+    )
+    code, logged, slept = _wait_timed(gh)
+    assert cw.PAUSE_CAP_S == cw.MAX_SLEEP_S + cw.DEADLINE_S
+    assert code == cw.TIMED_OUT
+    bound = cw.PAUSE_CAP_S + cw.DEADLINE_S
+    assert bound <= sum(slept) <= bound + 2 * cw.POLL_S
+    capped = f"rate-limit pause cap {cw.PAUSE_CAP_S}s reached, waiting {cw.POLL_S}s"
+    assert capped in logged
+    assert not any("gh failed" in line for line in logged)
+
+
+def _list_calls(gh: FakeGh) -> int:
+    return sum(1 for args in gh.calls if args[:2] == ["run", "list"])
+
+
+@pytest.mark.parametrize(
+    ("failed_view", "limits", "failure_lines"),
+    [
+        ((1, "HTTP 502: Bad Gateway (https://api.github.com/graphql)"), [], 1),
+        ((1, RATE_403), [(0, _limit(0, NOW + 120))], 0),
+    ],
+)
+def test_a_found_run_id_survives_a_failed_view(
+    failed_view: tuple[int, str], limits: list[tuple[int, str]], failure_lines: int
+) -> None:
+    # The run is found and its view fails in the same pass; the next pass
+    # views the same run again without listing runs a second time.
+    gh = FakeGh(
+        lists=[(0, json.dumps([_row()]))],
+        views=[failed_view, (0, _view("completed", "success", []))],
+        limits=limits,
+    )
+    code, logged, _ = _wait_timed(gh)
+    assert code == cw.GREEN
+    assert _list_calls(gh) == 1
+    failed = [line for line in logged if line.startswith("gh failed, 1 in a row")]
+    assert len(failed) == failure_lines
+    assert not any("2 in a row" in line for line in logged)
+
+
 def test_a_rate_limit_sleep_does_not_count_toward_the_deadline() -> None:
     long_naps = cw.DEADLINE_S // cw.MAX_SLEEP_S + 1
     gh = FakeGh(
