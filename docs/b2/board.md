@@ -4,9 +4,9 @@
 |---|---|---|---|---|---|---|
 | (none open) | | | | | | |
 
-**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z and ended at 00:16Z with all 24 runs ok, at $5.02. The extract step is running.
+**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z and ended at 00:16Z with all 24 runs ok, at $5.02. C-4 is done at 00:23:38Z: scoring passed the go rules, only P3 fires, and BLK-26 is closed. The pilot revision batch is running: the Claude `question-author` on CQ02, CQ12 and CQ21, and Codex revision run 4 on GQ19. C-5 seals after it, and nothing else waits on the operator.
 
-**Denied in the lead session:** At 23:38Z a `shasum` of the pilot manifest was denied, and it was not retried.
+**Denied in the lead session:** At 23:38Z a `shasum` of the pilot manifest was denied, and at 00:21Z a `git check-ignore -v` on the pilot report was denied. Neither was retried.
 
 **Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z), `x-dead-stubs` (B-10 Tests row, 23:23:06Z), `r-go-rules` (B-9 go rules, b2 769d230, 00:16:34Z).
 
