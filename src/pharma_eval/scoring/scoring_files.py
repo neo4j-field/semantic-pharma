@@ -62,17 +62,13 @@ def _key_error(path: Path, exc: ValidationError) -> ConfigError:
 
 def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
     """Load the answer key and its dataset hash from the same document."""
+    if not path.exists():
+        raise ConfigError(f"answer key {path} does not exist")
     try:
         doc = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as exc:
         raise _key_error(path, exc) from None
     return {qid: e.answer for qid, e in doc.answers.items()}, doc.manifest_hash
-
-
-def _key(path: Path) -> tuple[dict[str, Any], str | None]:
-    if not path.exists():
-        raise ConfigError(f"answer key {path} does not exist")
-    return load_key_with_manifest(path)
 
 
 def schemas(
@@ -101,7 +97,7 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
     The eval key must match the dataset hash on pinned run records. The holdout
     key must carry the eval key's manifest_hash and no eval question id.
     """
-    key, eval_hash = _key(args.key)
+    key, eval_hash = load_key_with_manifest(args.key)
     for record in records:
         # A harness dry run or an older unpinned record has no dataset to compare.
         if record.manifest_hash in ("dry-run", "unknown", eval_hash):
@@ -112,7 +108,7 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
         )
     if (holdout_file := args.holdout_key) is None:
         return AnswerKeys(key, frozenset())
-    holdout, holdout_hash = _key(holdout_file)
+    holdout, holdout_hash = load_key_with_manifest(holdout_file)
     if holdout_hash != eval_hash:
         raise ConfigError(
             f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "

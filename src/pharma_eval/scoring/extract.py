@@ -7,10 +7,9 @@ nor the arm, the tool trail or the transcript. One structured output call return
 for each position, whether the answer gives the fact, its value and a quote.
 
 Each given value needs a non-empty quote found word for word in the scrubbed answer,
-once each run of whitespace on both sides is one space. A set or ranked list
-instead needs each member in the answer, both sides also folded as ``compare``
-folds text. A false boolean and an empty set need no quote. Not given is None for a value or ranked list, False for a
-boolean and [] for a set.
+once each run of whitespace on both sides is one space; a list needs each member, both
+folded as ``compare`` folds. A false boolean and an empty set need no quote. Not given
+is None for a value or ranked list, False for a boolean and [] for a set.
 
 An infra error is retried twice, then the run stays unscored. A failed quote, or a
 reply that does not fit the schema, runs the whole extraction once more. After that

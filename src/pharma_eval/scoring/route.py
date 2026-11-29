@@ -202,11 +202,8 @@ def route_score(
     """Score the route of one run from its executed statements."""
     if genie_missing:
         return RouteScore(None, None, "unknown")
-    used, other = list[frozenset[str]](), list[frozenset[str]]()
-    for statement in (s for s in statements if s.agent_written):
-        for certified, tables in _reads(statement):
-            used += certified
-            other.append(tables)
+    reads = [r for s in statements if s.agent_written for r in _reads(s)]
+    used, other = [t for c, _ in reads for t in c], [tables for _, tables in reads]
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None
