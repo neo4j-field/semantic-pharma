@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
@@ -34,7 +35,7 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
-from pharma_eval.scoring import cli, report, scores
+from pharma_eval.scoring import cli, report, scores, scoring_files
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
@@ -238,6 +239,59 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     [row] = read_scores(tmp_path / "scores.csv")
     columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
+
+
+GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
+HISTORY = ["--query-history-csv", str(GENIE_RUNS / "query_history.csv")]
+NO_ROUTE = "- - unknown true agent"
+
+
+def _genie_scores(d: Path, *flag: str) -> dict[str, str]:
+    """Route and SQL columns of the recorded runs that called Genie. Runs fill and
+    away recorded no Genie SQL, own did, and w is arm W. The history file holds rows
+    of fill's principal in its window. Only fill and away have a transcript."""
+    shutil.copytree(GENIE_RUNS, d, dirs_exist_ok=True)
+    _extract_all(d)
+    schemas = str(_schema_files(d / "h/schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", str(d), *_hashed(schemas), *flag]) == 0
+    columns = (*COLUMNS[-2:], "crossing", "first_sql_ok", "sql_origins")
+    rows = read_scores(d / "scores.csv")
+    return {r["run_id"]: " ".join(r[c] or "-" for c in columns) for r in rows}
+
+
+def test_scores_fill_a_genie_missing_run_from_query_history(tmp_path: Path) -> None:
+    """Run fill gets the rows its principal ran in its window that its record lacks,
+    as Genie statements: a failed one first, then a read of its table of record."""
+    got = _genie_scores(tmp_path, *HISTORY)["fill"]
+    assert got == "1.0 false several queries false agent;genie"
+    runs, history = read_runs(tmp_path / "runs.jsonl"), cli._history_csv(HISTORY[1])
+    rows = [("SELECT * FROM supply_demo.dbo.m", 0, "FAILED")]
+    rows += [("SELECT units FROM pharma_demo.core.product", 4, None)]
+    at, db = "2026-11-01T12:00:0{}+00:00", Platform.DATABRICKS
+    want = [
+        ExecutedStatement(db, s, "sp", at.format(t), "genie", error=e, tool="genie_ask")
+        for s, t, e in rows
+    ]
+    got_sql = scoring_files.genie_history(tmp_path, runs, history)
+    assert got_sql == {"fill": want, "away": []}
+
+
+@pytest.mark.parametrize(
+    ("flag", "run_id", "want"),
+    [
+        ([], "fill", NO_ROUTE),
+        (HISTORY, "own", "0.0 false did not cross true genie"),
+        (HISTORY, "w", NO_ROUTE),
+        (HISTORY, "away", NO_ROUTE),
+    ],
+    ids="no-flag own-genie-sql arm-W none-in-window".split(),
+)
+def test_scores_keep_the_runs_the_history_does_not_fill(
+    tmp_path: Path, flag: list[str], run_id: str, want: str
+) -> None:
+    """Without the flag, run fill keeps its rows. With it, so do a run with its own
+    Genie SQL, an arm W run and a run with no history row in its window."""
+    assert _genie_scores(tmp_path, *flag)[run_id] == want
 
 
 F1 = -1  # a run flagged F1, which the scorer writes as strict 0
