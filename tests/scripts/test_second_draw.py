@@ -49,7 +49,7 @@ def _hard(skills: list[str]) -> dict[str, dict[str, object]]:
             _hard(["K1", "K1", "K1", "K2", "K3", "K3", "K4", "K5", "K6", "K7"])
             | LEFT_OUT,
             0,
-            None,
+            ["CQ03", "CQ04", "CQ06", "CQ08", "CQ09"],
             id="more-than-5-skills",
         ),
         pytest.param(
@@ -78,7 +78,7 @@ def test_draws_5_hard_eval_ids_with_distinct_skills(
     capsys: pytest.CaptureFixture[str],
     files: dict[str, dict[str, object]],
     code: int,
-    lines: list[str] | None,
+    lines: list[str],
 ) -> None:
     (tmp_path / "schemas").mkdir()
     texts = {}
@@ -94,11 +94,4 @@ def test_draws_5_hard_eval_ids_with_distinct_skills(
         assert "select" not in out.out + out.err
         outs.append(out.out.splitlines())
     assert outs[0] == outs[1], "the same seed gave different ids"
-    drawn = outs[0]
-    if lines is not None:
-        assert drawn == lines
-        return
-    pool = {q: f for q, f in files.items() if q not in LEFT_OUT}
-    assert drawn == sorted(drawn), drawn
-    assert set(drawn) <= set(pool), drawn
-    assert len({pool[q]["skill"] for q in drawn}) == len(drawn) == 5, drawn
+    assert outs[0] == lines
