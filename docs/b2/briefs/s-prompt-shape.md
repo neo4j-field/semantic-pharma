@@ -23,7 +23,12 @@ Write the failing test first, then the code.
 
 ```paths
 src/pharma_eval/agent/prompts.py
+tests/pharma_semantic_databricks/knowledge_parity/test_genie_knowledge.py
+tests/pharma_semantic_databricks/test_arm_neutral_text.py
+tests/pharma_semantic_neo4j/test_arm_neutral_text.py
 ```
+
+In `tests/pharma_eval/`, this branch touches only `test_prompts.py` and `test_loop_runner.py`. `wp/r-report-tables` is open on the other files there.
 
 ## Docs to update
 
@@ -41,6 +46,12 @@ size estimate: 120 changed lines. Stop and report at 400.
 
 - **Scope:** This branch covers item S-6 from daz's ruling received at 01:42:48Z, settled with toq. It is not a layer change. The tools themselves, their names and their descriptions in the layers do not change.
 - **P0:** P0 is the first run on the new prompts. The report states that the C-4 pilot used the old ones. The lead records that in the design doc. This branch does not touch the report.
+- **Return 1, 2026-11-29T01:57Z:** The tip 0cdcbdd failed the fast check: eval tests 7275 to 7317 against a pinned budget, and 42 test lines for 31 source lines. The budgets do not rise.
+  - Pay for the test lines inside `test_prompts.py` and `test_loop_runner.py`. Tighten the two new tests, and remove or fold any `test_loop_runner.py` test that the new tests now cover, such as `test_prompts_carry_date_and_role`, keeping its date and role checks in the shape test. Each cut keeps the checks it replaces.
+  - The fast check must end CLEAN on both the line budgets and the test ratio. If it cannot, stop and report the counts.
+  - The three semantic test files above are added. `test_both_prompts_point_to_similar_past_answers` asserts the hint that rule 2 removes, so remove it. The two `test_arm_neutral_text.py` files scan `system_prompt("databricks")` and `system_prompt("neo4j")` instead of the removed suffix constants, with the same word checks.
+  - Run those three files locally too.
+  - The fixed repo path to `arms.yaml` stays. A dry run with another `--config-dir` is under "Later".
 - **No live call:** The tests render prompts only. Nothing calls a model or a warehouse.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks.
 
