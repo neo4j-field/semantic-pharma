@@ -518,7 +518,8 @@ LOWER, PART = LOWER + "are a lower bound", PART + "SQL was not recorded"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality-and-safety by-group-and-author "
 EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
-EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
+EDGES += "drift-no-flag w-drift-no-flag three-sections three-missing-pair "
+EDGES += "three-learning-once missing-pair tables-12-to-6 "
 EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
 EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features d-note-zero part-zero"
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
@@ -563,7 +564,16 @@ DVN += "| 10 | 0 | 10 |\n| hop count | 2 | 19 | 0.000 | 0 | 19 | 0 |\n| hop "
 DVN += "count | 4 | 1 | -1.000 | 0 | 0 | 1 |\n\n### Table 21: D and N disagree\n\n"
 DVN += "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
 DVN += "| S01 | C1 | 1 |\n"
-THREE = "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']"
+TRIPLES = [[0, 0, 0]] * 40
+LATER = "B2 r{} minus B2 r1, strict per question.\n\n| arm | questions | second - "
+LATER += "first [95 percent range] |\n|---|---|---|\n"
+STILL = "| {} | 40 | 0.000 [0.000, 0.000] |\n"
+LATER, CALM_ROWS = LATER + STILL.format("W"), "".join(map(STILL.format, "DN"))
+THREE = "Scored.\n\n" + 2 * (LATER + CALM_ROWS + "\n")
+THREE = THREE.format(2, 3) + "## Table 13"
+ONCE = STILL.format("N") + "\n" + LATER.format(3) + CALM_ROWS
+ONCE += f"\n{report.LEARNING}\n\n## Table 13"
+D_LATE, SHORT = _halves([0, 1, 0], [0] * 3), [[0, 0], *TRIPLES[1:]]
 NO_PAIR = "arm/question ['D/S01'] has no run in both sections"
 T22_23 = "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
 T22_23 += "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
@@ -644,7 +654,9 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
         ),
         (lambda: _drift(W_DRIFT), QUIET),
-        (lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"), THREE),
+        (lambda: _drift(dict(W=TRIPLES, D=TRIPLES, N=TRIPLES), "123"), THREE),
+        (lambda: _raises(dict(W=TRIPLES, D=SHORT, N=TRIPLES), "123"), NO_PAIR),
+        (lambda: _drift(dict(W=TRIPLES, D=D_LATE, N=TRIPLES), "123"), ONCE),
         (lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}), NO_PAIR),
         (
             _sim,
