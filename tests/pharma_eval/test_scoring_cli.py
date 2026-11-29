@@ -203,3 +203,14 @@ def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None
     assert (sonnet.model, sonnet.llm.endpoint) == ("claude-sonnet-5-5", SONNET)
     assert sonnet.prices == Prices(2.0, 10.0, 0.1, 2.5)  # input, output, cache r/w
     assert replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
+
+
+def test_the_haiku_harness_differs_only_in_model_and_prices(root: Path) -> None:
+    haiku = load_harness_config(root / "eval/config/haiku/harness.yaml")
+    opus = load_harness_config(root / "eval/config/harness.yaml")
+    assert (haiku.model, haiku.llm.endpoint) == (
+        "claude-haiku-5-5",
+        "system.ai.claude-haiku-5-5",
+    )
+    assert haiku.prices == Prices(0.1, 0.5, 0.01, 0.125)  # input, output, cache r/w
+    assert replace(haiku, model=opus.model, llm=opus.llm, prices=opus.prices) == opus

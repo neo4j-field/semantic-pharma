@@ -101,6 +101,21 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
     assert plan.harness == Path("eval/config/sonnet/harness.yaml")
 
 
+def test_the_haiku_plan_reruns_c12_from_the_committed_questions(root: Path) -> None:
+    [c12] = load_plan(root / "eval/plans/c12.yaml").phases
+    plan = load_plan(root / "eval/plans/haiku.yaml")
+    [haiku] = plan.phases
+    assert plan.harness == Path("eval/config/haiku/harness.yaml")
+    assert plan.manifest == Path("runs-local/haiku/haiku-manifest.json")
+    assert (plan.questions, plan.holdout_dir) == ([], Path("docs/b2/questions"))
+    assert plan.holdout_questions == [Path("docs/b2/questions/scored.yaml")]
+    assert (haiku.name, haiku.cap_usd) == ("haiku", 1.66)
+    same = ("sections", "questions", "arms", "seed", "workers")
+    assert [getattr(haiku, f) for f in same] == [getattr(c12, f) for f in same]
+    scored = load_questions(root / "docs/b2/questions/scored.yaml", holdout=True)
+    assert set(haiku.questions) <= {q.id for q in scored.questions}
+
+
 @pytest.mark.parametrize("edit", [{}, {"harness": "h.yaml"}])
 def test_plan_harness(tmp_path: Path, edit: dict[str, str]) -> None:
     want = Path(edit.get("harness", DEFAULT_CONFIG / "harness.yaml"))
