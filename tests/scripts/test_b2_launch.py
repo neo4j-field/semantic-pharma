@@ -229,6 +229,11 @@ def test_next_keeps_the_marker_until_the_resume_succeeds(
         assert found_on is not None
         assert (len(checks), len(sleeps)) == (found_on, found_on - 1)
     if found_on is None:
+        assert err == (
+            f"next refused: no lead process holds the session id "
+            f"{launch.LEAD_WAIT_S}s after the kickoff; if the lead is up, "
+            "delete the marker and do not rerun next\n"
+        )
         assert (len(checks), len(sleeps)) == (
             launch.LEAD_WAIT_S + 1,
             launch.LEAD_WAIT_S,
@@ -454,7 +459,9 @@ def test_launch_watcher_and_wait_b1_point_at_b3() -> None:
 
 
 def _batch(tmp_path: Path, **changes: str) -> Path:
-    """A tmp tree with copies of the scripts and a b9 config at their fixed path."""
+    """A tmp tree with copies of the scripts and a b9 config at their fixed path.
+    It also holds another persona and approval file for a config to point at.
+    """
     root = tmp_path / "tree"
     for rel in ("lead.md", "docs/approval.md", "docs/plan.md"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -464,7 +471,6 @@ def _batch(tmp_path: Path, **changes: str) -> Path:
         shutil.copy(_B2 / name, root / "scripts" / "b2" / name)
     data = {
         "name": "b9",
-        "branch": "b9",
         "tree": str(root),
         "worktrees": str(tmp_path / "b9-wp"),
         "scratch": str(tmp_path / "b9-scratch"),
@@ -473,8 +479,6 @@ def _batch(tmp_path: Path, **changes: str) -> Path:
         "watcher_tmux": "b9-watcher",
         "state": "runs-local/b9",
         "records": "docs/b9",
-        "persona": "lead.md",
-        "approval": "docs/approval.md",
         "plan": "docs/plan.md",
         "modules": ["pharma_eval.bench"],
     } | changes
@@ -497,22 +501,24 @@ def test_the_launcher_takes_its_values_from_the_config(
     cfg = batch_config.load(root / CONFIG)
     records = copy.ROOT / cfg.records
     got = (
-        copy.BRANCH,
         copy.LEAD_TMUX,
         copy.WATCHER_TMUX,
         copy.WP,
         copy.STATE,
-        copy.PERSONA,
-        copy.APPROVAL,
         copy.BOARD,
         copy.AUDIT,
         copy.BLOCKED,
     )
     assert got == (
-        cfg.branch, cfg.lead_tmux, cfg.watcher_tmux, cfg.worktrees,
-        copy.ROOT / cfg.state, copy.ROOT / cfg.persona, copy.ROOT / cfg.approval,
+        cfg.lead_tmux, cfg.watcher_tmux, cfg.worktrees, copy.ROOT / cfg.state,
         records / "board.md", records / "audit-log.md", records / "blocked.md",
     )  # fmt: skip
+    # The pin check's inputs are constants, whatever the config holds.
+    assert (copy.BRANCH, copy.PERSONA, copy.APPROVAL) == (
+        "b3",
+        copy.ROOT / ".claude" / "personas" / "lead.md",
+        copy.ROOT / "docs" / "b3" / "approval.md",
+    )
 
 
 def test_the_watcher_takes_its_values_from_the_config(
@@ -531,14 +537,25 @@ def test_the_watcher_takes_its_values_from_the_config(
 
 
 @pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("watcher_tmux", "b9-lead"),
+        # A config may not move the pin check to another record, branch or
+        # persona; each is a constant, so naming it refuses.
+        ("approval", "docs/approval.md"),
+        ("branch", "b9"),
+        ("persona", "lead.md"),
+    ],
+)
+@pytest.mark.parametrize(
     "command",
     [("launch.py", "setup"), ("launch.py", "start"), ("watcher.py",)],
     ids=["launch setup", "launch start", "watcher start"],
 )
 def test_a_bad_config_refuses_to_start(
-    tmp_path: Path, command: tuple[str, ...]
+    tmp_path: Path, command: tuple[str, ...], field: str, value: str
 ) -> None:
-    root = _batch(tmp_path, watcher_tmux="b9-lead")
+    root = _batch(tmp_path, **{field: value})
     script, *args = command
     done = subprocess.run(
         [sys.executable, str(root / "scripts" / "b2" / script), *args],
@@ -551,7 +568,7 @@ def test_a_bad_config_refuses_to_start(
     )
     assert done.returncode != 0
     assert len(done.stderr.splitlines()) == 1, done.stderr
-    assert "watcher_tmux" in done.stderr
+    assert f"{field}: " in done.stderr, done.stderr
     # Nothing ran: no watcher or lead start line, and no state folder.
     assert done.stdout == ""
     assert not (root / "runs-local").exists()

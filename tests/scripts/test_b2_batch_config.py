@@ -35,14 +35,12 @@ Data = dict[str, object]
 
 
 def _base(tmp_path: Path) -> Data:
-    """A valid config whose tree holds the persona, approval and plan files."""
+    """A valid config whose tree holds the plan file."""
     tree = tmp_path / "tree"
-    for rel in ("lead.md", "docs/approval.md", "docs/plan.md"):
-        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tree / rel).write_text("x\n")
+    (tree / "docs").mkdir(parents=True)
+    (tree / "docs" / "plan.md").write_text("x\n")
     return {
         "name": "b9",
-        "branch": "b9",
         "tree": str(tree),
         "worktrees": str(tmp_path / "tree-wp"),
         "scratch": str(tmp_path / "tree-scratch"),
@@ -51,8 +49,6 @@ def _base(tmp_path: Path) -> Data:
         "watcher_tmux": "b9-watcher",
         "state": "runs-local/b9",
         "records": "docs/b9",
-        "persona": "lead.md",
-        "approval": "docs/approval.md",
         "plan": "docs/plan.md",
         "modules": ["pharma_eval.bench"],
         "stages": {"O2": ["Bash(git status)"]},
@@ -101,13 +97,12 @@ def _results_in_tree(data: Data) -> Data:
     [
         pytest.param(None, "batch.yaml", id="missing file"),
         pytest.param("name: [b9\n", "batch.yaml", id="yaml does not parse"),
-        pytest.param(_drop("branch"), "branch", id="missing field"),
+        pytest.param(_drop("name"), "name", id="missing field"),
         pytest.param(_set(colour="red"), "colour", id="unknown field"),
         pytest.param(_set(scratch="tree-scratch"), "scratch", id="relative path"),
         pytest.param(_set(results="out"), "results", id="relative results"),
-        pytest.param(_set(persona="no.md"), "persona", id="no persona file"),
-        pytest.param(_set(persona=__file__), "persona", id="absolute persona"),
-        pytest.param(_set(approval="no.md"), "approval", id="no approval file"),
+        pytest.param(_set(plan="no.md"), "plan", id="no plan file"),
+        pytest.param(_set(plan=__file__), "plan", id="absolute plan"),
         pytest.param(_set(plan="docs"), "plan", id="plan is a folder"),
         pytest.param(_set(watcher_tmux="b9-lead"), "lead_tmux", id="same tmux"),
         pytest.param(
@@ -148,13 +143,14 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
     lead_tree.symlink_to(_ROOT)
     monkeypatch.setenv("HOME", str(tmp_path))
     cfg = batch_config.load(_B3_FILE)
-    assert (cfg.name, cfg.branch) == ("b3", launch.BRANCH)
+    assert cfg.name == launch.BRANCH == "b3"
     assert cfg.lead_tmux == launch.LEAD_TMUX == watcher.LEAD_TMUX
     assert cfg.watcher_tmux == launch.WATCHER_TMUX
     assert cfg.state == launch.STATE.relative_to(launch.ROOT)
     assert cfg.state == watcher.STATE.relative_to(watcher.ROOT)
-    assert cfg.persona == launch.PERSONA.relative_to(launch.ROOT)
-    assert cfg.approval == launch.APPROVAL.relative_to(launch.ROOT)
+    # The pin check's inputs are constants in launch.py, never config values.
+    assert launch.PERSONA == launch.ROOT / ".claude" / "personas" / "lead.md"
+    assert launch.APPROVAL == launch.ROOT / "docs" / "b3" / "approval.md"
     assert cfg.tree == lead_tree
     assert cfg.worktrees == cfg.tree.parent / f"{cfg.tree.name}-wp"
     assert cfg.scratch == cfg.tree.parent / f"{cfg.tree.name}-scratch"
