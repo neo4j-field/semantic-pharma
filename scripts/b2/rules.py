@@ -63,7 +63,12 @@ def main(argv: list[str]) -> int:
     for path in (cfg.tree / PROJECT, *([local] if local.exists() else [])):
         try:
             held.update(_allow(path))
-        except (OSError, json.JSONDecodeError, ValidationError) as err:
+        except (
+            OSError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            ValidationError,
+        ) as err:
             print(f"rules refused: {path}: {err}", file=sys.stderr)
             return 1
     missing = [rule for rule in cfg.stages[stage] if rule not in held]
