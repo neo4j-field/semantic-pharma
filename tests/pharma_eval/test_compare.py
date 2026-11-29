@@ -100,7 +100,7 @@ def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> N
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
 
 
-Read =tuple[KeyValue, str | None, float | None]
+Read = tuple[KeyValue, str | None, float | None]
 RELAXED: list[Read] = [("Total: 4217", None, 4217.0), ("4 of 5", None, 4.0)]
 RELAXED += [(7, None, 7), ("about 12.5%", "percent", 12.5), ("1,234", None, 1234.0)]
 RELAXED += [("none given", None, None), ("-12.5 %", "fraction", -0.125)]
