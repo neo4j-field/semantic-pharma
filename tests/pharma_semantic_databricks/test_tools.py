@@ -36,11 +36,22 @@ from pharma_semantic.shared.tool_contract import (
 )
 
 ARMS = Path(__file__).resolve().parents[2] / "eval" / "config" / "arms.yaml"
-TUNED_ARMS = ARMS.parent / "tuned-d" / "arms.yaml"
-BASE_ARMS_SHA256 = "aa3a3544f032254bed86b8e4ca30fdaf8caa137778a73f59561fbe480aa4efc7"
-BASE_D_PROMPT_SHA256 = (
-    "3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb"
-)
+# The arms B2 ran: the sha256 of each system prompt and of each arms.yaml entry
+# as canonical JSON, taken before the B3 arms were added.
+B2_ARM_PINS = {
+    Arm.WAREHOUSE: (
+        "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
+        "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
+    ),
+    Arm.DATABRICKS: (
+        "3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb",
+        "3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437",
+    ),
+    Arm.NEO4J: (
+        "d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f",
+        "cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7",
+    ),
+}
 
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"
@@ -196,15 +207,15 @@ def _context(uc: UcExecutor, objects: list[str]) -> ToolResult:
     return out
 
 
-def _arm_d_tools(path: Path = ARMS) -> dict[str, str | None]:
-    arms = yaml.safe_load(path.read_text())["arms"]["D"]["tools"]
+def _arm_d_tools(arm: str = "D") -> dict[str, str | None]:
+    arms = yaml.safe_load(ARMS.read_text())["arms"][arm]["tools"]
     return {t["name"]: t.get("mirrors") for t in arms if t["name"] != "genie_ask"}
 
 
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
     base = _arm_d_tools()
     assert set(tools.TOOL_NAMES) == {*base, *TUNED_D_TOOLS}
-    assert list(_arm_d_tools(TUNED_ARMS)) == [*base, "uc_get_context"]
+    assert list(_arm_d_tools("T")) == [*base, "uc_get_context"]
     for tool in tools.MIRRORED:
         mirrors = _arm_d_tools()[tool.tool]
         assert mirrors == (tool.function if tool.function in ARM_N_TOOLS else None)
@@ -448,15 +459,25 @@ def test_uc_get_context_adds_no_knowledge(uc: UcExecutor) -> None:
     assert set(_strings(rest)) - known - set(objects) - set(UC_VALUES) == set()
 
 
-def test_tuned_arm_d_adds_only_uc_get_context() -> None:
-    base, tuned = (load_arms_config(p)[Arm.DATABRICKS] for p in (ARMS, TUNED_ARMS))
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
+    arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
+    pins = {
+        arm: (
+            _sha256(system_prompt(arms[arm].prompt)),
+            _sha256(json.dumps(entries[arm], sort_keys=True)),
+        )
+        for arm in B2_ARM_PINS
+    }
+    assert pins == B2_ARM_PINS
+    base, tuned = arms[Arm.DATABRICKS], arms[Arm.TUNED]
     extra = ArmToolConfig("uc_get_context", base.tools[1].impl)
-    assert tuned == dataclasses.replace(base, tools=(*base.tools, extra))
-    assert hashlib.sha256(ARMS.read_bytes()).hexdigest() == BASE_ARMS_SHA256
-    prompt = system_prompt("databricks").encode()
-    assert hashlib.sha256(prompt).hexdigest() == BASE_D_PROMPT_SHA256
+    assert tuned.tools == (*base.tools, extra)
     line = f"- uc_get_context: {ARM_D_FIXED_TOOL_SCHEMAS['uc_get_context'].description}"
-    assert line in system_prompt("databricks", arms_config=TUNED_ARMS)
+    assert line in system_prompt("databricks_tuned")
 
 
 def test_uc_context_is_a_frozen_dataclass() -> None:

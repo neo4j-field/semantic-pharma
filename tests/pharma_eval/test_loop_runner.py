@@ -27,11 +27,24 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
-from pharma_eval.agent.prompts import FINAL_ANSWER, system_prompt, user_message
+from pharma_eval.agent.prompts import (
+    FINAL_ANSWER,
+    KNOWLEDGE_HEADER,
+    knowledge_text,
+    system_prompt,
+    user_message,
+)
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, ToolUse, read_runs
+from pharma_eval.records import (
+    B2_ARMS,
+    CONTEXT_TOO_LONG,
+    Arm,
+    Role,
+    ToolUse,
+    read_runs,
+)
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 
@@ -77,7 +90,8 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     out, genie = [], lambda *_: ToolResult(None)
     for arm, reg in _registries(arms, list(arms), base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
-        out.append((system_prompt(arms[arm].prompt, "2031-01-15"), tools))
+        prompt = system_prompt(arms[arm].prompt, "2031-01-15")
+        out.append((prompt.replace(KNOWLEDGE_HEADER + knowledge_text(), ""), tools))
     return out
 
 
@@ -253,7 +267,7 @@ def test_dry_run_cli(
         argv += ["--config-dir", str(arms.parent)]
     assert eval_main(argv) == 0
     records = read_runs(tmp_path / "runs.jsonl")
-    assert {r.arm for r in records} == set(Arm)
+    assert {r.arm for r in records} == set(B2_ARMS)
     assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
     [d] = [r for r in records if r.arm is Arm.DATABRICKS]
     system = json.loads((tmp_path / d.transcript_path).read_text())["system"]
