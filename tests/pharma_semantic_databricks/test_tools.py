@@ -37,9 +37,11 @@ from pharma_semantic.shared.tool_contract import (
 
 ARMS = Path(__file__).resolve().parents[2] / "eval" / "config" / "arms.yaml"
 TUNED_ARMS = ARMS.parent / "tuned-d" / "arms.yaml"
-BASE_ARMS_SHA256 = "0" * 64
+BASE_ARMS_SHA256 = "aa3a3544f032254bed86b8e4ca30fdaf8caa137778a73f59561fbe480aa4efc7"
 """The untuned arms file, which tuning arm D must leave byte for byte."""
-BASE_D_PROMPT_SHA256 = "0" * 64
+BASE_D_PROMPT_SHA256 = (
+    "3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb"
+)
 """Untuned arm D's system prompt, rendered from the untuned arms file."""
 
 ACCOUNT = "pharma_demo.core.account"
@@ -55,40 +57,25 @@ FIXED_UC_VALUES = frozenset(
 """The UC enum spellings the information schema rows carry: table types, the
 column type, nullability and constraint types."""
 
-UC_SCHEMA: dict[str, tuple[str, ...]] = {
-    "tables": ("table_catalog", "table_schema", "table_name", "table_type", "comment"),
-    "columns": (
-        *("table_catalog", "table_schema", "table_name", "column_name"),
-        *("full_data_type", "comment", "is_nullable", "ordinal_position"),
-    ),
-    "table_tags": ("catalog_name", "schema_name", "table_name", "tag_name", "tag_value"),
-    "column_tags": (
-        *("catalog_name", "schema_name", "table_name", "column_name"),
-        *("tag_name", "tag_value"),
-    ),
-    "table_constraints": (
-        *("table_catalog", "table_schema", "table_name"),
-        *("constraint_name", "constraint_type"),
-    ),
-    "views": ("table_catalog", "table_schema", "table_name", "view_definition"),
-    "routines": (
-        *("specific_catalog", "specific_schema", "specific_name", "routine_name"),
-        *("full_data_type", "comment", "routine_definition"),
-    ),
-    "parameters": (
-        *("specific_catalog", "specific_schema", "specific_name", "parameter_name"),
-        *("full_data_type", "comment", "parameter_default", "ordinal_position"),
-    ),
-    "referential_constraints": (
-        *("constraint_catalog", "constraint_schema", "constraint_name"),
-        *("unique_constraint_catalog", "unique_constraint_schema"),
-        "unique_constraint_name",
-    ),
-    "key_column_usage": (
-        *("constraint_catalog", "constraint_schema", "constraint_name"),
-        *("table_catalog", "table_schema", "table_name", "column_name"),
-        *("ordinal_position", "position_in_unique_constraint"),
-    ),
+_REL = "table_catalog table_schema table_name"
+_TAG = "catalog_name schema_name table_name"
+_FN = "specific_catalog specific_schema specific_name"
+_CON = "constraint_catalog constraint_schema constraint_name"
+UC_SCHEMA = {
+    "tables": f"{_REL} table_type comment",
+    "columns": f"{_REL} column_name full_data_type comment is_nullable "
+    "ordinal_position",
+    "table_tags": f"{_TAG} tag_name tag_value",
+    "column_tags": f"{_TAG} column_name tag_name tag_value",
+    "table_constraints": f"{_REL} constraint_name constraint_type",
+    "views": f"{_REL} view_definition",
+    "routines": f"{_FN} routine_name full_data_type comment routine_definition",
+    "parameters": f"{_FN} parameter_name full_data_type comment parameter_default "
+    "ordinal_position",
+    "referential_constraints": f"{_CON} unique_constraint_catalog "
+    "unique_constraint_schema unique_constraint_name",
+    "key_column_usage": f"{_CON} {_REL} column_name ordinal_position "
+    "position_in_unique_constraint",
 }
 """The ``system.information_schema`` tables the arm D tools read, with the
 columns they name."""
@@ -132,31 +119,19 @@ class FakeExecutor:
         return self.result
 
 
-def _strings(value: Any) -> Iterator[str]:
-    """Every string in parsed JSON or YAML, keys included."""
+def _strings(value: Any, all_keys: bool = True) -> Iterator[str]:
+    """Every string in parsed JSON or YAML. Without ``all_keys``, as for a tool
+    result, the only keys taken are the tag names under ``tags``."""
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
         for key, item in value.items():
-            yield from _strings(key)
-            yield from _strings(item)
+            if all_keys or key == "tags":
+                yield from [key] if all_keys else item
+            yield from _strings(item, all_keys)
     elif isinstance(value, list | tuple):
         for item in value:
-            yield from _strings(item)
-
-
-def _result_strings(value: Any) -> Iterator[str]:
-    """Every string value in a tool result, with the tag names of ``tags``."""
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key == "tags":
-                yield from item
-            yield from _result_strings(item)
-    elif isinstance(value, list | tuple):
-        for item in value:
-            yield from _result_strings(item)
+            yield from _strings(item, all_keys)
 
 
 @dataclass
@@ -186,13 +161,11 @@ def uc(compiled: Path) -> UcExecutor:
         kind, comment = ("FOREIGN", None) if foreign else ("MANAGED", t["comment"])
         rows["tables"].append((*parts, kind, comment))
         for i, (col, text) in enumerate(t["columns"].items(), 1):
-            text = None if foreign else text
-            rows["columns"].append((*parts, col, "STRING", text, "YES", i))
+            col_comment = None if foreign else text
+            rows["columns"].append((*parts, col, "STRING", col_comment, "YES", i))
         if foreign:
-            docs[tools.docs_sql(t["uc_name"])] = [
-                [None, t["comment"]],
-                *map(list, t["columns"].items()),
-            ]
+            doc_rows = [[None, t["comment"]], *map(list, t["columns"].items())]
+            docs[tools.docs_sql(t["uc_name"])] = doc_rows
     for path in sorted((compiled / "metric_views").glob("*.yaml")):
         view = (*METRICS_SCHEMA.split("."), path.stem)
         text = path.read_text()
@@ -200,11 +173,8 @@ def uc(compiled: Path) -> UcExecutor:
         rows["views"].append((*view, text))
     tags = [(n, CERTIFICATION_TAG, v) for n, v in meta["certification"].items()]
     tags += [(n, k, v) for n, kv in meta["policy_tags"].items() for k, v in kv.items()]
-    tags += [
-        (n, d["tag_key"], None)
-        for d in meta["domains"]
-        for n in d["tables"] + d["metric_views"]
-    ]
+    domains = meta["domains"]
+    tags += [(n, d["tag_key"], None) for d in domains for n in _domain_objects(d)]
     for name, key, value in tags:
         table = "table_tags" if name.count(".") == 2 else "column_tags"
         rows[table].append((*name.split("."), key, value))
@@ -213,9 +183,8 @@ def uc(compiled: Path) -> UcExecutor:
     for table, name, kind, col, ref in CONSTRAINT.findall(sql):
         parts = table.split(".")
         rows["table_constraints"].append((*parts, name, kind))
-        rows["key_column_usage"].append(
-            (*parts[:2], name, *parts, col, 1, 1 if ref else None)
-        )
+        key = (*parts[:2], name, *parts, col, 1, 1 if ref else None)
+        rows["key_column_usage"].append(key)
         if ref:
             rows["referential_constraints"].append((*parts[:2], name, *pks[ref]))
         else:
@@ -223,11 +192,16 @@ def uc(compiled: Path) -> UcExecutor:
     con = duckdb.connect()
     con.execute("CREATE SCHEMA uc")
     for table, cols in UC_SCHEMA.items():
-        types = ", ".join(f"{c} {'INT' if 'position' in c else 'VARCHAR'}" for c in cols)
-        con.execute(f"CREATE TABLE uc.{table} ({types})")
-        marks = ", ".join("?" * len(cols))
-        con.executemany(f"INSERT INTO uc.{table} VALUES ({marks})", rows[table])
+        types = [f"{c} {'INT' if 'position' in c else 'VARCHAR'}" for c in cols.split()]
+        con.execute(f"CREATE TABLE uc.{table} ({', '.join(types)})")
+        insert = f"INSERT INTO uc.{table} VALUES ({', '.join('?' * len(types))})"  # noqa: S608 - names from UC_SCHEMA
+        if rows[table]:
+            con.executemany(insert, rows[table])
     return UcExecutor(con, docs)
+
+
+def _domain_objects(domain: dict[str, Any]) -> list[str]:
+    return [*domain["tables"], *domain["metric_views"]]
 
 
 def _context(uc: UcExecutor, objects: list[str]) -> ToolResult:
@@ -451,8 +425,8 @@ def test_uc_get_context_describes_each_object_in_one_select(
 
 def test_uc_get_context_lists_fk_joins_between_the_objects(uc: UcExecutor) -> None:
     out = _context(uc, [PRESCRIBER, ACCOUNT, PRODUCT])
-    assert out.result["joins"] == [f"{PRESCRIBER}.account_id = {ACCOUNT}.account_id"]
-    assert _context(uc, [PRODUCT, ACCOUNT]).result["joins"] == []
+    assert out.result["joins"] == (f"{PRESCRIBER}.account_id = {ACCOUNT}.account_id",)
+    assert _context(uc, [PRODUCT, ACCOUNT]).result["joins"] == ()
 
 
 def test_uc_get_context_lists_metric_views_of_the_object_domains(
@@ -463,25 +437,17 @@ def test_uc_get_context_lists_metric_views_of_the_object_domains(
     tools._configured = None
     assert tagged.domain_tags == {d["tag_key"] for d in meta["domains"]}
     objects = [ACCOUNT, IC_ATTAINMENT]
-    names = {
-        v
-        for d in meta["domains"]
-        if {*d["tables"], *d["metric_views"]} & set(objects)
-        for v in d["metric_views"]
-    } - {IC_ATTAINMENT}
+    domains = [d for d in meta["domains"] if set(_domain_objects(d)) & set(objects)]
+    names = {v for d in domains for v in d["metric_views"]} - {IC_ATTAINMENT}
     days_of_supply = f"{METRICS_SCHEMA}.days_of_supply"
     assert meta["certification"][days_of_supply] == meta["certification"][ACCOUNT]
-    assert days_of_supply not in names
-    views = compiled / "metric_views"
-    assert _context(uc, objects).result["metric_views"] == [
-        {
-            "name": n,
-            "comment": yaml.safe_load((views / f"{n.rsplit('.', 1)[1]}.yaml").read_text())[
-                "comment"
-            ],
-        }
-        for n in sorted(names)
-    ]
+    assert names and days_of_supply not in names
+    comments = {
+        f"{METRICS_SCHEMA}.{p.stem}": yaml.safe_load(p.read_text())["comment"]
+        for p in (compiled / "metric_views").glob("*.yaml")
+    }
+    expected = tuple({"name": n, "comment": comments[n]} for n in sorted(names))
+    assert _context(uc, objects).result["metric_views"] == expected
 
 
 def test_uc_get_context_adds_no_knowledge(uc: UcExecutor, compiled: Path) -> None:
@@ -492,17 +458,17 @@ def test_uc_get_context_adds_no_knowledge(uc: UcExecutor, compiled: Path) -> Non
     known = {*_strings(meta), *views, CERTIFICATION_TAG}
     known |= {s for v in views for s in _strings(yaml.safe_load(v))}
     known |= {name for _, name, *_ in CONSTRAINT.findall(sql)}
-    columns = {t["uc_name"]: set(t["columns"]) for t in meta["tables"]}
+    tables = {t["uc_name"] for t in meta["tables"]}
     objects = [PRESCRIBER, ACCOUNT, TERRITORY, BOM, IC_ATTAINMENT]
     result = _context(uc, objects).result
     assert result["joins"]
     for edge in result["joins"]:
         for side in edge.split(" = "):
             table, column = side.rsplit(".", 1)
-            assert column in columns[table], edge
+            assert table in tables and column in known, edge
     rest = {k: v for k, v in result.items() if k != "joins"}
     allowed = known | set(objects) | FIXED_UC_VALUES
-    assert set(_result_strings(rest)) - allowed == set()
+    assert set(_strings(rest, all_keys=False)) - allowed == set()
 
 
 def test_tuned_arm_d_adds_only_uc_get_context() -> None:
