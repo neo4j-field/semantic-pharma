@@ -678,7 +678,7 @@ def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
 
 
 def test_report_spells_out_percent() -> None:
-    assert [line for line in _sim().splitlines() if "%" in line] == []
+    assert "%" not in _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40))
 
 
 DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
