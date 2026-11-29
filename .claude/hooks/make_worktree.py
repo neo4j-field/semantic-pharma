@@ -7,7 +7,7 @@ names the worktree `agent-<agent_id>`. The hook runs
 `git worktree add --detach WP/<name> b3` from the lead's worktree, so the
 subagent starts in its own folder, detached at the b3 tip. Its working folder
 is then its own worktree, and it runs plain git with no `cd` and no `git -C`.
-A builder names its branch with `git switch -c wp/<name>`. A reviewer moves
+A builder names its branch with `git switch -c op/b3-<name>`. A reviewer moves
 to the commit under review with `git switch --detach <sha>`. The hook links
 the lead's git-ignored `data/manifest.json` into the new worktree, so the
 question validator checks table names against the real manifest. It is a

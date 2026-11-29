@@ -9,6 +9,7 @@ push rule, which allows only `b3` and `op/b3-*`.
 import importlib.util
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -42,8 +43,7 @@ def test_the_guard_names_the_b3_tree_folders_and_branch() -> None:
     assert rules.SCRATCH == _BASE / "semantic-pharma-b3-scratch"
     assert rules.LEAD_BRANCH == "b3"
     assert rules.BUILDER_PREFIX == "op/b3-"
-    # Kept on purpose: SEALED still names the B2 sealed folder.
-    assert rules.SEALED == _BASE / "semantic-pharma-b2-sealed"
+    assert rules.SEALED == _BASE / "semantic-pharma-b3-sealed"
 
 
 def _blocked(command: str, cwd: str, agent: str | None) -> bool:
@@ -53,6 +53,25 @@ def _blocked(command: str, cwd: str, agent: str | None) -> bool:
         assert stop.code == 2
         return True
     return False
+
+
+@pytest.mark.parametrize("agent", sorted(rules.AUTHORS))
+def test_a_read_under_the_b2_sealed_folder_gets_no_sealed_allowance(agent: str) -> None:
+    """An author may read its own b3 sealed subfolder, but not B2's."""
+
+    def read(base: str) -> bool:
+        tool_input: dict[str, object] = {
+            "file_path": str(_BASE / base / agent / "q.yaml")
+        }
+        try:
+            rules.check_paths("Read", tool_input, Path(LEAD), agent)
+        except SystemExit as stop:
+            assert stop.code == 2
+            return True
+        return False
+
+    assert read("semantic-pharma-b3-sealed") is False
+    assert read("semantic-pharma-b2-sealed") is True
 
 
 # (command, who pushes, current branch, blocked)
@@ -130,3 +149,4 @@ def test_agent_files_name_no_b2_tree_or_state(rel: str) -> None:
     assert "runs-local/b2" not in text
     assert "`b2`" not in text
     assert "origin/b2" not in text
+    assert not re.search(r"(?<![-\w])wp/", text)

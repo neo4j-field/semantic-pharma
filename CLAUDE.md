@@ -61,7 +61,7 @@ The lead stops a track and writes one `blocked.md` entry only for these hard lim
 ## Paths
 
 - **Lead worktree:** `~/projects/neo4j-field/semantic-pharma-b3`, on branch `b3`.
-- **Builder and reviewer worktrees:** `~/projects/neo4j-field/semantic-pharma-b3-wp/agent-<id>`, one per subagent. The WorktreeCreate hook `.claude/hooks/make_worktree.py` makes each one, detached at the `b3` tip, when the lead starts the subagent. A builder then runs `git switch -c wp/<name>`.
+- **Builder and reviewer worktrees:** `~/projects/neo4j-field/semantic-pharma-b3-wp/agent-<id>`, one per subagent. The WorktreeCreate hook `.claude/hooks/make_worktree.py` makes each one, detached at the `b3` tip, when the lead starts the subagent. A builder then runs `git switch -c op/b3-<name>`.
 - **Author view:** `~/projects/neo4j-field/semantic-pharma-b3-wp/author-view`, made with `uv run python scripts/b2/worktree.py author`. It is a plain copied folder, not a git worktree. It holds only the business spec, the data dictionary, the author examples, the data, `duck.py` and `check_questions.py`.
 - **Author venv:** `~/projects/neo4j-field/semantic-pharma-b3-wp/author-venv` holds only `duckdb`, `sqlglot`, `pydantic` and `pyyaml`. It is not the project venv.
 - **Scratch:** `~/projects/neo4j-field/semantic-pharma-b3-scratch` holds run and probe logs and the B1 markers.
@@ -85,7 +85,7 @@ The lead stops a track and writes one `blocked.md` entry only for these hard lim
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
 - The gate is the local fast check plus a green CI run on the pushed tip. The local check is `uv run python scripts/b2/fast_checks.py < /dev/null`. It runs ruff check, the format check, strict mypy on the kit folders, the import contracts, the line budgets and the scope fence. It runs no pytest. The CI test shards run the full suite on the pushed tip. It writes `.fast-checks.txt`. Exit 3 means no check slot came free, so run it again.
-- CI runs every check and the whole suite on each push of `b3` or a `wp/<name>` branch. Full mypy runs only in its stage mypy job, on a `b3` push that adds or changes a file in `docs/b2/stages/`. `uv run python scripts/b2/ci_wait.py <branch> <full sha> < /dev/null` waits for that run and prints the result. It has its own deadline, so run it in the background with no `timeout`. Exit 0 is green, 1 is red, 3 is no run found and 124 is no result in time. Never pass `--full`, because CI runs the whole suite.
+- CI runs every check and the whole suite on each push of `b3` or a `op/b3-<name>` branch. Full mypy runs only in its stage mypy job, on a `b3` push that adds or changes a file in `docs/b2/stages/`. `uv run python scripts/b2/ci_wait.py <branch> <full sha> < /dev/null` waits for that run and prints the result. It has its own deadline, so run it in the background with no `timeout`. Exit 0 is green, 1 is red, 3 is no run found and 124 is no result in time. Never pass `--full`, because CI runs the whole suite.
 - A test checks behavior, not only that IDs or keys exist.
 - Do not add a regex to handle one more answer wording.
 - Docker tests wait until B1 ends. Run one container at a time, after `docker ps` shows none.
@@ -93,8 +93,8 @@ The lead stops a track and writes one `blocked.md` entry only for these hard lim
 ## Git
 
 - Stage by path: `git add <file>`, then `git commit`. Never `git add -A`, `git add .` or `git commit -a`.
-- The lead's worktree stays on `b3`. Lead commits on `b3` hold only `docs/`, plus `eval/questions/` for the C-5 import. Every other change goes through a `wp/<name>` branch, a review and a merge.
-- The lead pushes `b3` and a builder pushes its own `wp/<name>` branch, both to `origin`, so CI runs. The operator merges and pushes `main`.
+- The lead's worktree stays on `b3`. Lead commits on `b3` hold only `docs/`, plus `eval/questions/` for the C-5 import. Every other change goes through a `op/b3-<name>` branch, a review and a merge.
+- The lead pushes `b3` and a builder pushes its own `op/b3-<name>` branch, both to `origin`, so CI runs. The operator merges and pushes `main`.
 - Never stash, hard reset or clean in the lead's worktree. Never run `git gc` or a prune.
 
 ## No stalls
