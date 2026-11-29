@@ -75,10 +75,13 @@ def test_cost_uses_the_runs_own_model_price(root: Path) -> None:
 
 
 def test_a_long_tier_prices_each_model_event_on_its_card(root: Path) -> None:
-    """Step 1's prompt is 105,000 tokens, on the long card. Step 2's is 87,000."""
     c, prices = _read("t_H_QX1_r1"), context.price_tables(root / "eval/config")
     got = context.run_cost(c.usage, "claude-haiku-5-5", prices, c.calls)
     assert astuple(got) == pytest.approx((0.0027, 0.006875, 0.0053, 0.003))
+    got = context.run_cost(c.usage, "claude-sonnet-5-5", prices, c.calls)
+    assert astuple(got) == pytest.approx((0.014, 0.0375, 0.017, 0.02))
+    with pytest.raises(ConfigError, match="has a long tier but no model events"):
+        context.run_cost(c.usage, "claude-haiku-5-5", prices)
 
 
 @pytest.mark.parametrize(

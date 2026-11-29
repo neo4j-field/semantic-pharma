@@ -177,7 +177,8 @@ def run_cost(
     """The end event's usage, or with a long tier each model event on its card."""
     if (p := prices.get(model)) is None:
         raise ConfigError(f"model {model} has no price table")
-    parts = (usage,) if p.long_context is None else calls
+    if not (parts := (usage,) if p.long_context is None else calls):
+        raise ConfigError(f"model {model} has a long tier but no model events to price")
     cards = [(u, p.for_prompt(u.input + u.cache_read + u.cache_write)) for u in parts]
     return RunCost(
         sum(u.input * c.input for u, c in cards) / PER,
