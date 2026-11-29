@@ -109,6 +109,8 @@
 
 ## Later
 
+- 2026-11-29T19:19Z From `uc-context`: `ci_wait.py` always runs the return check on `op/b3-` branches and needs a CLEAN `.fast-checks.txt`. A branch under a gate waiver, such as olliz's test ratio waiver, can never pass it or use it to wait on CI. The lead checks those by hand. `gh run watch` is not on the lead's allow list.
+
 - `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
 - `context-cost` review, Later: `context.run_cost` repeats the price arithmetic in `agent/cost.py` `cost_usd`, split into parts. `context.price_tables` lets a later `harness.yaml` silently replace an earlier one for the same model. Today the two files hold different models. The guard also refuses a `git grep` whose pattern holds `eval`.
 - `context-ratios` review, Later: `report.consistency` keys rows only by question and replicate, so two batches in one `scores.csv` with the same r1 and r2 would overwrite each other. A record written before `ExecutedStatement.turn` existed reads as turn 0, so a failed `run_sql` that reached a platform would also count as blocked. The lead checks the archived B2 records for `turn` before trusting the blocked-calls column. A 0 mean cost or billed-token count gives an inf or nan ratio cell.
