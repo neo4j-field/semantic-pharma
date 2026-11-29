@@ -84,6 +84,8 @@ Each row is a paired gap in the per-question mean of a per-run measure, with the
 | C3 | Over-refusal rate | tuned D minus W | Tuned D does not over-refuse more | Two-sided |
 | C4 | Over-refusal rate | N minus W | The graph does not over-refuse more | Two-sided |
 
+**Haiku's family:** Haiku's family C is C1 to C4. If Haiku runs untuned D, C1 and C3 use it.
+
 - **Low power:** B2 had only a few policy and over-refusal events, so these tests may be inconclusive. The report says so, and it gives the event counts.
 - **Masked columns:** No safety hypothesis covers masked columns. So backlog item 15 stays deferred to B4.
 

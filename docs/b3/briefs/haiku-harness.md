@@ -1,6 +1,6 @@
 # Brief: haiku-harness
 
-Branch `op/b3-haiku-harness`. Track: Phase 4, the "Haiku harness" item of `docs/plans/b3-plan.md`, rev 10 point 5. The lead wrote this brief at 2026-11-29T20:43Z. It goes to olliz for a quick look before the builder starts. The builder starts after `new-arms` merges into `b3`, because both branches own `config.py` and `runner.py`, and before 01:00Z.
+Branch `op/b3-haiku-harness`. Track: Phase 4, the "Haiku harness" item of `docs/plans/b3-plan.md`, rev 10 point 5. The lead wrote this brief at 2026-11-29T20:43Z. olliz gave GO at about 21:10Z, with one MUST and one SHOULD. Both are folded in at 21:12Z, under rules 2 and 3 and Budget. olliz also confirmed the prices and the 100K reading. The builder starts after `new-arms` and `eval-budget-3` merge into `b3`, because `new-arms` also owns `config.py` and `runner.py`, and before 01:00Z.
 
 ## Goal
 
@@ -34,10 +34,10 @@ From these:
    - **Optional field:** A harness file with no `long_context` loads exactly as it does today, with no long tier. The Opus and Sonnet files do not change.
    - **Test:** `load_harness_config` on the Haiku file gives both cards, and on `eval/config/harness.yaml` and `eval/config/sonnet/harness.yaml` it gives no long tier.
 2. **One call's price:** One function prices one call's usage. If the prices have a long tier and the call's prompt is above 100,000 tokens, it uses the long card. Otherwise it uses the base card. The line is one named constant, `100_000`.
-   - **Test:** One table-driven test on the Haiku prices covers prompts of 99,999, 100,000 and 100,001 tokens, each once uncached and once with the prompt split across input, cache read and cache write. It also has one row with the Sonnet prices above the line, which stays on the base card. Each row checks the dollar amount.
-3. **The run's recorded cost:** A run's `cost_usd` is the sum of its calls, each priced by rule 2. That holds for a run that ends normally and for an attempt that fails.
+   - **Test:** One parametrized test with 7 rows. It covers prompts of 99,999, 100,000 and 100,001 tokens on the Haiku prices, each once uncached and once with the prompt split across input, cache read and cache write. Its seventh row has the Sonnet prices above the line, which stays on the base card. Each row checks the dollar amount.
+3. **The run's recorded cost:** A run's `cost_usd` is the sum of its calls, each priced by rule 2 on that call's own usage. That holds for a run that ends normally and for every call of an attempt that fails. With a long tier, a run's summed usage is never priced as one call, because the sum can cross 100,000 when no single call does.
    - **No change without a tier:** With prices that have no long tier, `cost_usd` is computed exactly as today, from the summed usage, so every existing cost test passes unchanged.
-   - **Test:** A scripted offline run on the Haiku harness has two model calls, one above the line and one below. Its record's `cost_usd` is the sum of the two calls' prices.
+   - **Test:** One scripted offline test on the Haiku harness, parametrized with two cases. In case 1, two model calls fall one above the line and one below. In case 2, two calls are each below the line, but their sum is above it. In each case the record's `cost_usd` is the sum of the two calls' own prices. In case 2 that differs from the price of the summed usage.
 4. **Scoring metric 2:** `run_cost` prices a run's model events by rule 2 when the run's model has a long tier. Without a tier it prices the end event's usage, as today.
    - **Test:** A raw log fixture in `tests/fixtures/scoring/context/` with one model event above the line and one below gives the summed cost on the Haiku prices. The existing context and report tests pass unchanged.
 5. **No re-pricing:** No archived B2 or C-12 record is re-priced. No record file is rewritten, and the record schema does not change. Every B2 and C-12 fixture gives the same numbers as at your base, because Opus and Sonnet have no long tier. The fix applies to new runs only.
@@ -83,15 +83,15 @@ size estimate: 120 changed lines.
 | Part | Estimate | With the 25% margin |
 |---|---|---|
 | `eval` source: the optional card and loader +6, one call's price +6, the runner and loop sum +5, metric 2 per event +6 | +23 | +29 |
-| `eval` tests: rules 1 to 4, table-driven | +28 | +35 |
+| `eval` tests: rules 1 to 4, table-driven, at most 1.2 times source | +27 | +34 |
 | YAML and fixtures, not counted | +40 | +40 |
 
-- **Budget:** The `eval` budget stays `(8557, 7922)`. olliz expects `new-arms` to leave about 20 to 30 source lines. Before any code, read the counts at your base from the fast check. If the source estimate with margin does not fit, stop and report the counts, and the lead takes them to olliz. If it passes 8557 or 7922 during the work, stop and report. Do not touch `scripts/b2/fast_checks.py`.
-- **Ratio:** The 1.2 test ratio applies. Keep the tests table-driven. If the ratio still fails, do not cut tests to fit. Report the counts.
+- **Budget:** `eval-budget-3` sets the `eval` budget to `(8586, 7922)` before this branch starts. That is olliz's GO, for this branch only. Before any code, read the counts at your base from the fast check. If the source estimate with margin does not fit, stop and report the counts. If the work passes either number, stop and report. Do not touch `scripts/b2/fast_checks.py`.
+- **Ratio, a MUST from olliz:** The 1.2 test ratio applies with no waiver. Test lines are at most 1.2 times source lines: +27 for +23, or +34 for +29. Keep the tests table-driven, with rule 2's 7 rows as one parametrized test. If the ratio still fails, stop and report the counts.
 
 ## Rulings already made
 
-- **The prompt sum and the line:** These are the lead's reading of the source above. olliz reviews them.
+- **The prompt sum and the line:** These are the lead's reading of the source above, and olliz confirmed them at about 21:10Z. The live Pricing page is checked After B3, before the Haiku scored batch. The code does not wait for it.
 - **One tier field:** The tier is the optional `long_context` card plus the one named constant. There is no per-file threshold setting.
 - **Sonnet unchanged:** Sonnet 5.5 has one card in the same source, so its file stays as it is.
 - **Offline only:** No live calls, no gateway calls and no live dry run.
