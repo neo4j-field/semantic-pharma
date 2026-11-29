@@ -148,6 +148,12 @@
 
 ## Later
 
+- 2026-11-29T22:21Z `haiku-harness` review at `aafc035c`, Later:
+  - `cli_check.py` still prices its one check call with `cost_usd`, not `call_cost`. Extraction pricing in `cli.py` and the G4 row also use one card. All are outside the brief's paths.
+  - `RunContext.calls` uses `compare=False`, so two contexts that differ only in their model events compare equal. It keeps `test_read_context` unchanged.
+  - The prompt-sum formula appears in both `cost.py` and `context.py`, once per usage type.
+  - The builder found that one more rule 2 row in `test_cost_tier.py` expects `0.0058499`, which rounds to `0.00585`. That is the same issue as nit 2. The review did not name it, so it was left out of the one nit pass.
+
 - 2026-11-29T19:39Z The runbook's scoring step 1 runs `pharma-score grade`, but `pharma-score` has no `grade` command now. `extract` replaced it. The step needs a rewrite in a later docs pass. Done 20:10Z, on toq's go for Later docs work: step 1, the `extract.jsonl` row in "What lands where" and the scoring intro now match `cli.py`, including the cap stop with exit 4. Still stale: step 1 of "Check the harness offline" passes `--questions` to `grade` and `scores` for a DEV batch, and neither takes it now.
 
 - 2026-11-29T19:31Z `uc-context` review round 2 at `3e681e8a`, Later:
