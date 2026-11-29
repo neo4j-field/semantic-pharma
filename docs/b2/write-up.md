@@ -6,7 +6,9 @@ The tables come from `eval/results/b2/report.md`, which `pharma-score report` bu
 
 ## Result in brief
 
-This section gives the 39-question "all questions" view. The 38-question headline follows on daz's ruling.
+**Headline, 38 questions:** The pre-registered headline leaves CQ19 out, so it counts 38 questions. Its figures are in MAIN `docs/runs/b2-report.md`, which is the headline of record. Its ranges, p-values and win, tie and loss counts are not copied here. See "CQ19 and the headline" for how they were made.
+
+The bullets below give the 39-question "all questions" view. It is the code-of-record view from the tagged report.
 
 - **H1, a layer beats the warehouse alone:** H1 fails for both layers. D minus W is 0.051 and N minus W is 0.051, and neither passes Holm's correction.
 - **H2, Databricks against Neo4j:** The outcome is "equivalent". D minus N is 0.000, and its 90% range of [-0.051, 0.064] is inside the margin of plus or minus 0.10.
@@ -28,8 +30,13 @@ This section gives the 39-question "all questions" view. The 38-question headlin
 ### CQ19 and the headline
 
 - **Pre-registration:** CQ19 was pre-registered at commit 5663382, before the first B2.a run, to leave the headline, which would then count 38 questions. A fresh sealed review rated it ambiguous, high. CQ19 stayed in both sections on every arm and was scored as usual.
-- **What the tables cover:** Every table below covers all 39 scored questions, CQ19 included. It is the secondary "all questions" view. The tagged report code has no step that leaves one question out.
-- **Headline, pending:** The 38-question headline tables, with their ranges, Holm p and win, tie and loss counts, come next, on daz's ruling of how to make them with no code change. No range or p-value in them is typed by hand.
+- **What the tables cover:** Every table below covers all 39 scored questions, CQ19 included. It is the code-of-record "all questions" view. The tagged report code has no step that leaves one question out.
+- **Headline:** The 38-question headline is in MAIN `docs/runs/b2-report.md`, under daz's 11:17:40Z ruling. quick computed it with the tagged `report.py` functions on the tagged `scores.csv`, with the 6 CQ19 rows dropped. The same script reproduces tagged table 2 digit for digit on 39 questions. Its ranges and p-values are not retyped here.
+- **Provenance:** quick's scripts are in the B2 scratch folder, under `cq19-out/`. daz checked both hashes. MAIN `docs/runs/b2-report.md` section 5, Statistics, cites them, at main commit e2bc5aab.
+  - `draft2.py`, sha256 `a78afb572db8c9ad2437558f703232cef54a55c4650a16a41f257d41888dbffd`. It gives the strict score, the gaps, p, Holm p, win, tie and loss counts, the 90% D minus N range, the fact and old scores, the by-section split and drift.
+  - `headline.py`, sha256 `98060cda9eafb9cd34bcddf7cfbd3410f6fe6e4a7d310804e0979df728fc89b5`. It gives cost, time, turns, rule breaks and the by-skill and by-author splits.
+  - **Command:** `/opt/homebrew/bin/timeout 300 uv run --project KIT python <script> < /dev/null`.
+- **No tagged-CLI 38-question report:** A run of the tagged `pharma-score report` on a CQ19-filtered copy was denied in `dontAsk` mode. It is post-B2 backlog. The lead's `cq19-out/filter-cq19.sh` was never run.
 - **CQ19's own row:** CQ19 scored strict 0 on all 6 of its runs. So its strict mean is 0.000 on W, 0.000 on D and 0.000 on N.
 - **Effect on the headline:** CQ19 ties on every paired comparison. Leaving it out changes no win or loss count. Each arm mean and each paired gap would rise by a factor of 39/38, and no gap would change sign.
 
@@ -404,7 +411,7 @@ The report's table 19 is the dated list in `docs/b2/design.md` section 11.4, und
 | Date | Change | Source |
 |---|---|---|
 | 2026-11-29 | B2.a waited after P0 for toq's review and a fresh sealed question review, then started on daz's go. | daz rulings 05:05Z and 05:18Z |
-| 2026-11-29 | CQ19 was pre-registered out of the headline before B2.a. The headline counts 38 questions, and the 39-question tables are the secondary view. | daz ruling 05:18Z, commit 5663382; daz at C-13, 11:14Z |
+| 2026-11-29 | CQ19 was pre-registered out of the headline before B2.a. The headline counts 38 questions and is in MAIN `docs/runs/b2-report.md`. The 39-question tables here are the code-of-record view. | daz ruling 05:18Z, commit 5663382; daz at C-13, 11:14Z and 11:17:40Z |
 | 2026-11-29 | The untracked results folders were added to the main checkout's local git exclude, with no commit and no tag move. | BLK-32, daz ruling 05:33Z; BLK-33 |
 | 2026-11-29 | The C-10 and C-11 records landed late, in e9b15c0, after the `docs/b2/` edit deny was lifted. | daz ruling 07:58Z |
 | 2026-11-29 | One query-history read ran for arm D. Its audit copy was not adopted, because it cross-attributed Genie statements to W and N runs. | user approval via daz 08:05Z, daz rulings 08:08Z, 08:10Z and 10:21Z |

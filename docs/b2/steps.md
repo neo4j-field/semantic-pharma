@@ -102,6 +102,13 @@
 - **Hash check:** `diff -r` against the sealed `run/` folder is empty. The lead ran `uv run pharma-score scores --results-dir <empty scratch folder> --schemas docs/b2/questions/schemas --manifest runs-local/b2/b2-manifest.json` at $0. It passed its holdout check, so the copied folder hashes to `7e9cf917…a87`, the manifest's `holdout_sha256`. It then stopped on the empty results folder, as expected.
 - **Rulings and BLKs:** No BLK. daz tells quick and toq, because B3 pool authors must not read `docs/b2/questions/`.
 
+## C-13
+
+- **Delivered:** `docs/b2/write-up.md` copies the tagged report's 39-question tables, which are the code-of-record view. The 38-question headline is cited by reference to MAIN `docs/runs/b2-report.md`, under daz's 11:17:40Z ruling.
+- **Headline provenance:** quick computed the 38-question figures with the tagged `report.py` functions on the tagged `scores.csv`, with the 6 CQ19 rows dropped. The scripts are in the B2 scratch folder: `cq19-out/draft2.py`, sha256 `a78afb57…dbffd`, and `cq19-out/headline.py`, sha256 `98060cda…c89b5`. daz checked both hashes, and MAIN `b2-report.md` section 5 cites them at main e2bc5aab. The write-up gives the full hashes and the command.
+- **Denied calls:** At 11:16Z, `shasum -a 256` and `bash` on the lead's `cq19-out/filter-cq19.sh` were denied in `dontAsk` mode. The lead did not retry either one. daz ruled that nobody runs the filter for the lead. The script stays unrun in scratch.
+- **Departures from the plan:** daz's 11:15:21Z route, the tagged CLI on a filtered copy, was replaced at 11:17:40Z after the denial. A tagged-CLI 38-question report is post-B2 backlog.
+
 ## B-9
 
 - **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.
