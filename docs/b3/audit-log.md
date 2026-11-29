@@ -6,5 +6,7 @@
 - 2026-11-29T09:29Z Ruling: `launch.py` and `watcher.py` are pinned, so the config, `ready` and `rules` ship as new scripts under `scripts/b2/`, and the launcher and watcher wiring waits on BLK-1.
 - 2026-11-29T09:29Z Ruling: the config names its results folder, and Phase 2 adds the `.gitignore` line and the tree-check test. The eval harness reads the config's results folder only when Phase 4's harness work puts the config into the harness.
 - 2026-11-29T09:29Z Operator note for Phase 4 item D: `key-checker.md`, `question-author.md` and `scripts/b2/worktree.py` still read the B2 inputs in `docs/b2/` (business spec, data dictionary, author examples). D's brief decides whether B3 copies them or keeps reading B2's.
+- 2026-11-29T09:34Z Stop: the first builder start failed, because the lead tree has no `data/manifest.json` and the guard refuses the data step. BLK-2. Phase 2 Blocked.
+- 2026-11-29T09:34Z Phase 3 start, with the backlog list only, which is lead docs work and needs no builder.
 
 ## Later

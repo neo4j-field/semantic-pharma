@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T09:29Z:** Phase 1 Complete. Phase 2 In progress. Phases 3 and 4 not started.
+**Progress, 2026-11-29T09:34Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 In progress: the lead writes the backlog list while the builders wait. Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -128,6 +128,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status:** In progress, started 2026-11-29T09:29Z. Branch order, one builder at a time: `records-tests` (CI upkeep: two bootstrap tests that assume empty records and an unchanged plan pin), then `batch-config` with the results folder, then `rules`, then `ready`. The config, `ready` and `rules` are new unpinned scripts. Wiring the config into the pinned `launch.py` and `watcher.py` waits on `docs/b3/blocked.md` entry BLK-1.
 
+**Status update, 2026-11-29T09:34Z:** Blocked on BLK-2 in `docs/b3/blocked.md`. The worktree hook needs `data/manifest.json` in the lead tree, and only the data step, a `scripts/live/` script the b3 guard refuses, makes it. No branch has started.
+
 **Scope:** The user chose these four parts in daz's dialog on 2026-11-29, after toq's estimate: about 8 to 9 h of work against about 30 h for the full rev 4 kit. They are wired into the bootstrap launcher, with no generic rewrite. B3 runs on the bootstrap kit to the end. The rest of the kit is in `docs/plans/b3-plan-future.md`.
 
 **Checklist:**
@@ -146,6 +148,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 ## Phase 3: The benchmark backlog and the B2 diagnosis
 
 **Goal:** The held benchmark fixes are merged, and the cause of the B2 tie is known from evidence.
+
+**Status:** In progress, started 2026-11-29T09:34Z while Phase 2 is Blocked. The lead writes `docs/b3/backlog.md` first. The fixes need builders and wait on BLK-2. The diagnosis waits until B2.b is scored.
 
 **Checklist:**
 
