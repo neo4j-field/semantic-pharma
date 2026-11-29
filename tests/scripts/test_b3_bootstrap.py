@@ -237,6 +237,7 @@ def test_writing_a_codex_script_meets_the_pin_rule_not_the_codex_rule(
     reason = _reason(_check("Bash", "echo x > scripts/b2/codex-run.sh", "lead"), capsys)
     assert "pinned setup file" in reason
     assert not _blocked("echo x > scripts/b2/codex-readcheck.sh", LEAD, None)
+    assert not _blocked("echo x >| scripts/b2/codex-readcheck.sh", LEAD, None)
 
 
 @pytest.mark.parametrize("op", [">", ">>"])
@@ -255,6 +256,7 @@ def test_a_codex_script_redirected_onto_itself_is_still_a_run(
         "diff <(scripts/b2/codex-readcheck.sh) x",
         "echo x >(scripts/b2/codex-readcheck.sh)",
         "> out scripts/b2/codex-run.sh key x",
+        ">| out scripts/b2/codex-readcheck.sh",
     ],
 )
 def test_a_codex_script_in_a_process_substitution_is_a_run(

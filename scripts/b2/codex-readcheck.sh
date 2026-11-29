@@ -32,12 +32,12 @@
 # Paths hidden in a variable or built at run time can get past it.
 set -euo pipefail
 # B3 never runs Codex, so a copy in a b3 tree refuses before anything else.
-HERE=$(cd "$(dirname "$0")" && pwd -P)
+HERE=$(dirname "$(/bin/realpath "${BASH_SOURCE[0]}")")
 TOP=$(git -C "$HERE" rev-parse --show-toplevel 2> /dev/null || true)
 B3=$HOME/projects/neo4j-field/semantic-pharma-b3
 for dir in "$HERE" "$TOP"; do
   case $dir/ in
-    "$B3"/* | "$B3"-wp/*)
+    "$B3"/* | "$B3"-*/*)
       echo "$(basename "$0"): refused, Codex does not run on b3" >&2
       exit 2
       ;;

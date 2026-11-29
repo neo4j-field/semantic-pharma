@@ -424,8 +424,9 @@ def segments(command: str, keep_targets: bool = True) -> list[list[str]]:
     Operators end a segment. The body of `sh -c '...'` or `eval '...'` is split
     again. A command that will not parse is split on whitespace and operators.
     A redirect target is a segment of its own, unless keep_targets is false:
-    then the word right after a pure redirect operator is dropped and the
-    command goes on, as the shell runs it. `<(` and `>(` start a new segment.
+    then the word right after a pure redirect operator, `>|` included, is
+    dropped and the command goes on, as the shell runs it. `<(` and `>(` start
+    a new segment.
     """
     tokens = tokens_of(command)
     if tokens is None:
@@ -438,7 +439,9 @@ def segments(command: str, keep_targets: bool = True) -> list[list[str]]:
             skip = False
             continue
         if is_operator(tok):
-            pure = bool(set(tok) & set("<>")) and set(tok) <= set("<>&")
+            pure = bool(set(tok) & set("<>")) and (
+                set(tok) <= set("<>&") or tok == ">|"
+            )
             skip = not keep_targets and pure
             if not skip:
                 out.append([])
