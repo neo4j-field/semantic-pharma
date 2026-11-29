@@ -147,7 +147,6 @@ def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
         assert out.result["comment"] == entry.get("comment"), name
         columns = [(c["column_name"], c["comment"]) for c in out.result["columns"]]
         assert columns == [(c["name"], c.get("comment")) for c in entry["columns"]]
-    # Arm N gets the same frozen comment as the other arms.
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     product = {"table": "pharma_demo.core.product"}

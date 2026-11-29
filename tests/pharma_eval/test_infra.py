@@ -240,7 +240,6 @@ class _SdkConfig:
 
 
 def _with_sdk_debug_info(message: str) -> str:
-    """The message as the SDK sends it on a 401 or 403: with its config dump."""
     config = _SdkConfig(
         host="https://adb-1.2.azuredatabricks.net",
         client_id="sp-client-id",

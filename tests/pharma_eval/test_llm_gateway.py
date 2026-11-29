@@ -81,7 +81,6 @@ def test_untagged_requests_send_no_tags_header() -> None:
 
 
 def test_every_attempt_gets_its_own_token() -> None:
-    """A retry signs again, so a token that expires in a long batch is replaced."""
     replies = iter([_status(529), _ok])
     config = FakeConfig()
     sent: list[httpx2.Request] = []

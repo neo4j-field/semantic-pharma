@@ -108,7 +108,6 @@ def test_plan_harness(tmp_path: Path, edit: dict[str, str]) -> None:
 
 
 def test_section_order_is_seeded(root: Path, tmp_path: Path) -> None:
-    """Each question's arms run back to back."""
     phase = _plan(tmp_path).phases[0]
     runs = planned_runs(phase, _questions(root))
     assert runs == planned_runs(phase, _questions(root))
@@ -156,7 +155,6 @@ def _costs(*costs: float) -> list[RunRecord]:
     [((), False), ((10.0, 14.99), False), ((10.0, 15.0), True), ((20.0, 9.5), True)],
 )
 def test_cap_stop(tmp_path: Path, costs: tuple[float, ...], stops: bool) -> None:
-    """The same check refuses a phase at its start and stops it while it runs."""
     reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1)
     assert (reason is not None) is stops
     if reason is not None:
