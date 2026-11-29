@@ -2,13 +2,13 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | fix round 1: two test blockers sent at 23:44:23Z | 1a4fd84 | 1 |
+| (none open) | | | | | | |
 
-**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z.
+**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z and ended at 00:16Z with all 24 runs ok, at $5.02. The extract step is running.
 
 **Denied in the lead session:** At 23:38Z a `shasum` of the pilot manifest was denied, and it was not retried.
 
-**Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z), `x-dead-stubs` (B-10 Tests row, 23:23:06Z).
+**Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z), `x-dead-stubs` (B-10 Tests row, 23:23:06Z), `r-go-rules` (B-9 go rules, b2 769d230, 00:16:34Z).
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
