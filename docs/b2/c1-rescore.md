@@ -20,6 +20,9 @@
 - **New scorer:** The B2 scorer's verdicts, from `scores.csv`: 86 correct, 53 partial and 41 incorrect, with a mean score of 0.625. Its `strict` column is 1 exactly when the new verdict is correct. The mean `fact_score` was 0.680, and it is 0.716 after the S-1 rescore below.
 
 **S-1 rescore, 2026-11-29T03:14:41Z, from daz's 03:22Z message:** The operator ran one `pharma-score scores` step again on `c1-rescore/B1` at $0, with the new scorer from b2 60ae002 and `--schemas eval/b1_schemas`. Nothing was extracted again, and it covers the same 180 runs. The old file is kept as `c1-rescore/B1/scores-before-s1.csv`. Only `fact_score` changed, on 9 runs. No verdict, score or strict value moved, so every table below stands. Mean `fact_score` per arm went from 0.622 to 0.655 for W, 0.707 to 0.749 for D, and 0.711 to 0.745 for N. Strict stays at W 0.417, D 0.517 and N 0.500. 14 facts are logged unparsed, and 1 of 1510 SQL statements is unparsed. Rule 3 acts only at extraction, so these B1 rows keep the older extractor's quote check. The report says so, and no paid re-extract follows, by daz's ruling (a).
+
+**Second reseal pilot rescore, 2026-11-29T03:43:15Z, from daz's 03:32Z ruling:** The second reseal adds a `unit` to 10 sealed facts and no unit to any B1 schema, so the B1 rows above are unchanged. The lead ran `pharma-score scores` again on `eval/results/b2-pilot` at $0 with the resealed schemas, holdout hash `7e9cf917…a87`. Nothing was extracted again. No value in its `scores.csv` changed. Unparsed facts went from 9 to 7. The two that cleared are GQ16 on arms N and W. The 7 left are GQ16 on arm D, plus one fact each of GQ12 and CQ14 on all three arms, which have no unit edit. 0 of 171 SQL statements are unparsed.
+
 - The two are joined by `run_id`. All 180 runs are in both.
 
 ## Agreement, all 180 runs
