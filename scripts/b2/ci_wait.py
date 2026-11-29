@@ -1,10 +1,13 @@
 """Wait for the B3 CI run on one pushed commit and print its result.
 
-    uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
+    uv run python scripts/b2/ci_wait.py b3 <sha> [--dispatch] < /dev/null
     uv run python scripts/b2/ci_wait.py op/b3-<name> <sha> [--worktree <path>]
         [--reviewed <sha> | --checked <sha>] < /dev/null
 
 branch is b3 or op/b3-<name>, and sha is the full hash of the pushed commit.
+--dispatch is for b3 only: it waits only on a workflow_dispatch run, the
+stage-end full run the lead starts with gh workflow run, so a green push run
+for the same sha never counts.
 
 On an op/b3- branch it first checks the return, in the worktree --worktree names,
 or else the one it runs in. It prints `ancestor: yes` when the commit holds
@@ -77,6 +80,8 @@ GIT_TIMEOUT_S = 60
 MAX_MERGES = 20
 OPTIONS = ("--worktree", "--reviewed", "--checked")
 SHA_OPTIONS = ("--reviewed", "--checked")
+DISPATCH = "--dispatch"
+DISPATCH_EVENT = "workflow_dispatch"
 OK_CONCLUSIONS = ("success", "skipped")
 BRANCH = re.compile(r"b3|op/b3-[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -85,10 +90,11 @@ GH_ENV = {"GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat", "NO_COLOR": "1"}
 
 @dataclass(frozen=True)
 class Commit:
-    """The pushed branch and the full hash of its tip."""
+    """The pushed branch, the full hash of its tip, and if only dispatch runs count."""
 
     branch: str
     sha: str
+    dispatch: bool = False
 
 
 class Run(BaseModel):
@@ -99,6 +105,7 @@ class Run(BaseModel):
     status: str
     conclusion: str
     head_sha: str = Field(alias="headSha")
+    event: str
 
 
 class Job(BaseModel):
@@ -194,12 +201,19 @@ def gh_out(gh: Gh, args: list[str]) -> str:
 
 
 def find_run(gh: Gh, commit: Commit) -> Run | None:
-    """The newest B3 run for exactly this commit, or None."""
-    fields = "databaseId,status,conclusion,headSha"
+    """The newest B3 run for exactly this commit, or None.
+
+    With commit.dispatch, only a workflow_dispatch run counts.
+    """
+    fields = "databaseId,status,conclusion,headSha,event"
     args = ["run", "list", "--workflow", WORKFLOW, "--branch", commit.branch,
             "--commit", commit.sha, "--limit", "5", "--json", fields]  # fmt: skip
+    if commit.dispatch:
+        args += ["--event", DISPATCH_EVENT]
     out = gh_out(gh, args)
     runs = [r for r in RUNS.validate_json(out) if r.head_sha == commit.sha]
+    if commit.dispatch:
+        runs = [r for r in runs if r.event == DISPATCH_EVENT]
     return runs[0] if runs else None
 
 
@@ -474,10 +488,13 @@ def parse_args(argv: list[str]) -> tuple[Commit, dict[str, str]] | None:
     if len(argv) < 2 or not BRANCH.fullmatch(argv[0]) or not SHA.fullmatch(argv[1]):
         return None
     rest = argv[2:]
+    if argv[0] == LEAD_BRANCH:
+        # b3 takes only --dispatch.
+        lead = Commit(LEAD_BRANCH, argv[1], dispatch=bool(rest))
+        return (lead, {}) if rest in ([], [DISPATCH]) else None
     options = dict(zip(rest[::2], rest[1::2], strict=False))
-    if len(rest) % 2 or len(options) != len(rest) // 2:
-        return None
-    if not set(options) <= set(OPTIONS) or (argv[0] == LEAD_BRANCH and options):
+    paired = not len(rest) % 2 and len(options) == len(rest) // 2
+    if not paired or not set(options) <= set(OPTIONS):
         return None
     if any(o in options and not SHA.fullmatch(options[o]) for o in SHA_OPTIONS):
         return None
@@ -500,10 +517,12 @@ def main(argv: list[str]) -> int:
     parsed = parse_args(argv)
     if parsed is None:
         usage = (
-            "<b3 | op/b3-<name>> <40-hex sha> [--worktree <path>]"
+            "<b3 | op/b3-<name>> <40-hex sha> [--dispatch] [--worktree <path>]"
             " [--reviewed <sha> | --checked <sha>]"
         )
         print(f"usage: ci_wait.py {usage}", file=sys.stderr)
+        only = "--dispatch is for b3 only; the other options are for op/b3- only"
+        print(only, file=sys.stderr)
         return BAD_ARGS
     commit, options = parsed
     if commit.branch != LEAD_BRANCH:

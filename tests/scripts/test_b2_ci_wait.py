@@ -53,12 +53,36 @@ def test_ci_wait_usage_names_b3_and_op_b3(capsys: pytest.CaptureFixture[str]) ->
     err = capsys.readouterr().err
     assert "<b3 | op/b3-<name>>" in err
     assert "wp/" not in err
+    assert "[--dispatch]" in err
+    assert "--dispatch is for b3 only" in err
+
+
+def test_b3_takes_only_the_dispatch_option() -> None:
+    assert cw.parse_args(["b3", SHA]) == (cw.Commit("b3", SHA), {})
+    assert cw.parse_args(["b3", SHA, "--dispatch"]) == (cw.Commit("b3", SHA, True), {})
+    for bad in (
+        ["--worktree", "x"],
+        ["--reviewed", SHA],
+        ["--checked", SHA],
+        ["--dispatch", "--dispatch"],
+        ["--dispatch", "x"],
+        ["--other"],
+    ):
+        assert cw.parse_args(["b3", SHA, *bad]) is None, bad
+    # --dispatch is b3 only, and op/b3- keeps its options.
+    assert cw.parse_args(["op/b3-x", SHA, "--dispatch"]) is None
+    worktree = (cw.Commit("op/b3-x", SHA), {"--worktree": "x"})
+    assert cw.parse_args(["op/b3-x", SHA, "--worktree", "x"]) == worktree
 
 
 def _row(
-    sha: str = SHA, status: str = "in_progress", conclusion: str = ""
+    sha: str = SHA,
+    status: str = "in_progress",
+    conclusion: str = "",
+    event: str = "push",
 ) -> dict[str, object]:
-    return {"databaseId": 7, "status": status, "conclusion": conclusion, "headSha": sha}
+    row = {"databaseId": 7, "status": status, "conclusion": conclusion, "headSha": sha}
+    return row | {"event": event}
 
 
 def _view(status: str, conclusion: str, jobs: list[tuple[str, str]]) -> str:
@@ -126,6 +150,43 @@ def test_green_after_the_run_appears_and_ends() -> None:
     listed = gh.calls[0]
     assert listed[listed.index("--commit") + 1] == SHA
     assert listed[listed.index("--workflow") + 1] == "b3.yml"
+
+
+def test_the_newest_run_for_the_commit_is_the_one_waited_on() -> None:
+    # A stage-end dispatch on the b3 tip comes after the push run for that tip,
+    # and gh lists the newest run first.
+    dispatch = {**_row(), "databaseId": 8}
+    push = _row(status="completed", conclusion="success")
+    gh = FakeGh(
+        lists=[(0, json.dumps([dispatch, push]))],
+        views=[(0, _view("completed", "success", []))],
+    )
+    commit = cw.Commit("b3", SHA)
+    code, lines = cw.wait(gh, commit, [].append, cw.Clocks(lambda _: None, float))
+    assert code == cw.GREEN
+    assert lines == [f"green: run 8, b3 at {SHA}"]
+    assert ["run", "view", "8", "--json", "status,conclusion,jobs"] in gh.calls
+    assert "--event" not in gh.calls[0]
+
+
+def test_a_dispatch_wait_ignores_a_green_push_run_and_finds_the_dispatch() -> None:
+    # The lead starts the stage-end run after the push run for the same tip went
+    # green, so until the dispatch run is listed only the push run matches.
+    push = _row(status="completed", conclusion="success")
+    dispatch = {**_row(event="workflow_dispatch"), "databaseId": 8}
+    gh = FakeGh(
+        lists=[(0, json.dumps([push])), (0, json.dumps([dispatch, push]))],
+        views=[(0, _view("completed", "success", []))],
+    )
+    commit = cw.Commit("b3", SHA, dispatch=True)
+    code, lines = cw.wait(gh, commit, [].append, cw.Clocks(lambda _: None, float))
+    assert code == cw.GREEN
+    assert lines == [f"green: run 8, b3 at {SHA}"]
+    listed = [c for c in gh.calls if c[:2] == ["run", "list"]]
+    assert len(listed) == 2
+    for call in listed:
+        assert call[call.index("--event") + 1] == "workflow_dispatch"
+    assert not [c for c in gh.calls if c[:3] == ["run", "view", "7"]]
 
 
 def test_red_names_failed_jobs_and_tails_their_logs() -> None:

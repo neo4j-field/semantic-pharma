@@ -36,21 +36,19 @@ TREE = cm.Tree(ON_DISK.__contains__, frozenset, lambda _stem: frozenset())
 
 
 @pytest.mark.parametrize(
-    ("branch", "paths", "want"),
+    ("paths", "want"),
     [
-        ("op/b3-x", ["docs/b3/notes.md", "docs/plans/b3-plan.md"], cm.Mode("docs")),
-        ("op/b3-x", [SCRIPT, TEST], cm.Mode("light", SCRIPT, TEST)),
-        ("op/b3-x", [SCRIPT], cm.Mode("light", SCRIPT, TEST)),
-        ("op/b3-x", [TEST, SCRIPT], cm.Mode("light", SCRIPT, TEST)),
+        (["docs/b3/notes.md", "docs/plans/b3-plan.md"], cm.Mode("docs")),
+        ([SCRIPT, TEST], cm.Mode("light", SCRIPT, TEST)),
+        ([SCRIPT], cm.Mode("light", SCRIPT, TEST)),
+        ([TEST, SCRIPT], cm.Mode("light", SCRIPT, TEST)),
         (
-            "op/b3-x",
             ["scripts/b2/spec_docs.py", "tests/scripts/test_spec_docs.py"],
             cm.Mode(
                 "light", "scripts/b2/spec_docs.py", "tests/scripts/test_spec_docs.py"
             ),
         ),
         (
-            "op/b3-x",
             ["scripts/check_ruff_baseline.py"],
             cm.Mode(
                 "light",
@@ -58,26 +56,24 @@ TREE = cm.Tree(ON_DISK.__contains__, frozenset, lambda _stem: frozenset())
                 "tests/scripts/test_check_ruff_baseline.py",
             ),
         ),
-        ("op/b3-x", [SCRIPT, "scripts/b2/launch.py"], cm.FULL),
-        ("op/b3-x", [SCRIPT, TEST, "docs/b3/notes.md"], cm.FULL),
-        ("op/b3-x", [SCRIPT, "tests/scripts/test_b2_launch.py"], cm.FULL),
-        ("op/b3-x", [TEST], cm.FULL),
-        ("op/b3-x", ["scripts/b2/launch.py"], cm.FULL),
-        ("op/b3-x", ["scripts/b2/gone.py"], cm.FULL),
-        ("op/b3-x", ["scripts/b2/codex-run.sh"], cm.FULL),
-        ("op/b3-x", ["src/pharma_eval/cli.py"], cm.FULL),
-        ("op/b3-x", [], cm.FULL),
-        ("b3", ["docs/b3/notes.md"], cm.FULL),
-        ("b3", [SCRIPT, TEST], cm.FULL),
+        ([SCRIPT, "scripts/b2/launch.py"], cm.FULL),
+        ([SCRIPT, TEST, "docs/b3/notes.md"], cm.FULL),
+        ([SCRIPT, "tests/scripts/test_b2_launch.py"], cm.FULL),
+        ([TEST], cm.FULL),
+        (["scripts/b2/launch.py"], cm.FULL),
+        (["scripts/b2/gone.py"], cm.FULL),
+        (["scripts/b2/codex-run.sh"], cm.FULL),
+        (["src/pharma_eval/cli.py"], cm.FULL),
+        ([], cm.FULL),
     ],
 )
-def test_classify(branch: str, paths: list[str], want: object) -> None:
-    assert cm.classify(branch, paths, TREE) == want
+def test_classify(paths: list[str], want: object) -> None:
+    assert cm.classify(paths, TREE) == want
 
 
 def test_a_pinned_script_runs_in_full() -> None:
     tree = cm.Tree(ON_DISK.__contains__, lambda: frozenset({SCRIPT}), TREE.naming)
-    assert cm.classify("op/b3-x", [SCRIPT, TEST], tree) == cm.FULL
+    assert cm.classify([SCRIPT, TEST], tree) == cm.FULL
 
 
 @pytest.mark.parametrize(
@@ -96,7 +92,7 @@ def test_a_script_another_test_names_runs_in_full(
         return frozenset(naming)
 
     tree = cm.Tree(ON_DISK.__contains__, frozenset, names)
-    assert cm.classify("op/b3-x", [SCRIPT, TEST], tree) == want
+    assert cm.classify([SCRIPT, TEST], tree) == want
 
 
 def test_the_real_tree_reads_the_pins_the_launcher_checks() -> None:
@@ -271,17 +267,113 @@ def test_main_diffs_against_the_b3_merge_base(
     assert cm.main(["op/b3-x"]) == 0
     assert capsys.readouterr().out == "mode=docs\nscript=\ntest=\n"
     assert cm.main([]) == 2
+    # Only a b3 push takes a before; an op branch always diffs from the base.
+    assert cm.main(["op/b3-x", "a" * 40]) == 2
+    assert cm.main(["b3", "a" * 40, "b" * 40]) == 2
+
+
+FULL_OUT = "mode=full\nscript=\ntest=\n"
+TOOL_LIGHT = (
+    "mode=light\nscript=scripts/b2/tool.py\ntest=tests/scripts/test_b2_tool.py\n"
+)
+
+
+def _head(root: Path) -> str:
+    done = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True
+    )
+    return done.stdout.decode().strip()
+
+
+@pytest.mark.parametrize(
+    ("change", "want"),
+    [
+        ({"docs/b3/notes.md": "n\n"}, "mode=docs\nscript=\ntest=\n"),
+        (
+            {
+                "scripts/b2/tool.py": "x = 2\n",
+                "tests/scripts/test_b2_tool.py": "y = 1\n",
+            },
+            TOOL_LIGHT,
+        ),
+        ({"scripts/b2/tool.py": "x = 2\n"}, TOOL_LIGHT),
+        ({"scripts/b2/tool.py": "x = 2\n", "scripts/b2/lib.py": "x = 2\n"}, FULL_OUT),
+        ({"scripts/b2/pinned.py": "x = 2\n"}, FULL_OUT),
+    ],
+)
+def test_a_b3_push_diffs_against_the_previous_b3_tip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: dict[str, str],
+    want: str,
+) -> None:
+    _branch(tmp_path, BASE | {"scripts/b2/lib.py": "x = 1\n"})
+    _git(tmp_path, "switch", "-q", "b3")
+    # An earlier b3 change is not part of this push.
+    _write(tmp_path, {"src/core.py": "x = 2\n"})
+    _git(tmp_path, "commit", "-q", "-am", "earlier")
+    before = _head(tmp_path)
+    _write(tmp_path, change)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "push")
+    monkeypatch.chdir(tmp_path)
+    assert cm.main(["b3", before]) == 0
+    assert capsys.readouterr().out == want
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["zeros", "missing", "empty", "side", "unknown", "HEAD~1", "head", "short"],
+)
+def test_a_b3_push_with_an_unknown_base_runs_in_full(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    before: str,
+) -> None:
+    _branch(tmp_path, BASE)
+    _write(tmp_path, {"docs/side.md": "s\n"})
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "side")
+    side = _head(tmp_path)
+    _git(tmp_path, "switch", "-q", "b3")
+    base = _head(tmp_path)
+    _write(tmp_path, {"docs/b3/notes.md": "n\n"})
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "docs push")
+    args = {
+        "zeros": ["b3", "0" * 40],
+        "missing": ["b3"],
+        "empty": ["b3", ""],
+        "side": ["b3", side],
+        "unknown": ["b3", "f" * 40],
+        "HEAD~1": ["b3", "HEAD~1"],
+        "head": ["b3", _head(tmp_path)],
+        "short": ["b3", base[:12]],
+    }[before]
+    monkeypatch.chdir(tmp_path)
+    assert cm.main(args) == 0
+    assert capsys.readouterr().out == FULL_OUT
 
 
 def test_b3_yml_runs_for_b3_and_picks_one_mode() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     # YAML reads the bare key `on` as True.
     assert workflow[True]["push"]["branches"] == ["b3", "op/b3-**"]
+    # The lead's stage-end run: a dispatch has no before, and no before is full.
+    assert "workflow_dispatch" in workflow[True]
     assert "b2" not in str(workflow).replace("scripts/b2/", "")
     jobs = workflow["jobs"]
     mode = " ".join(str(s.get("run", "")) for s in jobs["mode"]["steps"])
     assert "origin/b3:scripts/b2/ci_mode.py" in mode
     assert "origin/b3 is missing" in mode
+    # A b3 push passes the previous b3 tip by env, never as inline text.
+    pick = {s["name"]: s for s in jobs["mode"]["steps"]}["Pick the mode"]
+    assert pick["env"]["BEFORE"] == "${{ github.event.before }}"
+    assert '"$RUNNER_TEMP/ci_mode.py" b3 "$BEFORE" < /dev/null' in pick["run"]
+    assert '"$RUNNER_TEMP/ci_mode.py" "$BRANCH" < /dev/null' in pick["run"]
+    assert "${{" not in mode
     checks = " ".join(str(s.get("run", "")) for s in jobs["checks"]["steps"])
     assert "fast_checks.py --no-pytest" in checks
     assert "git branch -f b3 origin/b3" in checks

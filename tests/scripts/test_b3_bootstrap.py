@@ -366,6 +366,20 @@ def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
     assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
 
 
+STAGE_END_RUN = "gh workflow run b3.yml --ref b3"
+
+
+def test_settings_allow_exactly_the_stage_end_workflow_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    allow = json.loads((_ROOT / ".claude" / "settings.json").read_text())
+    gh = [r for r in allow["permissions"]["allow"] if r.startswith("Bash(gh ")]
+    want = ["Bash(gh run list *)", "Bash(gh run view *)", f"Bash({STAGE_END_RUN})"]
+    assert gh == want
+    # The guard has no gh rule, so the lead's run passes it.
+    assert _reason(_check("Bash", STAGE_END_RUN, "lead"), capsys) == ""
+
+
 APPROVAL_REL = "docs/b3/approval.md"
 
 
@@ -407,6 +421,8 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
     assert launch.hash_failures() == []
     hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
+    # A classifier change must run in full, and launch catches drift in it.
+    kit.append("scripts/b2/ci_mode.py")
     # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
     ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
     want = {*hooks, ".claude/settings.json", *kit, *ci}
@@ -418,6 +434,10 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         "have toq do one more review and then the plan is approved. also approved"
         " the b3 guard and settings diff",
         "Approval pin (olliz HIGH 2): pin both records.",
+        '"Same modes on b3"',
+        '"i want to make the whole process lighter what if we just do it on stage'
+        ' end ?"',
+        'On the stage-end run allow rule: "Add that one rule"',
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
@@ -455,6 +475,55 @@ LIGHT_LOAD = (
     "- **Builders at once:** At most one builder and one reviewer subagent at"
     " once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says."
 )
+
+
+def _stage_bullets() -> dict[str, str]:
+    """The Stages bullets of lead.md by name, in order, each on one line."""
+    text = (_ROOT / ".claude/personas/lead.md").read_text()
+    stages = text.split("## Stages", 1)[1].split("## Lead autonomy", 1)[0]
+    bullets = [" ".join(b.split()) for b in stages.split("\n- **")[1:]]
+    return {b.split(":**", 1)[0]: b for b in bullets}
+
+
+def test_the_lead_runs_the_full_suite_only_at_stage_end() -> None:
+    lines = (_ROOT / ".claude/personas/lead.md").read_text().splitlines()
+    lead = " ".join(" ".join(lines).split())
+    assert "backstop" not in lead
+    bullets = _stage_bullets()
+    assert next(iter(bullets)) == "Stage-end full run"
+    full_run = (
+        "Before each stage end, start one full run with `gh workflow run b3.yml"
+        " --ref b3`, wait on it with `uv run python scripts/b2/ci_wait.py b3"
+        " <b3 tip SHA> --dispatch < /dev/null` in the background, and fix any red"
+        " before you write the stage end."
+    )
+    bullet = bullets["Stage-end full run"]
+    assert full_run in bullet
+    assert lead.count("gh workflow run") == 1
+    red = (
+        "A red stage-end run blocks only the stage end. Merges go on with their"
+        " light or docs results. Brief a fix branch, merge it, then start a new"
+        " run on the new tip."
+    )
+    assert red in bullet
+    new_tip = (
+        "Start a new run only on a new tip. A rerun of the same SHA is never"
+        " needed, because every fix is a new commit."
+    )
+    assert new_tip in bullet
+    merge = next(ln for ln in lines if ln.startswith("7. **Merge:**"))
+    pointer = (
+        "such as the pins in `docs/b3/approval.md`. A merge gets no full run of"
+        " its own; see Stage-end full run under Stages. Otherwise send the builder"
+    )
+    assert pointer in merge
+    assert "On a red push run on `b3`" in merge
+    assert "On a red run" not in lead
+    # The checkpoint and the stop both end a stage, so both wait for green.
+    green = "the stage-end full run under Stages. When it is green, write"
+    for name in ("Checkpoint", "Stop only to wait"):
+        assert green in bullets[name], name
+    assert "in step 7" not in " ".join(bullets.values()).replace("as in step 7", "")
 
 
 def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
