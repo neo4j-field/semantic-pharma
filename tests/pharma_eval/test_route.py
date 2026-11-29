@@ -1,22 +1,22 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
+import yaml
 
 from pharma_eval.records import ExecutedStatement
-from pharma_eval.scoring.route import RouteKey, RouteScore, route_score
+from pharma_eval.scoring import route
+from pharma_eval.scoring.compare import _statements
+from pharma_semantic.databricks.common import METRICS_SCHEMA
 from pharma_semantic.shared.tool_contract import Platform
 
 D, F = Platform.DATABRICKS, Platform.FABRIC
 RECORD = {"databricks": ["pharma_demo.core.product"]}
 RECORD["fabric"] = ["supply_demo.dbo.material", "supply_demo.dbo.bom"]
-DECOY = ["pharma_demo.stale.product_copy"]
+DECOY = ["pharma_demo.stale.product_copy", "pharma_demo.ref.rej_code"]
 KEY_DOC = {"tables_of_record": RECORD, "decoy_tables": DECOY, "hop_count": 1}
-KEY = RouteKey.model_validate(KEY_DOC)
-S7 = RouteKey()
-CERTIFIED = Path(__file__).resolve().parents[2] / "semantic/shared/certified"
-TRACE = (CERTIFIED / "trace_supply_exposure.sql").read_text()
+KEY = route.RouteKey.model_validate(KEY_DOC)
+S7 = route.RouteKey()
+TRACE = (route.CERTIFIED_DIR / "trace_supply_exposure.sql").read_text()
 BOUND = TRACE.replace(":supplier_id", "'S-001'").replace(":material_id", "NULL")
 EDITED = TRACE.replace("10", "3")
 PRODUCT = "SELECT brand_nm FROM pharma_demo.core.product"
@@ -31,12 +31,15 @@ UC_TWO = "SELECT * FROM pharma_semantic.tools.shortest_bom_path('M-1', 'FG-1') A
 UC_TWO += "JOIN pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t "
 UC_TWO += "ON t.material = s.material"
 LOOKUP = "DESCRIBE TABLE pharma_demo.stale.product_copy"
+SHARE = "SELECT * FROM pharma_semantic.metrics.trx_share_by_market"
+PAID = "SELECT * FROM pharma_semantic.metrics.paid_rate"
+VIEWS = route.CERTIFIED_DIR.parents[1] / "databricks" / "metric_views"
 NONE = (0.0, False, "did not cross")
 CASES = "every table of record,stale copy is a decoy,one federated query,certified "
 CASES += "file with bound literals,edited certified file is plain SQL,UC function "
 CASES += "call plus SQL,UC function call joined to a decoy,two UC function calls,"
 CASES += "describe_table sample left out,DESCRIBE is a lookup,Genie SQL counts,"
-CASES += "Genie gave no SQL,S7 has no tables of record"
+CASES += "Genie gave no SQL,S7 has no tables of record,view recall,view decoy,plain SQL"
 
 
 def _sql(
@@ -61,13 +64,24 @@ def _sql(
         (KEY, [_sql(PRODUCT, source="genie")], False, (1 / 3, False, "did not cross")),
         (KEY, [_sql(PRODUCT)], True, (None, None, "unknown")),
         (S7, [_sql(BOTH)], False, (None, None, "one federated query")),
+        (KEY, [_sql(SHARE), _sql(SUPPLY, F)], False, (1.0, False, "several queries")),
+        (KEY, [_sql(PAID)], False, (1 / 3, True, "did not cross")),
+        (KEY, [_sql(PRODUCT)], False, (1 / 3, False, "did not cross")),
     ],
     ids=CASES.split(","),
 )
 def test_route_score(
-    key: RouteKey,
+    key: route.RouteKey,
     statements: list[ExecutedStatement],
     genie_missing: bool,
     want: tuple[float | None, bool | None, str],
 ) -> None:
-    assert route_score(key, statements, genie_missing) == RouteScore(*want)
+    assert route.route_score(key, statements, genie_missing) == route.RouteScore(*want)
+
+
+def test_metric_view_sources_match_the_compiled_views() -> None:
+    built: dict[str, list[str]] = {}
+    for path in VIEWS.glob("*.yaml"):
+        [tree] = _statements(yaml.safe_load(path.read_text())["source"])
+        built[f"{METRICS_SCHEMA}.{path.stem}"] = sorted(route._tables(tree, D))
+    assert built == yaml.safe_load(route.VIEW_SOURCES.read_text())

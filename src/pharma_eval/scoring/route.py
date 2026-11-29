@@ -1,21 +1,20 @@
 """The route score of one run: which tables it read and how it crossed.
 
-A question file's ``route_key`` lists the tables of record per platform and the
-decoy tables, each fully qualified in lower case. The run's SQL is every
-statement the agent wrote plus the SQL Genie reported; the harness's
-describe_table samples are left out. Each statement goes through the parse in
-``compare``. A two-part name takes its platform's catalog, ``pharma_demo`` on
-Databricks and ``supply_demo`` on Fabric. A lookup is not a read.
+A question file's ``route_key`` lists the tables of record per platform and the decoy
+tables, each fully qualified in lower case. The run's SQL is every statement the agent
+wrote plus the SQL Genie reported; the harness's describe_table samples are left out.
+Each statement goes through the parse in ``compare``. A two-part name takes its
+platform's catalog, ``pharma_demo`` on Databricks and ``supply_demo`` on Fabric. A
+lookup is not a read. A metric view read counts as a read of its source tables.
 
 A statement is a certified query use when its tree, with identifiers case-folded,
-equals a certified ``.sql`` file's tree, where each parameter matches any literal.
-A call to the UC function named after the file is a use too, and every other
-table that statement names is a read of its own. A use reads every table in its
-file. Route recall is the share of tables of record read, or None
-when the key lists none. Decoy use is whether any decoy was read. The crossing
-label is the first that fits: "unknown" when Genie reported no SQL, "certified
-only", "certified plus SQL", "one federated query", "several queries", "did not
-cross". A run whose Genie SQL is missing gets no recall and no decoy use.
+equals a certified ``.sql`` file's tree, where each parameter matches any literal. A
+call to the UC function named after the file is a use too, and every other table that
+statement names is a read of its own. A use reads every table in its file. Route recall
+is the share of tables of record read, or None when the key lists none. Decoy use is
+whether any decoy was read. A run whose Genie SQL is missing gets neither. The crossing
+label is the first that fits: "unknown" when Genie's SQL is missing, "certified only",
+"certified plus SQL", "one federated query", "several queries", "did not cross".
 """
 
 from __future__ import annotations
@@ -26,18 +25,21 @@ from functools import cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlglot import exp
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings import REPO_DIR
 from pharma_settings.resources import DEFAULT_NAMES
 
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
+VIEW_SOURCES = REPO_DIR / DEFAULT_CONFIG / "metric_view_sources.yaml"
 CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
 CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
 _Read = tuple[list[frozenset[str]], frozenset[str]]
@@ -84,14 +86,24 @@ def _fold_id(node: exp.Expr) -> exp.Expr:
     return exp.Identifier(this=node.name.casefold()) if is_id else node
 
 
+@cache
+def _view_sources() -> dict[str, frozenset[str]]:
+    try:
+        data = yaml.safe_load(VIEW_SOURCES.read_text(encoding="utf-8"))
+        return TypeAdapter(dict[str, frozenset[str]]).validate_python(data)
+    except (OSError, yaml.YAMLError, ValidationError) as exc:
+        raise ConfigError(f"{VIEW_SOURCES} not valid: {exc}") from None
+
+
 def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
-    """Qualified names of the tables a tree names; CTE names have no schema and
-    a table function call is not a table."""
-    return frozenset(
+    """Qualified names of the tables a tree names, a metric view as its source
+    tables; CTE names have no schema and a table function call is not a table."""
+    names = (
         ".".join((t.catalog or CATALOGS[platform], t.db, t.name)).casefold()
         for t in tree.find_all(exp.Table)
         if t.db and not isinstance(t.this, exp.Anonymous)
     )
+    return frozenset().union(*(_view_sources().get(n, {n}) for n in names))
 
 
 @cache
