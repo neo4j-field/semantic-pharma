@@ -1,6 +1,6 @@
 # Brief: uc-context
 
-Branch `op/b3-uc-context`. Track: Phase 4, the tuned arm D plan, fix 1, by plan rev 7. The user gave the go for the offline build, relayed by toq at about 17:12Z. Revision 2, 2026-11-29T17:16Z, follows olliz's seven-point checklist. **olliz reviews this brief before the builder starts.** olliz rules on the `semantic` budget in that review.
+Branch `op/b3-uc-context`. Track: Phase 4, the tuned arm D plan, fix 1, by plan rev 7. The user gave the go for the offline build, relayed by toq at about 17:12Z. Revision 2, 2026-11-29T17:16Z, followed olliz's seven-point checklist. Revision 3, 2026-11-29T17:44Z, answers olliz's review of revision 2 (CHANGES REQUESTED: MUST 1 in rule 5, SHOULD 2 in rule 3, SHOULD 3 in rule 4, SHOULD 4 under Report), with a GO on the `semantic` budget. **olliz gives revision 3 a quick re-look before the builder starts.**
 
 ## Goal
 
@@ -22,14 +22,24 @@ The tool reads only what the deployed D layer already holds in UC, so it needs n
 3. **Metric views in the same domain:** The result has a `metric_views` list.
    - It names each metric view that carries a domain tag that one of the `objects` also carries, with its comment.
    - The names come from `information_schema.table_tags` and `tables`, in the same `SELECT`.
-   - The domain tag key is the one `pages.domain_tag` writes.
+   - **Domain tags only:** `pages.domain_tag_statements` writes one key-only tag per domain, each with its own key. So the tool matches only on the set of domain tag keys, never on any other tag.
+   - **Where the set comes from:** The set is `pages.domain_tag(product, names)` for each product in `load_knowledge(root).data_products`, the same source `deploy_scope._Targets.from_knowledge` uses.
    - A metric view that is itself in `objects` is not listed twice.
+   - **Test:** Rule 3's test includes an object that carries a non-domain tag, which it shares with a metric view outside its domain. That metric view is not listed.
 4. **No new knowledge:** The result holds only what the deployed D layer holds: UC comments, tags, metric view definitions and join paths. The tool adds no descriptive text of its own beyond fixed field names and the C3 envelope. The test proves this:
    - It compiles the repo's D layer with `compile_all`, the way `tests/pharma_semantic_databricks/conftest.py` does.
    - It builds the fake executor's rows only from that compiled output, meaning the comments, constraints, tags and metric views it emits.
-   - It calls the tool on a set of objects and checks that every string value in the result is either one of those compiled strings or one of the requested object names.
+   - It calls the tool on a set of objects and checks every string value in the result against an allowed set, spelled out in the test:
+     - the compiled strings: comments, tag keys and values, and metric view names and definitions;
+     - the requested object names;
+     - **Join edges by their parts:** Each edge, `"<t>.<c> = <t>.<c>"`, is split, and each table and column name must be a compiled name.
+     - **Fixed UC values:** Any fixed UC enum values the result carries, such as `table_type` or `data_type` spellings, go in one small named constant set in the test.
+   - No string passes by any other route. The test is not loosened case by case.
 5. **Registered for tuned D only:**
-   - `uc_get_context` is in `ARM_D_FIXED_TOOL_SCHEMAS`, with its input schema and a description, and in `TOOL_NAMES`, so `tool_handler("uc_get_context")` serves it.
+   - `uc_get_context` is in `ARM_D_FIXED_TOOL_SCHEMAS`, with its input schema and a description, and in `TOOL_NAMES`, so `tool_handler("uc_get_context")` serves it. The schema stays in `ARM_D_FIXED_TOOL_SCHEMAS`, so `arm_tools.tool_shape()` still finds it.
+   - **Tuned tools apart (olliz MUST 1):** `tool_contract.py` adds `TUNED_D_TOOLS: tuple[str, ...] = ("uc_get_context",)`. `ARM_D_FIXED_TOOLS` becomes the schema keys minus `TUNED_D_TOOLS`. With that, these two existing tests keep passing on the unchanged base `arms.yaml`:
+     - **First test:** `tests/pharma_eval/test_tools.py::test_arm_registries_from_config` does not change. Do not edit that file.
+     - **Second test:** `tests/pharma_semantic_databricks/test_tools.py::test_tool_names_match_the_harness_arm_d_tools` changes to check two things. `TOOL_NAMES` must equal the base D tools plus `TUNED_D_TOOLS`. The tuned file's D tools must equal the base D tools plus `uc_get_context`.
    - A new file, `eval/config/tuned-d/arms.yaml`, holds one `D` entry. That entry has the same prompt and tools as the `D` entry in `eval/config/arms.yaml`, plus `uc_get_context`.
    - `eval/config/arms.yaml` does not change.
    - A test loads both files with `load_arms_config`. It checks that the tuned entry's tools are the base entry's tools plus `uc_get_context`, in the same order.
@@ -54,8 +64,14 @@ tests/pharma_semantic_databricks/test_tools.py
 
 ## Checks
 
-- `timeout 600 uv run pytest tests/pharma_semantic_databricks/test_tools.py tests/pharma_semantic_neo4j/test_arm_neutral_text.py < /dev/null`.
-- The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again. If the only failure is the `semantic` source budget, and olliz has not yet ruled on it, report that and stop. Do not touch `scripts/b2/fast_checks.py`.
+- `timeout 600 uv run pytest tests/pharma_semantic_databricks/test_tools.py tests/pharma_semantic_neo4j/test_arm_neutral_text.py tests/pharma_eval/test_tools.py::test_arm_registries_from_config tests/pharma_eval/test_policy_fairness.py < /dev/null`. The run includes `tests/pharma_semantic_databricks/test_tools.py::test_tool_names_match_the_harness_arm_d_tools`.
+- The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again. The `semantic` raise comes on its own branch, `op/b3-semantic-budget`, which merges into `b3` before this branch does. If the fast check fails only on the `semantic` source budget before that merge, report it, and the lead asks you to `git merge b3` once the budget is in. Do not touch `scripts/b2/fast_checks.py`.
+- Push `op/b3-uc-context` with `git push origin op/b3-uc-context`. Then run `uv run python scripts/b2/ci_wait.py op/b3-uc-context <full tip SHA> --worktree <your worktree> < /dev/null` in the background.
+
+## Report
+
+- **No layer change, proven (olliz SHOULD 4):** Run `compile_all` for the D layer once on the `b3` base and once on your tip, into two folders in scratch. Diff them once. Your report states that the output is byte-identical. This is a one-time diff, not a new test. It shows the `tool_contract.py` edit, which feeds `functions.certified_function`, did not reach the layer, and that no redeploy hides in the branch.
+- **Lines:** Give the `semantic` source and test counts from the fast check.
 - Push `op/b3-uc-context` with `git push origin op/b3-uc-context`. Then run `uv run python scripts/b2/ci_wait.py op/b3-uc-context <full tip SHA> --worktree <your worktree> < /dev/null` in the background.
 
 ## Budget
@@ -64,14 +80,18 @@ tests/pharma_semantic_databricks/test_tools.py
 
 **`semantic` today:** The budget is `(5100, 3450)`. The source count is about 11756, so the ratchet already fails any source rise. `("semantic", "tests")` only warns.
 
-**Ruling needed from olliz, in the review message:** Allow +100 source lines in `semantic` for this branch only. The comment beside `BUDGETS["semantic"]` would name `uc-context` and the date, and the change would go through its own small branch, as `eval-budget-2` did.
+**olliz's ruling, GO:** `semantic` may grow by at most +100 source lines, for this branch only.
+- **Where it lands:** The raise is on its own branch, `op/b3-semantic-budget`, with the brief `docs/b3/briefs/semantic-budget.md`. It sets the source number to the `b3` count plus 100, which is 11856 if the count is still 11756. It merges before this branch.
+- **Stop line:** Stop and report if `semantic` source on your tip is more than 100 lines over the count on your `b3` base. Do not ask for more and do not touch the budget.
+- **Tests:** `semantic` tests stay warn-only.
+- **Later growth:** Any later `semantic` source growth cuts lines or comes back for a ruling.
 
-size estimate: 215 changed lines.
+size estimate: 230 changed lines.
 
 | Part | Estimate | With the 25% margin |
 |---|---|---|
-| `semantic` source: `tool_contract.py` schema +15, `tools.py` SQL, `UcContext` and handler +65 | +80 | +100 |
-| `semantic` tests: rules 1 to 6, with the edge cases of rule 1 in one table | +110 | +135 |
+| `semantic` source: `tool_contract.py` schema and `TUNED_D_TOOLS` +17, `tools.py` SQL, `UcContext`, domain tag set and handler +65 | +82 | +100 |
+| `semantic` tests: rules 1 to 6, with the edge cases of rule 1 in one table, the shared non-domain tag case, the allowed set by parts, and the updated names test | +123 | +150 |
 | YAML, `eval/config/tuned-d/arms.yaml`, not counted | +25 | +25 |
 
 ## Fixtures and the missing shapes
@@ -82,7 +102,7 @@ size estimate: 215 changed lines.
 
 ## Rulings already made
 
-- **Input by objects, not by question:** This is the lead's design call. N's `get_context` takes the question and ranks concepts in the graph. A UC version that took the question would need a ranking UC function and a layer redeploy, about +250 lines, and the redeploy is a live step. So the tool takes object names, and the model still finds the tables with `list_tables` first. olliz may overrule this in the brief review.
+- **Input by objects, not by question:** This is the lead's design call. N's `get_context` takes the question and ranks concepts in the graph. A UC version that took the question would need a ranking UC function and a layer redeploy, about +250 lines, and the redeploy is a live step. So the tool takes object names, and the model still finds the tables with `list_tables` first. olliz accepted this call in the review of revision 2.
 - **Offline only:** There are no live calls, no layer changes, no redeploy and no live dry run. Those go to "After B3".
 - **Run setup is After B3:** The harness CLI reads `harness.yaml`, `arms.yaml` and `principals.yaml` from one config dir. `eval/config/tuned-d/` holds only `arms.yaml` on this branch. Wiring a tuned-D run, through a full config dir or a Phase 4 arm entry, is the tuned arm's run setup after B3. Do not add CLI options or new `Arm` enum members.
 - **Fairness, by plan rev 7:** Fix 1 is charged to D's tuning budget, recorded as hours plus a list of changes. N gets an equal budget and may get matching tuning. The lead logs fix 1's hours on the board.

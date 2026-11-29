@@ -34,7 +34,7 @@ The design file for Phase 4 of `docs/plans/b3-plan.md`. Phase 4 is Not started. 
 - **Pre-registration:** The pre-registration names the prompt version.
 - **Rescore label:** Any B2 rescore with the new prompt is labelled a rescore.
 
-**Where it goes:** Each lead brief for a question author copies this rule. The author agent file, `.claude/agents/question-author.md`, cannot be edited by any session, because the settings deny edits under `.claude/`. Adding the rule there is an operator item.
+**Where it goes:** The rule is in all three Part 2 copies, word for word. toq added it at the user's request to `.claude/agents/question-author.md` in `6a3546da`, then to `.claude/agents/key-checker.md` and `docs/plans/codex-questions.md` in `33485cd6`. Author briefs no longer copy it by hand. The operator item is closed.
 
 ## Tuned arm D plan
 
