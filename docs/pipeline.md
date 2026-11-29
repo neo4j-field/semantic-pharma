@@ -159,7 +159,7 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 ## 6. Score
 
 ```bash
-uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --max-calls <N>
+uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --max-calls <N> --plan <plan>
 uv run pharma-score audit --results-dir eval/results/<phase>
 uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest>
 uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --plan <plan>

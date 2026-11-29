@@ -7,7 +7,8 @@ pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-hist
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
 pharma-score holdout-audit --results-dir <d>
 
-extract calls the AI Gateway once per run that needs it; nothing else calls a model.
+extract calls the AI Gateway once per run that needs it, until the run's section spends
+its --plan cap; nothing else calls a model.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
 file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
 report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
@@ -20,18 +21,20 @@ import argparse
 import csv
 import json
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
+from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
-from pharma_eval.agent.plan import load_plan
+from pharma_eval.agent.plan import cap_stop, load_plan
+from pharma_eval.records import read_runs
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
@@ -44,6 +47,7 @@ SCRUB = Path("eval/grader/scrub.yaml")
 DESIGN, C1 = Path("docs/b2/design.md"), Path("docs/b2/c1-rescore.md")
 NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
 PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
+EXIT_CAP = 4  # the cap stop code, as pharma_eval.bench.EXIT_CAP, which sits above here
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -70,10 +74,21 @@ def cmd_extract(args: argparse.Namespace) -> int:
     todo = [r for r in todo if r.run_id not in done]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
+    phases = {p.name: p for p in load_plan(args.plan).phases}
+    if lost := sorted({r.batch for r in todo} - phases.keys()):
+        raise ConfigError(f"plan {args.plan} has no phase {lost}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
+    files = [scores.read_extracts(d / n) for n in ("extract.jsonl", scores.SAMPLE_FILE)]
+    used = [(r, e[r.run_id].usage) for e in files for r in records if r.run_id in e]
+    ran, stops = read_runs(d / "runs.jsonl"), list[str]()
     llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
+            priced = [replace(r, cost_usd=cost_usd(u, harness.prices)) for r, u in used]
+            section = [r for r in [*ran, *priced] if r.batch == record.batch]
+            if line := cap_stop(phases[record.batch], section, record.replicate):
+                stops.append(line)
+                continue
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
             schema = question_schemas[record.question_id][0]
             try:
@@ -86,8 +101,11 @@ def cmd_extract(args: argparse.Namespace) -> int:
             row["model"] = harness.llm.endpoint
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
-    print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
-    return common.EXIT_INFRA if failed else common.EXIT_OK
+            used.append((record, extraction.usage))
+    extracted = len(todo) - failed - len(stops)
+    print(f"extracted {extracted} runs, {failed} failed, into {out_path}")
+    sys.stderr.write("".join(f"{line}\n" for line in dict.fromkeys(stops)))
+    return EXIT_CAP if stops else common.EXIT_INFRA if failed else common.EXIT_OK
 
 
 def _check_schemas(manifest: Path, folder: Path) -> None:
@@ -187,6 +205,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config-dir", type=Path, default=common.DEFAULT_CONFIG)
     draw = f"plan file: extract {scores.SAMPLE} drawn runs per phase, section and arm "
     p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
+    p.add_argument("--plan", type=Path, required=True, help="the plan the runs ran")
     p.set_defaults(func=cmd_extract)
 
     csv_help = "exported system.query.history with statement_text, executed_by, "
