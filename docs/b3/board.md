@@ -14,6 +14,7 @@
 | op/b3-context-ratios | Phase 3, backlog 29 (metrics 7, 5 and 6) | docs/b3/briefs/context-ratios.md | src/pharma_eval/scoring/context.py; src/pharma_eval/scoring/report.py; tests/fixtures/scoring/context/ Merged as `fbd9f87c`. APPROVED at 1d21bfd1 with no findings, CI 46295683915 green. +61/-6 source, +69/-7 tests, +15/-6 fixtures, +3 docs. Worktrees removed, branch deleted | 1d21bfd1 | 0 |
 | op/b3-context-precision | Phase 3, backlog 30, 31 and 32 (metrics 3, 4 and 8) | docs/b3/briefs/context-precision.md | per its brief Merged as `b5d500e3`. APPROVED at 57965a78 with one nit; nit pass APPROVED at 593a4c01, CI 46297750974 green. Worktrees removed, branch deleted | 593a4c01 | 0 |
 | op/b3-stage-mypy-1 | Stages, Stage mypy fix | docs/b3/briefs/stage-mypy-1.md | tests/pharma_eval/test_context.py Merged as `325a250a`. APPROVED at dda647c1 with no findings, CI 46298770608 green. +1 line. Worktrees removed, branch deleted | dda647c1 | 0 |
+| op/b3-new-arms | Phase 4, harness code (arms T, K, G, R) | docs/b3/briefs/new-arms.md | src/pharma_eval/records.py; src/pharma_eval/agent/config.py; src/pharma_eval/agent/arm_tools.py; src/pharma_eval/agent/prompts.py; src/pharma_eval/agent/cli.py; src/pharma_eval/agent/cli_options.py; src/pharma_eval/agent/runner.py; contracts/results.schema.json; eval/config/arms.yaml; eval/config/tuned-d/arms.yaml; semantic/shared/knowledge/policies.yaml; tests/pharma_eval/test_new_arms.py; tests/pharma_semantic_databricks/test_tools.py | Building from 20:21Z on `b3` at `6275d89b`, under olliz's GO with MUST A and B. `eval` headroom 85/187 on `(8557, 7922)`; stop and report if over | - | 0 |
 
 Totals after `drift-sections`, about 8196 `eval` source and 7536 tests, from the branch's net +2/+12.
 
@@ -21,9 +22,9 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 
 **What is left, 20:17Z:**
 - **Merged:** `eval-budget-2`, the three metric branches, `stage-mypy-1`, `semantic-budget` (`c659f5e2`) and `uc-context` (`5fce34a9`, alone, under condition (C)).
-- **In flight:** No branch is open. The `b3` push run on `5fce34a9` is expected red on the ratio only. The docs commit after it must be fully green, and then the `new-arms` builder starts.
+- **In flight:** `new-arms` is building, started at 20:21Z. The `b3` push run on `5fce34a9` was red on the ratio only, and the docs push on `bc0696d3` was fully green, as condition (C) asks.
 - **Held:** `knowledge-gaps`, backlog 19, moves into the tuned layer plan, with its redeploy After B3. `eval-budget-3` is not needed.
-- **Lead-only:** Backlog 33, the B2 numbers from scratch `b2-records/`.
+- **Waiting on the user:** Backlog 33, the B2 numbers. daz's permission check denied the copy of B2's question files and manifest, and nothing was copied. toq logged options (a) a fenced copy, (b) running it in the b2 checkout or (c) moving it to B4 in plan section 8, `6275d89b`.
 - **Clean stop (toq, 19:22Z, replaces 19:20Z):** The offline time is about 03:00Z on 2026-11-30. New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. A builder still out at a cutoff commits, pushes and stops.
 - **Next, in plan order:** `uc-context`, the design file, the pre-registration draft, the harness code briefs for the new arms, then the open backlog fixes. The question pool starts only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session.
 - **Stage O4:** It started at 17:07Z, so its checkpoint falls at about 22:00Z. That checkpoint gets its own green full run and stage file. A new stage O5 then runs to the 03:00Z stop.
@@ -299,6 +300,8 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T20:21Z Backlog 33 waits on the user. daz's permission check denied the copy into `b2-records/scoring/`, and nothing was copied. No agent tries another way. toq logged options a, b and c in plan section 8, `6275d89b`. Lead check on toq's "parts with no schemas": every item 28 to 32 table comes out of `pharma-score report`, and `report` requires `--schemas` and `--manifest`. Running any part without them needs new `eval` code, so the lead leaves item 33 alone.
+- 2026-11-29T20:21Z `b3` push run 46305708650 on `bc0696d3` is green, so condition (C) is met and `new-arms` starts now, on `b3` at `6275d89b`.
 - 2026-11-29T20:18Z toq ruled on backlog 33: rev 5 covers the copy, because the user chose "Open now, read-only" for the B2 keys. daz is asked to copy B2's schemas folder and run manifest into scratch `b2-records/scoring/`.
   - **Fence:** Only the lead reads `b2-records/scoring/`, and only for item 33. No question-author or key-checker run ever points at `b2-records/` in any form. The pool briefs next session carry that line.
   - **No new code:** No `eval` code is written for item 33.
