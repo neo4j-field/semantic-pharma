@@ -3,8 +3,8 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py; tests/pharma_eval/test_compare.py, test_scores_report.py, scores_fixtures.py | Builder running since 15:33Z | | 0 |
-| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Briefed 15:41Z | | 0 |
-| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Briefed 15:41Z | | 0 |
+| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Builder running since 15:41Z; EXIT_CAP ruling 15:43Z | | 0 |
+| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Builder running since 15:41Z | | 0 |
 
 Totals: not measured yet.
 
@@ -184,4 +184,9 @@ Totals: not measured yet.
 - 2026-11-29T15:41Z Backlog 17 (temperature) closed with no branch: `claude-opus-5-5` refuses `temperature` with a 400. The B2 report gives one disclosure line. Backlog 11 stays dropped for the test ratio; reviving it is toq's call.
 - 2026-11-29T15:41Z `extract-cap` (16) and `route-metric-views` (18) briefed. Neither shares a file with `relaxed-parse` or with each other. Their builders start once the brief commit is on `origin/b3`.
 - 2026-11-29T15:41Z toq: the merge-queue script (`ef276d54`) waits for B4. Not briefed in B3.
+- 2026-11-29T15:46Z `relaxed-parse` stopped before its push at `5d5198e2`, +68 -29. The fast check is NOT CLEAN only on the line budgets: eval src +13, tests +26. Rulings, sent back with no fix round counted (the message to the builder said 15:50Z; the time is 15:46Z):
+  - Rule 4's per-arm count of relaxed-only facts is cut, a scope cut. It needs `extract.jsonl` and the schemas, which only `cli.py` passes, and `cli.py` belongs to `extract-cap`. The rule 3 stderr list is the O-16 list.
+  - No budget exception, because the budgets are pinned. The builder may cut existing code in its own files, as in the `history-route` ruling: restating docstrings, dead code, table folds of existing cases, and duplicate tests named in the report.
+  - If it still fails, it stops and reports the gap.
+- 2026-11-29T15:43Z `extract-cap` stopped before any code. Rule 3's import of `bench.EXIT_CAP` breaks the `eval-layers` contract, because `bench` sits above `scoring`. Ruling: `cli.py` defines `EXIT_CAP = 4` once, and the cap test asserts it equals `bench.EXIT_CAP`. `bench.py` and `cli_common.py` stay as they are. The builder's design is accepted, including a `ConfigError` for a run whose batch is not a plan phase. Sent back; not a fix round.
 - 2026-11-29T15:41Z The `relaxed-parse` brief's paths block now names its three test files. Denied call, not retried: `git grep` with a backtick pattern; the lead read the brief with Read.
