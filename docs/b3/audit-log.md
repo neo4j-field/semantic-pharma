@@ -37,6 +37,7 @@
 - 2026-11-29T13:02Z Later, from the `layer-snapshot` reviewer: `open_runner` reads the snapshot after the live governance check and the Neo4j connect, and reading it first would fail sooner with no live call; the model checks only the `sha256:` prefix, not the 64 hex digits that `docs/runs/b1-plan.md` requires.
 - 2026-11-29T13:06Z Merged `op/b3-layer-snapshot` at 3096440b as `45cf3e38`: APPROVED round 0 plus one nit pass, CI 46265313490 green, +90 -90. Seed list item Layer snapshot done.
 - 2026-11-29T13:06Z Ruling: the `history-route` brief (backlog 4) shares the audit's history reader, window, identity lookup and status rule with scoring, and fills only five arm D columns. Estimate 240 changed lines with cuts, one branch.
+- 2026-11-29T13:34Z Ruling: `history-route` came in at eval src +21 and tests +41, with no budget exception, since the budgets are pinned. It may now shorten docstrings that only restate code, fold test cases into tables, and cut in `audit_history.py` and `route.py`, which were added to its paths for cuts only.
 
 ## Later
 

@@ -73,3 +73,10 @@ Totals: not measured yet.
   - The fill applies only to arm D `genie_missing` runs and changes only `route_recall`, `decoy_use`, `crossing`, `first_sql_ok` and `sql_origins`.
   - The backlog's 300-line estimate is replaced by 240 changed lines, cuts included, under the 400 limit. No split.
   - The `D_NOTE` count is left to item 5 or Later.
+- 2026-11-29T13:34Z `history-route` stopped before its push at `59e82e4d`: the line budget fails, with eval src +21 and tests +41. The rest of the fast check passes. Ruling, with no budget exception because the budgets are pinned:
+  - Docstrings that only restate code may be shortened.
+  - The two named restructures are allowed.
+  - `audit_history.py` and `route.py` are added to the paths, for cuts only.
+  - Test cases may be folded into tables.
+  - No inline copy of the predicate. Avoid `noqa: PLR0913` if a smaller signature works.
+  - The brief is amended and pushed. Sent back; not a fix round.
