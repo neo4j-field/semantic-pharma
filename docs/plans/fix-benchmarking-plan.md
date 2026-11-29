@@ -389,7 +389,7 @@ So B2 takes about 12 to 16 stages, about 5 to 9 offline and 7 live. Stage L4, th
 **Checklist:**
 - [x] C-10 B2.a, with its section report. Started 2026-11-29T05:18:47Z: 39 scored questions on W, D and N, so 117 runs, one worker, $60 cap. Done 2026-11-29T07:52:20Z: 117 of 117 ok, $21.95, go rules G1, G2, G3 and G6 pass. The section report is `eval/results/b2/report.md`, which is git-ignored.
 - [x] C-11 B2.b, with its section report. Started 2026-11-29T07:53:43Z on daz's 07:58Z go: 117 runs, one worker, $60 cap. Done 2026-11-29T10:11:35Z: 117 of 117 ok, $21.68, go rules G1, G2, G3 and G6 pass for `b2 b2a` and `b2 b2b`. The section report is `eval/results/b2/report.md`, which is git-ignored.
-- [ ] C-12 second model.
+- [ ] C-12 second model. Started 2026-11-29T10:14:35Z on `eval/plans/c12.yaml`: 5 questions on W, D and N in 3 sections, so 45 runs, $6.66 per section.
 - [ ] Beside the runs, the lead drafts the write-up from each section report as it lands.
 
 **Completion criteria:**
