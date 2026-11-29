@@ -3,7 +3,7 @@
 Branch `op/b3-b3-families`. Track: Phase 4, the "Scoring and report rows" item of `docs/plans/b3-plan.md`. The lead drafted this brief at 2026-11-29T22:40Z.
 
 **Status, next session:** This brief is the first Phase 4 brief of the next session. No builder starts on it tonight.
-- **seq:** seq's re-check of the pre-registration at `6ec95b05` was READY, with M1 to M7 closed. This brief follows version 1.1.
+- **seq and olliz:** seq's re-check of the pre-registration at `6ec95b05` was READY, with M1 to M7 closed. At `14d5678b`, seq found version 1.1 READY and olliz gave GO. This brief follows version 1.2.
 - **Budget:** olliz ruled at about 23:15Z for no `eval-budget-5` tonight, on the merits. In the next session, `eval-budget-5` is sized from this brief and merges first, then this branch starts.
 
 ## Goal
@@ -14,8 +14,10 @@ The B3 batch tests the hypotheses in `docs/b3/preregistration.md`, in families A
 
 1. **Arms:** Arm `T` is tuned D, arm `D` is untuned D, and `W`, `N` and `K` are as in `src/pharma_eval/records.py`.
    - **Dropped rows:** A family row is dropped when the folder lacks one of its arms. This gives Haiku's families from the Haiku folder's arms, with no model setting.
-   - **The substitution:** When a folder has `D` but no `T`, a row that names tuned D and not untuned D uses `D` in its place, for either model. Such a row is labeled "untuned D, tuned D not ready". A row that names both, A1 or B1 to B4, is dropped.
-   - **Test:** One parametrized test over four arm sets: Sonnet's five arms, Sonnet without `T`, Haiku with `T`, and Haiku with `D`. Each row checks the exact list of row ids, the arms each row uses and the label, against the pre-registration's family lines.
+   - **The readiness input:** The section takes the pre-registration's tuned D readiness result, ready or not ready, as an input. It does not infer readiness from the records. It is one result for both models, so both model folders must agree with it.
+   - **The substitution:** When the input says not ready, a row that names tuned D and not untuned D uses `D` in its place, for either model. Such a row is labeled "untuned D, tuned D not ready". A row that names both, A1 or B1 to B4, is dropped.
+   - **A mismatch fails:** The report raises an error when the folder does not match the input: `T` records are present when the input says not ready, or the input says ready and `T` is missing. A lost or misplaced `T` folder then raises an error, instead of quietly giving "untuned D" rows.
+   - **Test:** One parametrized test over four cases: Sonnet's five arms with ready, Sonnet without `T` with not ready, Haiku with `T` with ready, and Haiku with `D` with not ready. Each row checks the exact list of row ids, the arms each row uses and the label, against the pre-registration's family lines. Two more rows of the same test check that both mismatches raise.
 2. **Family A, lenient confirmatory:** Family A's Holm correction runs on the `lenient_strict` column only.
    - **The sensitivity row:** Each family A row also gives the same test on the `strict` column, outside Holm's correction.
    - **Wording:** A row that passes on lenient but not on strict says "passes, not robust to strict scoring". A strict result never makes a row pass.
@@ -98,15 +100,15 @@ size estimate: 260 changed lines.
 ## Rulings already made
 
 - **The scope:** The rows are exactly the pre-registration's families A to C. The descriptive tables stay as they are.
-- **The rules' source:** Rules 1, 2, 3, 5 and 6 follow `docs/b3/preregistration.md` version 1.1, which closes seq's M1, M5, M6, S2, S-a and S-d.
-- **No model setting:** The arm set decides each model's families, under rule 1.
+- **The rules' source:** Rules 1, 2, 3, 5 and 6 follow `docs/b3/preregistration.md` version 1.2, which closes seq's M1, M5, M6, S2, S-a and S-d, and the one readiness status.
+- **No model setting:** The arm set and the readiness input decide each model's families, under rule 1. The readiness input is the one input the pre-registration names, so it is not a new setting. It is olliz's SHOULD from about 23:16Z, with its 23:18Z follow-up.
 - **Offline only:** No live calls, gateway calls or live runs.
 - **No new dependency:** If one seems needed, stop. That is a hard limit.
 - **Merging b3:** Do not `git merge b3` unless the lead asks. `git fetch` is denied, so a merge always uses the local ref: `git merge b3`.
 
 ## seq's findings
 
-seq's findings are folded into rules 1, 2, 3, 5 and 6. seq's re-check of version 1 at `6ec95b05` showed M1 to M7 closed, and version 1.1 closes S-a to S-d.
+seq's findings are folded into rules 1, 2, 3, 5 and 6. seq's re-check of version 1 at `6ec95b05` showed M1 to M7 closed, version 1.1 closes S-a to S-d, and version 1.2 adds the one readiness status.
 
 ## Key requirements
 

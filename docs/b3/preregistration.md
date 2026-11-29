@@ -1,11 +1,12 @@
-# B3 batch pre-registration, version 1.1
+# B3 batch pre-registration, version 1.2
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
 **History:**
 - **Draft:** The lead wrote the draft at 2026-11-29T19:30Z and updated it at 20:40Z. seq reviewed it at `8f7f8261` and found 7 MUSTs, 6 SHOULDs and 4 NITs.
 - **Version 1:** The lead wrote version 1 at 2026-11-29T22:45Z, from seq's findings and toq's ruling of about 22:44Z. seq's re-check at `6ec95b05` found M1 to M7 closed, with the verdict READY. It left 4 SHOULDs and 2 NITs open.
-- **Version 1.1:** The lead wrote this version at 2026-11-29T23:05Z. It closes seq's S-a to S-d and both NITs, under toq's rulings of about 23:00Z and olliz's rulings of about 23:15Z.
+- **Version 1.1:** The lead wrote version 1.1 at 2026-11-29T23:05Z. It closes seq's S-a to S-d and both NITs, under toq's rulings of about 23:00Z and olliz's rulings of about 23:15Z. At `14d5678b`, seq found it READY and olliz gave GO, with no MUSTs.
+- **Version 1.2:** The lead wrote this version at 2026-11-29T23:12Z, for seq's NIT on one readiness status, which olliz confirmed in its own wording, and olliz's NIT on A2's label. toq ruled that no further review round is needed.
 
 **Rulings:** olliz ruled at about 23:15Z on every choice version 1 left open.
 - **GO:** olliz gave GO on the two-sided "differs" rule with no margin, k = 5, the hours cap slot, the family B failed-run rule and the short-stratum rule. They are fixed, with no "may overrule" mark.
@@ -35,7 +36,7 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 | Hours used and change list per layer | At the batch tag | Each layer's tuning record, under Tuning budget |
 | Knowledge commit | At the batch tag | The one commit that tuned D, N and K load their knowledge from |
 | K text hash | At the batch tag | The hash of K's rendered knowledge text, rendered after tuning ends |
-| Tuned D readiness result | Before the first scored run of either model | The result of the objective test under Tuned D readiness |
+| Tuned D readiness result | Before the first scored run of either model | One result for both models: the four parts of the test under Tuned D readiness, with each model's smoke run |
 | Genie learning check result | Before the batch tag | B2 section 12.2's check, under Run rules |
 | Batch tag | At the batch tag | The one tag for the whole batch, both models and both replicates |
 | Extractor model id | At the batch tag | The model id the scorer's extraction calls use |
@@ -56,7 +57,8 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 
 ## Tuned D readiness
 
-**If tuned D is not ready:** Untuned D takes tuned D's place for both models.
+**If tuned D is not ready:** Untuned D takes tuned D's place for both models. Readiness is one status for both models. If tuned D fails any of the four parts below, both models run untuned D. That includes failing the smoke run on either model.
+- **The known cost:** If only Haiku's smoke run fails, Sonnet loses A1 and B1 to B4 too. olliz accepted that at about 23:18Z, because both models then test the same rows on the same arms, and metric 8 compares the same arms.
 - **Haiku:** This is the user's decision of about 20:35Z, in the design file's Model list section.
 - **Sonnet:** This is olliz's ruling of about 23:15Z. Sonnet still runs untuned D, because metric 8 needs it beside Haiku's D. Both models then test the same rows on the same arms.
 - **The rows:** A2, A3, B5, C1 and C3 run on untuned D and are labeled "untuned D, tuned D not ready". The report states that these rows test the B2 layer. Any B3 to B2 comparison stays descriptive.
@@ -68,7 +70,7 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 3. Its layer is deployed.
 4. It passes a smoke run on each model: one run on one dev question, never a pool question, that ends with a final answer and no F1, F2 or F3 failure under B2 section 10.
 
-**The choice:** The test fixes each model's D arm before the first scored run of either model, so no result can shape it. The result goes in the tuned D readiness slot.
+**The choice:** The test fixes one D arm for both models, before the first scored run of either model. So no result can shape it. The tuned D readiness slot holds one result: the four parts, with each model's smoke run.
 
 ## Pool
 
@@ -128,7 +130,7 @@ The method is B2's, from `docs/b2/design.md` section 11.2:
 
 - **Haiku's family:** Haiku runs only W, tuned D and N, so its family A is A2, A3 and A4.
 - **If tuned D is not ready:** A2 and A3 use untuned D for both models. Sonnet's family A is A2 to A6, and Haiku's stays A2, A3 and A4.
-- **A2's label:** A2 is reported with both layers' tuning hours.
+- **A2's label:** A2 is reported with both layers' tuning hours. If tuned D is not ready, A2 is reported with N's tuning hours, and untuned D labeled as the B2 layer.
 - **A6 outcomes:** A6 names one of B2's four fixed outcomes, at an equivalence margin of plus or minus 0.10 on the 90% range: "different", "different but within the margin", "equivalent" or "inconclusive". The range check sits outside Holm's correction, as B2's H2 did.
 
 **Selection condition:**
