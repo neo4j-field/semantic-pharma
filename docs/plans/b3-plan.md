@@ -253,6 +253,18 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 - **The sealed folder and the B2 answer keys, answered 2026-11-29 about 08:27Z:** Should the sealed folder and the B2 answer keys open to B3 now, or stay closed until B2.b scoring is frozen? The user chose "Open now, read-only" in daz's dialog.
 - **The kit scope, answered 2026-11-29 about 08:32Z:** Which kit parts should B3 keep? The user first asked for toq's estimate. toq estimated the full rev 4 kit at about 5% done with about 30 h left, and the four-part cut at about 8 to 9 h. The user then chose: "let's just do the four parts. can we be sure the work trees are checked into git so they are not lost".
 
+- **toq's start approvals, answered 2026-11-29 about 08:55Z:** daz put toq's list A to I to the user in a dialog. The user approved these by what each must do. olliz checks each diff against the text, and toq merges it with no further dialog:
+  - **A:** B3 may read only the allow-listed B2 data paths and `semantic-pharma-b2-sealed`, with the Read, Grep and Glob tools only. `.env`, `*.env`, `b2-live.env`, credential files and settings files stay refused. Every Bash command naming B2, every edit or write into B2, `git -C` into B2 and tmux to the B2 sessions stay refused. Tests cover each case.
+  - **B:** The b3 `.claude/settings.json` drops the deny rules on `semantic-pharma-b2/**` and `semantic-pharma-b2-sealed/**`. It keeps the denies on `semantic-pharma-b2-wp/**`, `semantic-pharma-b2-scratch/**` and `**/.env*`, and adds a deny on `semantic-pharma-b2/.claude/**`.
+  - **C:** The `lead.md` Questions-track line points at the Phase 4 frozen-pool rules.
+  - **D:** A new `author` subagent type may write only under `semantic-pharma-b3-sealed/pool/`, and is refused B2's sealed folder, answer keys and question files. Builders and reviewers stay refused from b3-sealed. seq and the scoring tests may read the pool.
+  - **E:** toq sets `docs/b3/approval.md` to APPROVED after the rev 5 pin, the user's words and A are merged, olliz has reviewed them, and `hash_failures()` is empty. Later A to D diffs may update their pins.
+  - **F:** The user runs `add_b3_allow_rules.py` from `semantic-pharma-b3-scratch` to add the three `=b3-lead` tmux allow rules to MAIN `settings.local.json`.
+  - **G, answered no:** toq does not add allow rules by itself. Agents never edit permission rules.
+  - **H, confirmed:** B3 adds no new dependencies.
+  - **I, confirmed:** While the user is away, toq and olliz settle B3 decisions. A hard-limit block is logged under "### toq" here, and B3 works around it.
+- **Dialogs end, 2026-11-29:** The user is away: "need everything to go back to being run without dialogs so there is nothing blocked". The temporary dialog change is over.
+
 ### olliz
 
 - **Light CI for single-script fixes, answered yes, 2026-11-29:** The user approved a new `b3.yml` with a fast job for docs-only pushes, and will see its exact diff before it merges. Should a push that changes one script and its own tests also get a light run? The user answered "yes" in a dialog.
