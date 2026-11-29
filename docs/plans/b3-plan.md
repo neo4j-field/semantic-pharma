@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T11:39Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready` and `grants` merged, all 4 items done; `launch-pin` in build, the BLK-4 fix toq asked for before the re-pin (approval, branch and persona become launcher constants). toq then re-pins five files in one commit (BLK-4). Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
+**Progress, 2026-11-29T11:59Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. toq has the merge SHA and re-pins five files in one commit before any restart (BLK-4). Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) in build. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -131,6 +131,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Status update, 2026-11-29T09:34Z:** Blocked on BLK-2 in `docs/b3/blocked.md`. The worktree hook needs `data/manifest.json` in the lead tree, and only the data step, a `scripts/live/` script the b3 guard refuses, makes it. No branch has started.
 
 **Status update, 2026-11-29T10:10Z:** In progress again. toq ran the data step (BLK-2 closed) and gave the go to edit `launch.py` and `watcher.py` (BLK-1 closed). Order: `records-tests`, `batch-config`, then `launch-config` (the launcher and watcher read the config, plus backlog item 14, reviewed by olliz, re-pinned by toq), then `rules` and `ready`.
+
+**Status update, 2026-11-29T11:59Z:** Complete. All four items are merged, along with the BLK-4 fix `launch-pin` (`7159c861`). Validation: b3 push CI 46259441620 at `7159c861` passed 1313 tests and failed only `test_the_b3_approval_record_is_approved_and_pins_the_kit`, the BLK-4 pin drift in `launch.py` and `watcher.py`, as ruled. Each completion criterion has its test: bad config refuses (`test_a_bad_config_refuses_to_start`), `ready` lists every gap in one run (rule 2 table), `rules` lists missing rules (`test_b2_rules.py`), and the tree check is clean after a fake finished phase. The re-pin is toq's, in BLK-4, before any restart.
 
 **Scope:** The user chose these four parts in daz's dialog on 2026-11-29, after toq's estimate: about 8 to 9 h of work against about 30 h for the full rev 4 kit. They are wired into the bootstrap launcher, with no generic rewrite. B3 runs on the bootstrap kit to the end. The rest of the kit is in `docs/plans/b3-plan-future.md`.
 

@@ -28,6 +28,7 @@
 - 2026-11-29T11:29Z Merged `op/b3-ready` at 124d0912 as `d4595777`: APPROVED after one nit pass (`grants` out of `ReadyItem` until its check exists; shell env cleared in the rule 3 test; `SAMPLE_ENV_FILE`), CI 46257159512 red only on the BLK-4 pin test. Live-readiness check stays open for `grants`.
 - 2026-11-29T11:39Z Merged `op/b3-grants` at cd554dbb as `8ec6e890`: APPROVED round 0, CI 46257918867 red only on the BLK-4 pin test, 128 changed lines. Plan item Live-readiness check done. Ruling: an empty layer-table list reading `grants: ok` goes to Later, not a fix. Phase 2 stays In progress for `launch-pin`.
 - 2026-11-29T11:53Z Merged `op/b3-launch-pin` at 42ca654b as `7159c861`: APPROVED after one nit pass, CI 46259162266 red only on the BLK-4 pin test. toq has the merge SHA in BLK-4 for the five-file re-pin. Ruling: the reviewer's Later notes (`resume` skips `check_tree()`; the persona file is unpinned; `state` and `records` may be absolute) go to toq and olliz in BLK-4, not into a branch, because a pin check on `resume` changes how the watcher resumes after plan ticks.
+- 2026-11-29T11:59Z Phase 2 Complete. b3 push CI 46259441620 at `7159c861`: 1313 passed, the one failure the BLK-4 pin drift, as ruled. Each completion criterion has its test. Ruling: Phase 4 does not start. Its design rests on the Phase 3 diagnosis, which is Blocked on BLK-3. Phase 3 backlog fixes go on, one builder at a time, starting with `go-rules`.
 
 ## Later
 
