@@ -23,3 +23,11 @@
 - **Rulings and BLKs:** BLK-26 (ii) keeps CQ18 and GQ20, which fail the check only on the deploy principal's ic_goal row filter. BLK-27 (a) is met, so CQ21 stays in the dev set.
 - **Departures from the plan:** None. The script exits 1 on any key check fail, so its exit 1 here comes from the two expected fails.
 - **Follow-ups:** No question is dropped, so C-8 tags 40 scored questions and 8 dev questions. Tables 15 and 18, the O-25 draw and the gateway check are due before the tag.
+
+## B-9
+
+- **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.
+- **Spend:** $0. Every B-9 branch is offline, and its tests use synthetic records only.
+- **Rulings and BLKs:** No BLK. At 01:51Z the lead kept the pinned eval line budgets and widened the cut paths for `r-report-tables` across `src/pharma_eval/scoring/` and the eval tests. Its round 0 review was APPROVED with one nit, the table 15 guard, which a nit pass fixed.
+- **Departures from the plan:** The go rules merged during the C-4 pilot, and the lead held that merge until the run ended. `r-report-tables` merged on a b2 that had moved only by docs.
+- **Follow-ups:** `s-section-scope` makes the go rules and the infra stop count per section, under pre-tag items S-2 and S-3. A named import in `report.py` is under "Later" in the audit log.

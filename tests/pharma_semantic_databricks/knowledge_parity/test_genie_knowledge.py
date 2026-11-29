@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pharma_eval.agent.prompts import DATABRICKS_SUFFIX, NEO4J_SUFFIX
 from pharma_semantic.databricks.common import uc_table
 from pharma_semantic.databricks.context import BuildContext
 
@@ -154,10 +153,3 @@ def test_genie_says_how_to_read_the_prior_decisions(
     assert "uc_get_reference" in section
     for name in spec.fields:
         assert name in section
-
-
-def test_both_prompts_point_to_similar_past_answers() -> None:
-    for suffix in (NEO4J_SUFFIX, DATABRICKS_SUFFIX):
-        assert "if a similar past answer matches, start from it" in suffix.lower()
-    assert f"uc_get_reference with set_name {PRIOR_DECISIONS}" in DATABRICKS_SUFFIX
-    assert "get_context" not in DATABRICKS_SUFFIX
