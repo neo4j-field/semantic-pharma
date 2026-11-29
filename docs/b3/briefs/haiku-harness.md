@@ -93,6 +93,14 @@ size estimate: 120 changed lines.
   - **Tests:** Trim the tests to at most 1.2 times the source lines added. That is at most 68 for 57. Share setup between the tests in `test_cost_tier.py`, and drop test docstrings and comments that repeat the test name. Keep every acceptance rule's test and every row of rule 2. Do not use `# fmt: off` or join statements to save lines.
   - **Source:** Do not trim source to make room. With a long tier, `run_cost` called without `calls` raises an error instead of returning 0, because a missing value must never read as a cost. That is at most 1 more source line.
   - **Size:** The size estimate is 190 changed lines. Stop and report past 285.
+- **olliz's ruling, relayed by toq at 21:40Z:** This confirms the budget above, for this branch only, and replaces the size line above. Its three conditions are MUSTs.
+  1. **Ceiling:** 7948 is the ceiling for `eval` tests. If the honest trim cannot reach at most 68 added test lines, stop and report the counts. There is no further budget raise tonight. The lead then cuts scope, such as rule 4's report fixture.
+  2. **Two more test rows, within the 68:**
+     - With a long tier, `run_cost` called without `calls` raises.
+     - For a model with no long tier, `run_cost` gives the same result as before for the same end event usage.
+
+     Add them as rows of existing parametrized tests where they fit.
+  3. **Size:** The diff may reach 190 changed lines, because 34 of them are `harness.yaml`, copied whole from main at `34c012f5`. Over 190, stop and report.
 
 ## Rulings already made
 
