@@ -117,7 +117,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 1: Start
 
-**Status:** In progress.
+**Status:** Complete. seq's hash matched the C-5 seal hash at about 01:36Z.
 
 **Checklist:**
 - [x] daz tells the lead to hold the C-8 tag request until this gate clears. The other pre-tag work goes on.
@@ -129,7 +129,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 2: Reviews, in parallel
 
-**Status:** Pending.
+**Status:** In progress. 2a is frozen at 2ac99f4, with no critical or high gap. 2b and 2c are running.
 
 **Checklist:**
 - [ ] **2a, gaps (toq and subagents):** They rank the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. toq commits the list to `docs/plans/b2-pretag-gaps.md` on main, and it is frozen there.
@@ -141,7 +141,13 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 3: Rule
 
-**Status:** Pending.
+**Status:** In progress.
+
+**Rulings so far:**
+- **01:50Z, CQ04:** seq found a G5 leak through shared knowledge that predates B2 authoring. CQ04 is dropped blind in the fix round, and that is 1 of 6 drops. GQ11 is a data value and stays.
+- **01:55Z, G5 at C-8:** The scan passes if it hits only GQ11 and CQ04, with CQ04 marked dropped. Backlog: the leak scan should skip dropped questions.
+- **02:00Z, S-1, critical, settled with toq:** The scorer fails correct numbers that the extractor returns as text, on every arm. Branch `s-score-normalize` fixes it before the tag. Its check is an offline rescore of the stored pilot extract. It is not a layer change, so it needs no redeploy or Aura reset.
+- **Backlog:** The 6 gaps in `b2-pretag-gaps.md` are medium or low, so they wait until after the runs.
 
 **Checklist:**
 - [ ] daz rules on each critical or high gap and setup item, settled with toq.
