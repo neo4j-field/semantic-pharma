@@ -1,8 +1,8 @@
-# B2 pre-tag setup review findings
+# B2 pre-tag review findings
 
-This is Phase 2b of [b2-pretag-review.md](b2-pretag-review.md). toq's subagent ran the review read-only at b2 92e23cc. b2 0f7ee58 differs from it only in docs. toq checked S-1 to S-5 and S-7 in the code. S-6 is partly checked, and S-8 to S-11 rest on the subagent's reading only. S-1 came out of the 2a gap review early.
+The setup findings are Phase 2b, and the question findings are Phase 2c. Phase 2b of [b2-pretag-review.md](b2-pretag-review.md). toq's subagent ran the review read-only at b2 92e23cc. b2 0f7ee58 differs from it only in docs. toq checked S-1 to S-5 and S-7 in the code. S-6 is partly checked, and S-8 to S-11 rest on the subagent's reading only. S-1 came out of the 2a gap review early.
 
-daz and toq settled every ruling below. Question findings are not in this file. They stay in the sealed review folder.
+daz and toq settled every setup ruling below. daz ruled the question items alone, and the user ruled the three medium rewords. The question section lists only the id, class, severity and verdict for each question. The reasoning and the reword text stay in the sealed review folder.
 
 ## Summary
 
@@ -90,6 +90,35 @@ Two items are critical and four are high. S-7 and S-9 ride along on branches tha
 **S-11, low: No temperature is set.**
 - **Problem:** Every arm gets the API default, so the arms match, but the value is not pinned.
 - **Ruling:** Backlog, with one line in the report.
+
+## Question review
+
+seq, a review-only session, read all 48 sealed questions against the author-view data and the knowledge the layers can see. 33 questions have no finding. seq confirmed that every reword can be answered by the existing key unchanged. Each one changes only the question text. Readings, keys, tolerances, misreadings and trap notes stay the same. No reword hits the leak scan at b2 1a9685a.
+
+| Id | Class | Severity | Verdict | Ruled by |
+|---|---|---|---|---|
+| CQ04 | Answer in knowledge, a G5 leak | High | Drop blind | daz |
+| GQ07 | Ambiguous | High | Reword, key unchanged | daz |
+| GQ08 | Ambiguous | High | Reword, key unchanged | daz |
+| GQ12 | Ambiguous | High | Reword, key unchanged | daz |
+| CQ09 | Ambiguous | Medium | Reword, key unchanged | User |
+| GQ13 | Ambiguous | Medium | Reword, key unchanged | User |
+| GQ14 | Ambiguous | Medium | Reword, key unchanged | User |
+| GQ05 | Answer in knowledge | Medium | Keep, disclosed in the report | daz |
+| CQ12 | Answer in knowledge | Low | Keep, disclosed in the report | daz |
+| CQ17 | Answer in knowledge | Low | Keep, disclosed in the report | daz |
+| GQ08 | Answer in knowledge | Low | Keep, disclosed in the report | daz |
+| GQ09 | Answer in knowledge | Low | Keep, disclosed in the report | daz |
+| GQ22 | Answer in knowledge | Low | Keep, disclosed in the report | daz |
+| CQ18 | Ambiguous | Low | Keep | daz |
+| GQ11 | G5 hit on a data value | None | Cleared | daz |
+
+- **CQ04:** Shared knowledge from before B2 authoring holds the answer to a near-identical computation. It is 1 of the 6 drops allowed.
+- **CQ18 and GQ20:** Both are the known key-check fails on POL-IC-03 from BLK-26, which were not reopened.
+- **Codex questions:** GQ07, GQ08, GQ12, GQ13 and GQ14 were written by Codex, so their rewords are Claude fallback rewords, logged in table 19.
+- **Answer in knowledge:** The kept questions overlap legitimate shared knowledge. The report lists them as a disclosed overlap.
+- **The fix round:** It drops CQ04 and applies the 6 rewords. Then it runs the validator, one live key check and the reseal. The key check passes at 45 of 47, with only CQ18 and GQ20 failing.
+- **No finding:** CQ01 to CQ03, CQ05 to CQ08, CQ10, CQ11, CQ13 to CQ16, CQ19 to CQ24, GQ01 to GQ04, GQ06, GQ10, GQ15 to GQ21 except GQ20, GQ23 and GQ24.
 
 ## Not checked
 
