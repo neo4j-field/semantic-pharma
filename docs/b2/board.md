@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/r-extract-sample | R, B-9 | docs/b2/briefs/r-extract-sample.md | src/pharma_eval/scoring/, eval/config/sonnet/harness.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | building, 00:37Z | | 0 |
+| wp/r-run-sections | R, C-9 to C-11 | docs/b2/briefs/r-run-sections.md | src/pharma_eval/agent/plan.py, src/pharma_eval/bench.py, eval/plans/b2.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | waits for r-plan-harness to merge, since both own plan.py and bench.py | | 0 |
 | wp/r-second-draw | R, C-12 | docs/b2/briefs/r-second-draw.md | scripts/b2/second_draw.py, tests/scripts/test_second_draw.py | building, 00:43Z | | 0 |
 | wp/r-plan-harness | R, C-12 | docs/b2/briefs/r-plan-harness.md | src/pharma_eval/agent/plan.py, src/pharma_eval/agent/cli.py, src/pharma_eval/bench.py | building, 00:38Z | | 0 |
 
