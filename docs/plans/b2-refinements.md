@@ -198,6 +198,13 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (b), fallback:** With no reseal, the scorer reads a "%" with no declared unit as a fraction. That is one constant in `compare.py`, and it fixes 9 of the 10. The 1 percent-keyed fact stays unreadable on all arms until a $0 rescore after the runs.
   - **Effect while it waits:** The C-8 tag waits. The last fix branch and the other gate checks go on.
   - **Answered 2026-11-29 03:32:25Z, user:** Option (a). The lead makes the 10 unit edits as recorded sealed edits, runs the validator and reseals. seq checks that only those lines changed. The lead then reruns the offline pilot rescore at $0. This go covers this one reseal only.
+- 2026-11-29 05:25Z, post-P0 sealed review: CQ19 is ambiguous, high.
+  - **Question:** How should B2 handle CQ19 before B2.a starts?
+  - **Background:** At the user's request, a fresh seq reviewed all 39 scored questions at the tag. The hash matched, and all 39 keys recompute. There is no critical finding. CQ19 is ambiguous, high: one main fact depends on a window the question does not state, and the other main fact holds under every reading. It leans slightly against arm W, and D and N are equal. GQ24 and GQ15 are ambiguous, low, and stay. B2.a is on hold until this is answered.
+  - **Option (a), recommended:** CQ19 stays in the runs. Before any scored run, a docs-only note pre-registers that CQ19 leaves the headline and is reported as its own row. No tag move, no reseal, no delay, and $0 extra beyond its runs.
+  - **Option (b):** Drop CQ19 from the plan file. That file is outside docs/, so the tag moves, which is the user's call. Then the manifest is rewritten. About 20 to 30 minutes.
+  - **Option (c):** Reword CQ19 with the key unchanged. That needs a new reseal and the user's own go, a seq check, a new manifest, and likely a live key check on the reworded question. About 45 to 60 minutes, with a small paid step.
+  - **Effect while it waits:** B2.a waits. Nothing else is blocked.
 
 ### olliz
 
