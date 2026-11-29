@@ -15,8 +15,7 @@ with one line that names the field.
 It never prompts, and every command is safe to repeat. setup and start check
 that the worktree is on the config's branch, has no .env, and matches every
 pinned hash in the approval record, and that the record is approved. The lead
-starts as
-`claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
+starts as `claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
 subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
 from the live env file when it exists.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
@@ -27,8 +26,9 @@ launch.log says so and the lead starts without it. resume and next refuse while
 a lead process holds that session id, so two leads never share one
 conversation. next needs the stage stop marker the lead writes at the end of a
 stage, which holds a stage name such as O2 or L5. It deletes the marker only
-once a lead process holds the session id after the kickoff. Exit 0 is done, 1 is a
-refusal, 2 is a bad command.
+once a lead process holds the session id after the kickoff, and it looks for
+that process for up to LEAD_WAIT_S seconds. Exit 0 is done, 1 is a refusal, 2
+is a bad command.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -74,6 +75,9 @@ CLAUDE = "/Users/ryanknight/.local/bin/claude"
 # also drops any PHARMA_ENV_FILE the tmux server inherited.
 ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
 TMUX = "/opt/homebrew/bin/tmux"
+# tmux new-session -d returns before its child runs env and claude, so next
+# looks for the lead once a second for up to this many seconds.
+LEAD_WAIT_S = 5
 # The user writes this file outside git, and live checks read the two benchmark
 # IDs from it. The launch only checks that it exists and never reads it.
 LIVE_ENV_FILE = Path(
@@ -313,11 +317,17 @@ def next_stage() -> None:
             resume_with(text)
     except subprocess.CalledProcessError as err:
         raise RefusedError(f"the kickoff failed with exit {err.returncode}") from err
-    if not lead_alive(sid):
-        raise RefusedError("no lead process holds the session id after the kickoff")
-    # Only once the lead runs: while the marker exists the watcher resumes no
-    # lead, so a failed send or resume can run next again.
-    STAGE_STOP.unlink()
+    for waited in range(LEAD_WAIT_S + 1):
+        if waited:
+            time.sleep(1)
+        if lead_alive(sid):
+            # Only once the lead runs: while the marker exists the watcher
+            # resumes no lead, so a failed send or resume can run next again.
+            STAGE_STOP.unlink()
+            return
+    raise RefusedError(
+        f"no lead process holds the session id {LEAD_WAIT_S}s after the kickoff"
+    )
 
 
 def status() -> None:
