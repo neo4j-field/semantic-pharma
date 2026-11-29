@@ -859,10 +859,10 @@ def test_the_lead_files_name_the_b3_records(rel: str) -> None:
     assert re.findall(records, text) == []
 
 
-# toq's ruled wording. It is the one persona line that may name B2 running.
+# The user's limit of 2026-11-29 ~15:40Z, raised from one builder after B2 stopped.
 LIGHT_LOAD = (
-    "- **Builders at once:** At most one builder and one reviewer subagent at"
-    " once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says."
+    "- **Builders at once:** At most three builders and two reviewer subagents at"
+    " once, as the load limit in `docs/plans/b3-plan.md` says."
 )
 
 
