@@ -6,6 +6,8 @@ Cost is the end event's usage times the price table of the record's model, per
 million tokens. The record's own cost_usd is never read.
 Wasted work counts failed agent SQL, failed calls with no executed statement at their
 step and tool, and the attempts after the first. No count reads error text.
+Metadata precision is the share of a run's context tables that its agent SQL read.
+The context tables come from its transcript's structured fields, per arm.
 """
 
 from __future__ import annotations
@@ -13,17 +15,29 @@ from __future__ import annotations
 import ast
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ValidationError, model_validator
 
 from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
-from pharma_eval.records import RunRecord
+from pharma_eval.records import Arm, RunRecord
+from pharma_eval.scoring import route
+from pharma_eval.scoring.auditor import load_transcript
 
 DATA_TOOLS = frozenset({"run_sql"})
 PER = 1_000_000  # prices are per million tokens
+Names = Callable[[Mapping[str, Any]], list[str]]  # a tool call's context tables
+CONTEXT_TABLES: dict[Arm, tuple[str, Names]] = {
+    Arm.NEO4J: (
+        "get_context",
+        lambda c: [t["table"] for t in c["envelope"]["result"]["tables"]],
+    ),
+    Arm.DATABRICKS: ("uc_describe", lambda c: [c["input"]["object"]]),
+    Arm.WAREHOUSE: ("describe_table", lambda c: [c["input"]["table"]]),
+}
 
 
 class TokenUsage(BaseModel, frozen=True, extra="forbid", strict=True):
@@ -123,6 +137,26 @@ def waste(record: RunRecord, ctx: RunContext, attempts: int) -> Waste:
     failed = sum(s.source == "agent" and s.error is not None for s in sent)
     reached = {(s.turn, s.tool) for s in sent}
     return Waste(failed, sum(c not in reached for c in ctx.failed_calls), attempts - 1)
+
+
+def precision(d: Path, record: RunRecord) -> float | None:
+    """The share of the run's context tables, from its arm's tool calls with no error,
+    that its agent SQL read. None with no context table. Both sides are casefolded
+    and a metric view stands for its source tables, as route scores them."""
+    tool, names = CONTEXT_TABLES[record.arm]
+    calls = load_transcript(d / record.transcript_path)["tool_calls"]
+    ok = [c for c in calls if c["name"] == tool and not c["envelope"].get("error")]
+    found = [n.casefold() for c in ok for n in names(c)]
+    if bad := [n for n in found if len(n.split(".")) < 3]:
+        raise ConfigError(
+            f"run {record.run_id} has a context table {bad} not in 3 parts"
+        )
+    shown = frozenset[str]().union(*(route._view_sources().get(n, {n}) for n in found))
+    reads = [r for s in record.executed_sql if s.agent_written for r in route._reads(s)]
+    read = frozenset[str]().union(
+        *(t for c, _ in reads for t in c), *(t for _, t in reads)
+    )
+    return len(shown & read) / len(shown) if shown else None
 
 
 def price_tables(config_dir: Path) -> dict[str, Prices]:
