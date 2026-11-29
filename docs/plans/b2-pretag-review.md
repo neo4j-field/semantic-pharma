@@ -1,6 +1,6 @@
 # B2 pre-tag review plan, 2026-11-29
 
-**Status:** Draft, written by daz at about 01:35Z. It waits for the user's go. The decisions marked **[user]** need the user's choice.
+**Status:** Revision 2, written at about 01:40Z. daz wrote it at about 01:35Z, and toq's review at about 01:38Z is folded in. It waits for the user's go. The decisions marked **[user]** need the user's choice.
 
 ## Proposal
 
@@ -21,57 +21,71 @@ Critical and high findings are fixed before the tag, so the scored runs use the 
 ### Fixed
 
 - **Arm gaps:** Some knowledge gaps on both layer arms were deferred until after the runs by the 2026-11-28 22:16Z ruling. Critical or high ones are now fixed before the tag.
-- **Question defects:** A sealed question with a critical or high defect is now fixed with its key unchanged, or dropped, before the tag. Today the only checks are two agreeing keys, the validator and two live key checks. None of them reads the wording for ambiguity or realism.
+- **Question defects:** A sealed question with a critical or high defect is now reworded with its key unchanged, or dropped, before the tag. Today the only checks are two agreeing keys, the validator and two live key checks. None of them reads the wording for ambiguity or realism.
 
 ### Added
 
-- **Gap finding:** Run by toq with subagents. It produces a ranked gap list on main.
+- **Gap ranking:** Run by toq with subagents. It produces its own file, `docs/plans/b2-pretag-gaps.md`, on main.
 - **Setup review:** Run by a background subagent under toq. It is read-only.
 - **Sealed question review:** Run by seq on all 40 scored and 8 dev questions.
-- **Codex cross-review [user, optional]:** Codex reviews the Claude-written questions.
-- **Fix round:** A fix round with one redeploy, one live key check and one Aura reset, held only when a critical or high item exists.
+- **Codex cross-review [user, optional]:** Codex reviews the Claude-written questions. daz and toq recommend skipping it.
+- **Fix round:** It runs only when a critical or high item exists. It has one check list for layer changes and one for question changes.
 - **Post-run backlog:** A backlog on main for every medium and low item.
 
 ## Deliberately not doing
 
 - **No gap finding from scored questions:** By R13, a gap list built from scored text leaks the questions into the layers. toq and its subagents never read the sealed folder.
-- **seq never talks to the gap finders:** seq's findings can change or drop a question. They never become a layer change.
+- **No question finding turns into a layer change:** A question that is unanswerable or inconsistent with its key is dropped, never fixed by changing a layer.
 - **No rekey:** A question whose key is wrong is dropped, not rekeyed. A rekey needs two new keys that agree, which costs hours.
+- **No open-ended gap hunt:** The gap ranking covers the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures only.
+- **No pilot rerun:** R17 holds. P0 runs after the tag on the fixed layers, so it is the check on them.
 - **No change after the tag:** If a reviewer finds a problem after C-8, it goes in the report and the backlog. It is not fixed.
-- **No medium or low fixes now:** These items go to the post-run backlog. Each fix before the tag adds a redeploy and moves the arms further from the pilot.
+- **No medium or low fixes now:** These items go to the post-run backlog. Each fix before the tag adds deploy work and moves the arms further from the pilot.
 - **No new scope rulings:** R9, R12, R13 and R17 stand. This plan adds one fix round inside them.
 
 ## Decisions
 
-- **Severity:** The reviewers propose a level, and daz rules on it, settled with toq. Hard limits go to the user in b2-refinements.md section 8.
-  - **Critical gap:** It makes a whole business area unanswerable on arm D or arm N, or it makes the arms unfair.
-  - **High gap:** It likely hits several questions in one skill area, judged from the dev questions, the pilot runs, the business spec and the parity list, never from scored text.
+- **Severity:** The reviewers propose a level, and the ruler named below decides it. Hard limits go to the user in b2-refinements.md section 8.
+  - **Critical gap:** It is a one-sided gap between arm D and arm N, the B-8 kind, so it makes the arms unfair.
+  - **High gap:** A named business-spec area cannot be answered at all on one layer arm. A gap missing on both arms lowers D and N alike, by R13, so it is never critical. Anything weaker is medium.
   - **Critical or high setup defect:** It could make a section result wrong or unfair. Examples are a budget, turn, tool or cap mismatch between arms, or a scoring or extraction bug.
-  - **Critical or high question defect:** The question is ambiguous so that more than one answer is fair, unanswerable from the data, inconsistent with its key, or it leaks its answer.
+  - **Critical or high question defect:** The question is ambiguous so that more than one answer is fair, leaks its answer, is unanswerable from the data, or is inconsistent with its key. An ambiguous or leaking question gets a reword with its key unchanged. An unanswerable or key-inconsistent question is dropped.
 
-  **Why:** One bar for all three reviews keeps the fix round small. Medium and low items cost more to fix now than they change the result.
+  **Why:** The bar ties high to evidence that exists without scored text, so items do not all drift to high. Medium and low items cost more to fix now than they change the result.
+- **Rulings are split so scored text cannot steer a layer fix:**
+  - The gap list is committed and frozen on main before any seq or Codex list reaches daz or the lead.
+  - toq settles gap and setup items with daz. daz alone rules on question items, from the id, the class and the verdict.
+  - Every gap-fix brief cites an item in the frozen gap list.
+  - Design table 19 gets a line saying the pre-tag gap fixes came only from non-sealed sources. The G5 scan at the tag stays the backstop.
+
+  **Why:** The lead knows the question text and also briefs the gap-fix builders. Ruling question items and gap items together is the main leak path, not seq's report.
 - **seq reads the sealed folder:** This is a design deviation. design.md names only the lead, the authors, the key checkers and the runner as readers. It is logged in design table 19.
-  - seq reads only. It writes its findings into the sealed folder, never into git.
-  - seq sends daz and the lead only question ids, a defect class, a severity and keep, fix or drop.
+  - seq records the sealed hash before it writes anything.
+  - seq writes its full findings only in a review folder beside the sealed run folder, never under it. The C-5 seal hash covers every file under the run folder, and R10 copies that folder into git after the runs. A findings file there would break the seal.
+  - seq sends daz and the lead only question ids, a defect class, a severity and keep, reword or drop. The ids name only the author, so they carry no question text.
 
   **Why:** No arm has answered a scored question yet, so a review now is still blind. seq is a fresh session that has never touched the layers.
-- **Who fixes a question:**
-  - The lead's Claude `question-author` fixes Claude-written questions, with the key unchanged.
-  - A Codex-written question needs a Codex revise run. The revise budget is 4 of 4 used. **[user]** daz recommends raising it by 2 in a kit fix. The other options are the Claude fallback or a drop.
-  - Every fix passes the validator and the live key check in Phase 5.
-- **Codex cross-review [user]:** daz recommends it for the Claude-written questions only, so each question gets a reviewer from the other model. seq covers all 40.
-  - It needs a `review` task in `codex-run.sh`, a pinned file, added by one kit fix through olliz.
-  - Codex sits outside the $236 cap, and it adds about 1 hour that runs alongside seq.
-  - The alternative is seq alone. It is faster, but both reviewers are then Claude.
-- **The fix round is all or nothing:** If any critical or high item exists, one round fixes all of them. Then one redeploy through `deploy_layers.py`, one live key check, one Aura reset if arm N changed, one governance compile and the reseal run.
-  - **Why:** A single round keeps the arms in step and the live steps to one pass.
-- **Approval:** The user's go on this plan approves the live steps in Phase 5, once. They are the redeploy, the live key check, the Aura reset and the reseal. They cost warehouse time only. A second round needs a new go.
+- **Who rewords a question:** The lead's Claude `question-author` rewords Claude-written questions, with the key unchanged.
+  - For a Codex-written question, the default is a Claude fallback reword with the key unchanged, logged in table 19, or a drop. The drop headroom is the full 6, since 0 of 40 are dropped.
+  - **[user]** The other option is a kit fix that adds 2 Codex revise runs. The revise budget is 4 of 4 used. daz and toq recommend skipping it, for speed.
+- **Codex cross-review [user]:** daz and toq recommend skipping it. seq alone covers all 48, and table 19 notes that both reviewers are Claude.
+  - The cross-review needs a `review` task in `codex-run.sh`, a pinned file, through an olliz kit fix and CI. That puts it about 1 to 1.5 h behind the other reviews, and it then takes about 1 h itself.
+  - If chosen, its brief sits in the sealed area like the revise briefs, the task text in `codex-run.sh` holds no question text, and its findings go to the review folder.
+- **The fix round is one round, with a check list per change type:**
+  - **A layer change** runs `deploy_layers.py`, the governance compile with its snapshot check, the full live key check, and an Aura reset. Any change to shared knowledge or arm N inputs needs the reset, because `reset_aura.py` loads arm N from `data/` and the knowledge folder.
+  - **A question-only change** runs the validator, the live key check and the reseal, with no redeploy and no Aura reset.
+  - If both kinds change, both lists run, once.
+
+  **Why:** One round keeps arms D and N in step. Splitting by type stops one reword from forcing a redeploy.
+- **Reopening C-5 and C-7:** The fix round reopens C-5, the seal, and C-7, the final deploy and key check. The plan's rule says every fix and drop happens before C-5 seals. One table 19 line names the reopening and the new hash. The C-4 pilot manifest and today's manifest stay as the records.
+- **Approval:** The user's go on this plan approves the fix round's live steps, once. They are the redeploy, the live key check, the Aura reset and the reseal. They cost warehouse time only. A second round needs a new go.
 - **Drop limits stand:** Drops from this plan count against the 6 of 40 limit, and the dev set must keep at least 6. Passing a limit stops the work, and the decision goes to the user.
 
 ## Where to look
 
 - **Parity gaps:** `tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py` holds `OPEN_GAPS`. `semantic/shared/parity/not_expressible.yaml` is the parity list.
 - **Deferred gap ruling:** The b2 audit log, 2026-11-28 22:16:23Z, names the open pairs: platforms, roles, standards, teams and warehouse metadata.
+- **Seal:** The C-5 hash and the C-7 result are in the b2 audit log. The hashing is in the sealed manifest code.
 - **Setup:**
   - harness and plan files under `eval/plans/`;
   - `scripts/live/bench.py`, `scripts/live/deploy_layers.py` and `scripts/live/reset_aura.py`;
@@ -89,14 +103,17 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 ### Assumptions
 
 - The lead keeps doing the pre-tag work while the reviews run. It does not ask for the tag until daz says this gate is clear.
-- seq can read the sealed run folder. Phase 1 checks this.
+- seq can read the sealed run folder and write a review folder beside it. Phase 1 checks this.
 - toq has room for this work beside its failover role.
 
 ### Risks
 
-- **The tag slips:** With no critical or high items, the reviews add about 0.5 to 1 hour, because they overlap the pre-tag work. A fix round adds about 3 to 5 hours.
-- **The pilot no longer matches:** P0 runs after the tag on the fixed layers, so its go rules check them. The change is logged in design table 19.
+- **The tag slips:**
+  - With no fixes and no Codex, the gate adds about 1 to 1.5 h. seq takes about 1 to 1.5 h, and the gap ranking about 1 h. This holds only partly hidden behind the lead's remaining pre-tag work.
+  - With no fixes but with Codex, it adds about 2.5 to 3 h.
+  - A fix round adds about 3 to 5 h, and up to 6 h if a deploy step fails the way C-3 did.
 - **Leaks:** If seq or a Codex reviewer passes question text to anyone outside the sealed readers, that is a stop.
+- **The seal breaks:** A file written under the sealed run folder changes the hash. Only the reseal in the fix round may change it.
 
 ### Phase 1: Start
 
@@ -105,29 +122,30 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 **Checklist:**
 - [ ] daz tells the lead to hold the C-8 tag request until this gate clears. The other pre-tag work goes on.
 - [ ] daz briefs toq for Phases 2a and 2b. toq copies the CLAUDE.md no-stall rules into every subagent brief.
-- [ ] daz briefs seq for Phase 2c. seq confirms it can read the sealed run folder and records the sealed hash it sees.
+- [ ] daz briefs seq for Phase 2c. seq confirms it can read the sealed run folder, records the hash before writing anything, and writes only to the review folder.
 - [ ] If the user chose the Codex cross-review or more revise runs, daz starts the kit fix through olliz.
 
-**Done when:** All three reviews have started, and seq's hash matches the C-5 seal hash in the audit log.
+**Done when:** All the chosen reviews have started, and seq's hash matches the C-5 seal hash in the audit log.
 
 ### Phase 2: Reviews, in parallel
 
 **Status:** Pending.
 
 **Checklist:**
-- [ ] **2a, gaps (toq and subagents):** They rank every open gap pair and any new gap they find as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. They write the list to a draft section of this file on main.
+- [ ] **2a, gaps (toq and subagents):** They rank the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. toq commits the list to `docs/plans/b2-pretag-gaps.md` on main, and it is frozen there.
 - [ ] **2b, setup (one toq subagent, read-only):** It checks the areas under "Where to look". It writes findings with a severity and a file pointer.
-- [ ] **2c, questions (seq):** It reviews all 48 questions. It writes full findings in the sealed folder, and it sends daz and the lead the list of ids, classes, severities and verdicts.
-- [ ] **2d, Codex [user, optional]:** Codex reviews the Claude-written questions through the new `review` task. Its findings stay in the sealed folder, and the lead collects the id list.
+- [ ] **2c, questions (seq):** It reviews all 48 questions. It writes full findings in the review folder. It sends its list of ids, classes, severities and verdicts only after the 2a list is committed.
+- [ ] **2d, Codex [user, optional]:** Codex reviews the Claude-written questions through the new `review` task. Its findings go to the review folder, and the lead collects the id list after the 2a list is committed.
 
-**Done when:** Every review has handed in its list, and no review has spent more than 2 hours.
+**Done when:** The 2a list is committed, every review has handed in its list, and no review has spent more than 2 hours.
 
 ### Phase 3: Rule
 
 **Status:** Pending.
 
 **Checklist:**
-- [ ] daz rules on each critical or high item, settled with toq. Question items are ruled on ids and classes only.
+- [ ] daz rules on each critical or high gap and setup item, settled with toq.
+- [ ] daz alone rules on each critical or high question item, from the id, the class and the verdict.
 - [ ] Hard limits go to b2-refinements.md section 8 for the user.
 - [ ] Every medium and low item goes to the post-run backlog in this file.
 
@@ -138,23 +156,29 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 **Status:** Pending.
 
 **Checklist:**
-- [ ] The lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green.
+- [ ] The lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green. Each brief cites its item in the frozen gap list.
 - [ ] The lead fixes setup defects through its normal flow.
-- [ ] The authors fix questions with the keys unchanged, or the lead drops them blind. Each fixed question passes the validator.
+- [ ] The authors reword questions with the keys unchanged, or the lead drops them blind. Each reworded question passes the validator.
 
 **Done when:** Every fix is merged on b2, CI is green and the drop limits hold.
 
-### Phase 5: Redeploy and reseal
+### Phase 5: Recheck and reseal
 
 **Status:** Pending.
 
 **Checklist:**
-- [ ] Run `deploy_layers.py` once and the live key check once. Fixed questions must pass with none slow.
-- [ ] If arm N changed, reset Aura once.
-- [ ] Rerun the governance compile in KIT, and check that its snapshot matches the committed `snapshot.json`.
-- [ ] The lead reseals and records the new hash in the audit log. The change goes in design table 19.
+- [ ] If any layer or shared knowledge changed:
+  - Run `deploy_layers.py` once.
+  - Rerun the governance compile in KIT, and check that its snapshot matches the committed `snapshot.json`.
+  - Reset Aura once.
+- [ ] Run the live key check once. It must give 46 of 48, with only CQ18 and GQ20 failing on POL-IC-03 as in BLK-26, and no question slower than O-3's 30 s budget. A dropped question comes off both counts.
+- [ ] The lead reseals and records the new hash in the audit log.
+- [ ] Table 19 gets three lines:
+  - the reopening of C-5 and C-7, with the new hash;
+  - that the gap fixes came only from non-sealed sources;
+  - any Claude fallback reword of a Codex question.
 
-**Done when:** The deploy and key check pass, and the new seal hash is logged.
+**Done when:** The key check meets the 46 of 48 rule, and the new seal hash is logged.
 
 ### Phase 6: Clear the gate
 
@@ -170,5 +194,5 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 - No critical or high item is left open.
 - Every medium and low item is in the post-run backlog.
-- The drop limits held, and the seal hash in the audit log matches the sealed folder.
+- The drop limits held, and the seal hash in the audit log matches the sealed run folder.
 - No question text reached git, toq, its subagents or any builder.
