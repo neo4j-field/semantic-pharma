@@ -56,7 +56,7 @@ def _base(tmp_path: Path) -> Data:
         "plan": "docs/plan.md",
         "modules": ["pharma_eval.bench"],
         "stages": {"O2": ["Bash(git status)"]},
-        "ready": ["host", "settings"],
+        "ready": ["host", "settings", "grants"],
     }
 
 
@@ -77,7 +77,7 @@ def test_load_builds_a_frozen_typed_model(
     assert cfg.results == tmp_path / "tree-scratch" / "results", "results default"
     assert cfg.state == Path("runs-local/b9")
     assert cfg.modules == ("pharma_eval.bench",)
-    assert cfg.ready == ("host", "settings"), "config order"
+    assert cfg.ready == ("host", "settings", "grants"), "config order"
     with pytest.raises(pydantic.ValidationError):
         cfg.name = "other"
     data["results"] = str(tmp_path / "out")
@@ -123,7 +123,6 @@ def _results_in_tree(data: Data) -> Data:
         pytest.param(_set(stages={"O2": [5]}), "stages", id="rule not a string"),
         pytest.param(_set(ready=["host", "cluster"]), "ready", id="unknown item"),
         pytest.param(_set(ready="host"), "ready", id="ready not a list"),
-        pytest.param(_set(ready=["grants"]), "ready", id="item with no check"),
     ],
 )
 def test_a_bad_config_refuses_and_names_the_field(
@@ -168,7 +167,7 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
             "Bash(uv run python scripts/b2/*)",
         )
     }
-    assert cfg.ready == ("host", "settings", "role_keys", "governance")
+    assert cfg.ready == ("host", "settings", "role_keys", "grants", "governance")
     assert cfg.results == cfg.scratch / "results"
     assert "results" not in yaml.safe_load(_B3_FILE.read_text())
 
