@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | APPROVED round 0; merge held for stage-mypy-o2 | 0b830af7 | 0 |
-| op/b3-stage-mypy-o2 | Stage mypy fix (O2 full run 46275733405) | docs/b3/briefs/stage-mypy-o2.md | src/pharma_eval/scoring/report.py | builder started | - | 0 |
+| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | APPROVED round 0; asked merge of b3 pushed as d362ec9b, CI pending | d362ec9b | 0 |
 
 Totals: not measured yet.
 
@@ -154,3 +153,11 @@ Totals: not measured yet.
 - 2026-11-29T15:13Z The reviewer APPROVED `arms-config-dir` at `0b830af7`, round 0, with no nits, and its worktree is removed.
   - Once `stage-mypy-o2` merges, `b3` will have moved by code, so I will send the builder `merge b3, reviewed tip 0b830af7`. The return check will then use `--reviewed 0b830af7`.
   - The reviewer's three Later notes are in the audit log.
+- 2026-11-29T15:18Z The reviewer APPROVED `stage-mypy-o2` at `7b8005dc`, round 0. The fix is one line, a one-item `for` clause in place of the walrus, and full mypy reports `Success: no issues found in 366 source files`. It merged as `fdb45b23`, since `b3` had moved by docs only. Its worktrees and local branch are removed, and the `b3` CI wait is running.
+  - Its counts: 0 exit 3s, 0 denied calls, 0 `git merge b3` commits.
+  - I sent the `arms-config-dir` builder `merge b3, reviewed tip 0b830af7`. It pushed `d362ec9b`, and its return check uses `--reviewed 0b830af7`.
+- 2026-11-29T15:18Z Operator (toq): the BLK-3 fix is in, through Read rules in `.claude/settings.local.json`. My one Read of the B2 tree's `docs/b2/audit-log.md` worked, so BLK-3 is closed and the diagnosis starts.
+  - Denied call, not retried: my Bash `git grep` of the plan and hooks named the B2 folder, and `guard_bash.py` refused it ("B3 sessions may not use the B2 folders").
+  - Ruling: the lead reads B2 records only with Read, at paths named in B2's own docs.
+  - The stale BLK-2 tags in `docs/b3/backlog.md` are cleared, and those rows now read "Open".
+  - Ruling, O-16 rescore (item 26): its result goes to quick as a disclosure item only, never as a B2 rescore. Item 26 is a builder branch, after the code items already open.

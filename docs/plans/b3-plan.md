@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T14:36Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
+**Progress, 2026-11-29T15:18Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. The O2 stage mypy fix `stage-mypy-o2` merged at `fdb45b23`. BLK-3 closed at 15:18Z, and the diagnosis started. Phase 4 not started; it waits for the diagnosis.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -158,6 +158,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Status update, 2026-11-29T09:38Z:** Blocked. The backlog list is done. Every fix waits on BLK-2, the missing data manifest, and item 14 also on BLK-1. The diagnosis waits until B2.b is scored and on BLK-3, because the lead's permissions do not allow Read on the B2 tree.
 
 **Status update, 2026-11-29T10:10Z:** In progress for the backlog fixes that need no B2 records, after Phase 2's branches, one builder at a time. The diagnosis stays Blocked on BLK-3 and B2.b scoring, by toq's ruling.
+
+**Status update, 2026-11-29T15:18Z:** In progress, now for both the fixes and the diagnosis. BLK-3 is closed: the user added Read rules for the B2 records, and the lead's Read of the B2 audit log worked. B2.b is scored. The diagnosis started. Backlog item 26, the O-16 relaxed-parse rescore, is open. Its result goes to quick as a disclosure item only.
 
 **Checklist:**
 

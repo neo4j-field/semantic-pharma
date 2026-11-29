@@ -57,6 +57,8 @@
 - 2026-11-29T14:55Z Merged `op/b3-key-check-entry` as `bac02ef2`: reviewed tip `b14b9118`, APPROVED in round 0, CI 46275126741 green. The seed list item Key check is done. Brief `arms-config-dir` (backlog 10) written.
 - 2026-11-29T15:00Z O2 stage-end full run 46275733405 on `668d082a` is red, only in Stage mypy: `report.py:342` `Cannot determine type of "g"`. Brief `stage-mypy-o2` written. No other code merges before it.
 - 2026-11-29T15:13Z `arms-config-dir` APPROVED at `0b830af7`, round 0. Its merge waits for `stage-mypy-o2`.
+- 2026-11-29T15:18Z Merged `op/b3-stage-mypy-o2`: reviewed and merged tip `7b8005dc`, APPROVED round 0, CI 46277206516, now `b3` `fdb45b23`. Full mypy is clean on 366 files.
+- 2026-11-29T15:18Z BLK-3 closed after the operator's `settings.local.json` Read rules. Phase 3 diagnosis started. The backlog's BLK-2 tags are cleared.
 
 ## Later
 
