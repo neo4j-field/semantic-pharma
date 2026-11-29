@@ -174,7 +174,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - **Manifest:** A test covers manifest validation. *Done 2026-11-29T14:37Z, no branch: `test_manifest_file_is_validated` (`tests/pharma_eval/test_manifest.py:64-88`, since 2026-11-27) is already a table test where each bad value raises a `ConfigError` naming its field. Lead ruling on the board.*
   - **Leak scan:** The leak scan skips dropped questions. *Done 2026-11-29T14:48Z in `leak-scan-dropped`, merged as `68ad35c6`.*
   - **Key check:** The key check gets its own entry point. *Done 2026-11-29T14:55Z in `key-check-entry`, merged as `bac02ef2`: `deploy_layers.py --key-check-only`.*
-  - **Arms:** `arms.yaml` gets a dry run.
+  - **Arms:** `arms.yaml` gets a dry run. *Done 2026-11-29T15:21Z in `arms-config-dir`, merged as `912b98cc` (reviewed tip 0b830af7, merged tip d362ec9b), net zero lines in `eval`. The dry run reads `arms.yaml` from `--config-dir`.*
   - **Genie error envelope:** The Genie error envelope carries `meta.sql`.
   - **`.gitignore`:** It covers `eval/results/p0/` and `eval/results/b2/`.
   - **Governance file:** Setup writes `40_governance.sql`, and a check confirms its snapshot.

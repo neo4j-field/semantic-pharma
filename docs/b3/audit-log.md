@@ -59,6 +59,7 @@
 - 2026-11-29T15:13Z `arms-config-dir` APPROVED at `0b830af7`, round 0. Its merge waits for `stage-mypy-o2`.
 - 2026-11-29T15:18Z Merged `op/b3-stage-mypy-o2`: reviewed and merged tip `7b8005dc`, APPROVED round 0, CI 46277206516, now `b3` `fdb45b23`. Full mypy is clean on 366 files.
 - 2026-11-29T15:18Z BLK-3 closed after the operator's `settings.local.json` Read rules. Phase 3 diagnosis started. The backlog's BLK-2 tags are cleared.
+- 2026-11-29T15:21Z Merged `op/b3-arms-config-dir` as `912b98cc`: reviewed tip `0b830af7`, APPROVED in round 0, merged tip `d362ec9b` after one asked `git merge b3`, CI 46277649504 green, +37 -37. The seed list item Arms is done.
 
 ## Later
 

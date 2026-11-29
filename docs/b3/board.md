@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | APPROVED round 0; asked merge of b3 pushed as d362ec9b, CI pending | d362ec9b | 0 |
+| op/b3-genie-error-sql | Phase 3, backlog 11 (Genie error SQL) | docs/b3/briefs/genie-error-sql.md | src/pharma_eval/agent/genie.py | Briefed; builder starts after the b3 push run is green | | 0 |
 
 Totals: not measured yet.
 
@@ -161,3 +161,8 @@ Totals: not measured yet.
   - Ruling: the lead reads B2 records only with Read, at paths named in B2's own docs.
   - The stale BLK-2 tags in `docs/b3/backlog.md` are cleared, and those rows now read "Open".
   - Ruling, O-16 rescore (item 26): its result goes to quick as a disclosure item only, never as a B2 rescore. Item 26 is a builder branch, after the code items already open.
+- 2026-11-29T15:21Z `arms-config-dir` merged as `912b98cc`. The reviewed tip was `0b830af7`, APPROVED in round 0. The merged tip is `d362ec9b`, a clean asked merge of `b3`. The return check with `--reviewed 0b830af7` passed, and CI 46277649504 is green. `b3` had moved by docs only, and no path is pinned. The worktree and the branch are removed, and the `b3` CI wait is running.
+  - Its counts: 0 exit 3s, 1 denied call (`git fetch origin b3`, not retried; `origin/b3` already held the tip), 1 asked `git merge b3` commit.
+  - The O2 stage-end full run is dispatched again once the `b3` push run is green.
+  - The B2.b records are at the B2 tree's `eval/results/b2/`, named in B2's `docs/b2/steps.md`. The lead reads `report.md` there with Read for the diagnosis.
+- 2026-11-29T15:21Z `genie-error-sql` brief written (backlog 11). Rulings: `ask` returns the error envelope itself, with the failed query's SQL as a `StatementStamp.failed` statement; it stops at the first failed fetch; the model sees the same error text. `genie.py` is not pinned. Estimate 60 lines.
