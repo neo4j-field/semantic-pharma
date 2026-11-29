@@ -117,6 +117,11 @@
 
 ## Later
 
+- 2026-11-29T19:31Z `uc-context` review round 2 at `3e681e8a`, Later:
+  - Databricks sorts NULLs first and DuckDB sorts them last. So when the row cap cuts, live runs cut the objects that sort last. The tuned arm's dry run checks this, along with the `METRIC_VIEW` spelling.
+  - The empty domain tag set raises `ToolInputError`, which is really a setup error. Its message names neither the knowledge dir nor the env.
+  - The test fixture reads constraints from `20_constraints.sql` with a regex, though the file already imports `join_edges`.
+  - olliz's byte-identical check covered `describe_sql` only. The `uc_describe` refactor into `_docs` passes its unchanged tests.
 - 2026-11-29T19:28Z From the design file: a read-only graph query tool for arm R, so the graph-only arm can answer more than the graph's own knowledge. It is new tool code that the plan does not name.
 - 2026-11-29T19:24Z `uc-context` review round 1, Later:
   - `UcContext` has a fourth field, `truncated`, which the brief does not name. It covers the 200-row `ROW_LIMIT` that 8 objects can hit. The lead keeps it.

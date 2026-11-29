@@ -297,6 +297,16 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:31Z `uc-context` round 1 is APPROVED at `3e681e8a` by reviewer a20aeccf, with no findings and no nits.
+  - **Tests:** The reviewer checked that each of the 6 rules has a test that fails without its code, the range check included. It ran 42 tests in the brief's four targets.
+  - **Later:** Five items went to the audit log.
+  - **Denied, not retried:** The reviewer's `git diff ... -- src eval` was refused, because the guard reads the path `eval` as the shell command.
+  - **The merge waits on:** olliz's answer on 237/148 = 1.60, and the Checks log of CI 46300873603, read as olliz's condition 1 says.
+- 2026-11-29T19:30Z The pre-registration draft is in `docs/b3/preregistration.md`, for seq. It has three families, each run with Holm for each model:
+  - **A:** 8 accuracy gaps;
+  - **B:** 8 speed, effort and cost gaps;
+  - **C:** 4 safety gaps.
+  Lenient is the primary score, with strict beside it. That choice is open for seq. No safety hypothesis covers masked columns, so item 15 stays deferred. Next: the harness code briefs for the new arms, for olliz's design review.
 - 2026-11-29T19:28Z Time fix: the lines marked 19:26Z and 19:27Z were first written as 19:37Z, 19:40Z and 19:41Z. Those were guesses, and `date -u` gave the right times.
 - 2026-11-29T19:28Z FOR TOQ: the pool waits for the next session, by the lead's call under your 19:22Z rule. It cannot be whole and committed before 02:00Z, for three reasons:
   - The Codex half waits for "After B3" and its own go.
