@@ -41,7 +41,7 @@ Related docs:
 | `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
-| `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
+| `extract.jsonl` | `pharma-score extract` | The blind extractor's facts from each run's final answer, one row per run. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
 | `report.md` | `pharma-score report` | The B2 report tables from `scores.csv` and the question files, with bootstrap ranges and Holm's correction. |
@@ -305,25 +305,26 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order.
+`scores` scores each run from the facts `extract` pulls from its final answer and from the run's own SQL. Run the steps in order.
 
 - **Holdout questions:** `extract`, `scores` and `report` read every question file from the `--schemas` folder, the holdout questions included. A rescore keeps the holdout runs only when that folder holds a `<qid>.yaml` file for each holdout question.
 - **Holdout key:** Only `holdout-audit` reads the holdout files from `--questions` and `--holdout-key`. A `--questions` flag replaces the default file, so step 6 passes both question files.
 
 `pharma-bench run --plan <plan>` stops after each section and prints `section done: <phase> <section>`, so run these steps and the go rules before the next call.
 
-### 1. Run the blind grader
+### 1. Run the blind extractor
 
-The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
+The extractor reads each run's final answer and writes the facts its question file asks for to `extract.jsonl`. It calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It uses `llm.endpoint` from `harness.yaml` in `--config-dir`, which defaults to `eval/config`. It skips runs already in `extract.jsonl`, so you can run it again after a stop. It also skips `infra_error`, `context_too_long` and empty-answer runs, which need no row.
 
 ```bash
-uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
-uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
+uv run pharma-score extract --results-dir eval/results/B1 --schemas <folder> \
+  --manifest <manifest> --plan <plan> --max-calls <N>
 ```
 
-- **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
-- **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
-- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 180 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **`--max-calls`:** Every `extract` command needs `--max-calls`. Its value is the approved call count. N is the number of runs with no `extract.jsonl` row that need one. When more runs need a row than `--max-calls`, the command extracts none and stops before the first call.
+- **Cap stop:** Before each call, the command checks the run's section against its cap in `--plan`. The count includes the runs' own cost and the extractions so far. A run past the cap gets no row. The command prints the cap stop line on stderr and exits 4.
+- **Failed calls:** A run whose calls all fail gets no row, and the command exits 3. See Troubleshooting.
+- **Approval:** The extractor calls need their own approval before they run.
 
 ### 2. Export query history
 

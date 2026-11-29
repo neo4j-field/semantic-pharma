@@ -122,7 +122,7 @@
 
 ## Later
 
-- 2026-11-29T19:39Z The runbook's scoring step 1 runs `pharma-score grade`, but `pharma-score` has no `grade` command now. `extract` replaced it. The step needs a rewrite in a later docs pass.
+- 2026-11-29T19:39Z The runbook's scoring step 1 runs `pharma-score grade`, but `pharma-score` has no `grade` command now. `extract` replaced it. The step needs a rewrite in a later docs pass. Done 20:10Z, on toq's go for Later docs work: step 1, the `extract.jsonl` row in "What lands where" and the scoring intro now match `cli.py`, including the cap stop with exit 4. Still stale: step 1 of "Check the harness offline" passes `--questions` to `grade` and `scores` for a DEV batch, and neither takes it now.
 
 - 2026-11-29T19:31Z `uc-context` review round 2 at `3e681e8a`, Later:
   - Databricks sorts NULLs first and DuckDB sorts them last. So when the row cap cuts, live runs cut the objects that sort last. The tuned arm's dry run checks this, along with the `METRIC_VIEW` spelling.
