@@ -23,6 +23,9 @@ Write the failing test first, then the code.
    - The fast check caps test lines added at 1.2 per source line added. A joined test line counts as an added line.
    - If `src/pharma_eval/scoring/` importing `pharma_eval.agent.manifest` breaks an import contract, stop and report before you change any contract. `pyproject.toml` is not yours.
    - `scripts/live/` does not change, and nothing under `semantic/` changes.
+6. **Added, member quote casefold, daz and toq ruling stamped 03:40Z, logged 2026-11-29T03:17:22Z:** In `_quoted` in `src/pharma_eval/scoring/extract.py`, the per-member check on a list of strings folds NFKC and dashes but does not casefold, while `compare._member` does. So a member given in another case fails the quote check, is extracted once more, and then counts as not given. Add `.casefold()` on both sides of that member comparison only. The plain `quote` path stays case-sensitive, so the existing `"plant zeta shipped", False` row must still hold. Add one row to the existing `QUOTES` table in `tests/pharma_eval/test_extract.py`, where a member in another case than the answer holds. Pay for any line in the same way as rule 5.
+7. **Added, full mypy fix, lead ruling 2026-11-29T03:31:15Z:** `tests/pharma_eval/test_bench.py:176` calls `monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)`, and full mypy fails there, because `pharma_eval.bench` does not export `plans`. Patch the same object through `pharma_eval.agent.plan` instead, imported the way the other tests in that file import their modules, with no change to the check. `tests/pharma_eval/test_bench.py` is in the paths for that line only. `timeout 900 uv run mypy < /dev/null` must end with `Success`.
+8. **Added, hashed folder, lead correction 2026-11-29T03:44:30Z:** The goal above was wrong about which folder the manifest hashes. `holdout_sha256` in the run manifest is the hash of the whole holdout folder, the manifest's `holdout_dir`. The schemas are that folder's `schemas/` subfolder, beside the two question files. So a hash of the `--schemas` folder itself never matches a real manifest. The check must hash the folder that holds `--schemas`, its parent, with the same `holdout_sha256`, and the mismatch message names that folder. Change the test's synthetic layout to match: a holdout folder with a `schemas/` subfolder and at least one other file, and the manifest outside the holdout folder. Keep the same table rows, plus one row where only the file beside `schemas/` changes and the check refuses. Update the `docs/pipeline.md` Schemas bullet and the runbook sentence to say the folder that holds `--schemas`.
 
 ## Paths
 
@@ -34,9 +37,12 @@ tests/pharma_eval/test_scores_report.py
 tests/pharma_eval/test_holdout_audit.py
 tests/scripts/test_live_bench.py
 tests/conftest.py
+tests/pharma_eval/test_extract.py
+tests/pharma_eval/test_bench.py
+docs/pipeline.md
 ```
 
-`src/pharma_eval/scoring/` outside `cli.py` is for cuts only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
+`src/pharma_eval/scoring/` outside `cli.py` is for cuts only, except the rule 6 change in `extract.py`. `tests/pharma_eval/test_extract.py` was added at 2026-11-29T03:40Z, for rule 6's row only. `docs/pipeline.md` was added at 2026-11-29T03:39:22Z, after review round 1, for its extract, scores and report examples and its Schemas bullet only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
 
 ## Docs to update
 
@@ -58,6 +64,14 @@ size estimate: 120 changed lines. Stop and report at 400.
 - **Required, not optional:** The option is required, as the lead ruled at 02:35Z. Do not add a default path or a skip flag.
 - **No live call:** The tests use synthetic files and fakes. Nothing calls a model or a warehouse.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks. Builders never rebase. Do not use `git revert`, because it is not on the allow list. To restore a file, read it with `git show <ref>:<path>` and write it back with the Write tool.
+
+- **Return 1, 2026-11-29T03:31:15Z:** The tip b9f8bf6 is 16 lines over the eval tests budget, 7274 to 7290.
+  - **No budget exception:** The budgets are pinned in `docs/b2/approval.md`, so option (a) is out.
+  - **No conftest move:** Option (c) is out, because it moves counted test code to an uncounted file.
+  - **Test cuts, option (b):** Cut at least 16 eval test lines in this branch's own test files: `test_scoring_cli.py`, `test_scores_report.py`, `test_holdout_audit.py` and `test_extract.py`. Prefer whole-line deletions that remove no check, such as comments, section markers and docstring lines, because a joined line counts as an added test line under the 1.2 ratio. Join lines only while the ratio check still passes. Merging tests that cover different rules is not allowed. Name each cut in the report.
+  - **Size:** The stop is the brief's 400 changed lines, not 1.5 times the estimate.
+  - **mypy:** Rule 7 is added for the `test_bench.py:176` error.
+  - **Return check:** Run `ci_wait.py wp/s-schemas-hash <full sha> --worktree <your worktree> < /dev/null` with no `--checked`, because the branch holds no b2 merge.
 
 ## Key requirements
 

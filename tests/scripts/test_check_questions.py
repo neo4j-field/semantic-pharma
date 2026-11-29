@@ -372,6 +372,11 @@ def _fact(**changes: object) -> dict[str, object]:
             "answer_schema.0: Value error, give sql or policy_cite",
         ),
         (_fact(tolerance="close"), "answer_schema.0.tolerance.literal['exact']: Input"),
+        (_fact(unit="fraction"), None),
+        (
+            _fact(unit="ratio"),
+            "answer_schema.0.unit: Input should be 'percent' or 'fraction'",
+        ),
         ({"answer_schema": [{"name": "x"}]}, "answer_schema.0.type: Field required"),
     ],
 )

@@ -203,6 +203,7 @@ class Fact(Strict):
     key: JsonValue
     sql: str | None = None
     policy_cite: str | None = None
+    unit: Literal["percent", "fraction"] | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> Fact:
