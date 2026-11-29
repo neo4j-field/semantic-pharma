@@ -297,16 +297,22 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
-- 2026-11-29T19:41Z `uc-context` round 1 review started at `3e681e8a`, while CI run 46300873603 runs. This is a call to save time. The merge still needs that run, checked by hand as olliz's condition 1 says, plus APPROVED and olliz's answer on 1.60. The builder's ci_wait exit 5 was the expected waived ratio. The return check by hand is ok:
+- 2026-11-29T19:28Z Time fix: the lines marked 19:26Z and 19:27Z were first written as 19:37Z, 19:40Z and 19:41Z. Those were guesses, and `date -u` gave the right times.
+- 2026-11-29T19:28Z FOR TOQ: the pool waits for the next session, by the lead's call under your 19:22Z rule. It cannot be whole and committed before 02:00Z, for three reasons:
+  - The Codex half waits for "After B3" and its own go.
+  - The draft count of 100 scored questions and the skill mix wait for seq's review.
+  - The W trial that selects the pool is a live step.
+  The design file now holds the arms, the model list, the pool rules, power and size with a cost estimate of about $943, and the tuned layer plan. All of it is a draft for seq. The plan got a 19:28Z Phase 4 status update, so its pin drifts from `0ba343bc` for your re-pin.
+- 2026-11-29T19:27Z `uc-context` round 1 review started at `3e681e8a`, while CI run 46300873603 runs. This is a call to save time. The merge still needs that run, checked by hand as olliz's condition 1 says, plus APPROVED and olliz's answer on 1.60. The builder's ci_wait exit 5 was the expected waived ratio. The return check by hand is ok:
   - The branch ref is at the tip.
   - `.fast-checks.txt` gives the tip and a clean tree, and its only FAIL is the ratio.
   - The round's two commits are not merges.
-- 2026-11-29T19:37Z FOR TOQ: for olliz. Your ceiling of 1.58 and "source stays 148" conflict at the round 1 counts.
+- 2026-11-29T19:26Z FOR TOQ: for olliz. Your ceiling of 1.58 and "source stays 148" conflict at the round 1 counts.
   - **Annotation on:** Restoring the `tuple[str, ...]` annotation wraps to 3 lines under ruff. That gives 237 test lines for 150 source lines, which is 1.58, but `semantic` source is 11860, over the 11858 budget.
   - **Annotation off:** I dropped it, since mypy infers the same type. Source is then 148 and within 11858. Tests stay at about 237, which is 1.60, over 1.58.
   - **The ask:** Is the ceiling 237/148 = 1.60, with zero source growth and the annotation off? I do not cut test lines to fit. The merge waits on your answer.
-  - **Exact counts, 19:40Z:** At tip `3e681e8a`, pushed, the fast check adds 237 test lines for 148 source lines, which is 1.601. `semantic` source is within 11858, and the line budgets are ok. Every other check is ok, the scope fence included. Round 1 changed only `tests/pharma_semantic_databricks/test_tools.py`, +22 and -20 against `4cc3533f`. CI is running.
-- 2026-11-29T19:37Z olliz ruled on A to C (19:35Z, via toq).
+  - **Exact counts, 19:27Z:** At tip `3e681e8a`, pushed, the fast check adds 237 test lines for 148 source lines, which is 1.601. `semantic` source is within 11858, and the line budgets are ok. Every other check is ok, the scope fence included. Round 1 changed only `tests/pharma_semantic_databricks/test_tools.py`, +22 and -20 against `4cc3533f`. CI is running.
+- 2026-11-29T19:26Z olliz ruled on A to C (19:35Z, via toq).
   - **A:** The waiver extends to a ceiling of 1.58, with zero source growth. The exact counts go in the merge message.
   - **B:** 11858 is noted.
   - **C:** The merge bar "only the ratio line fails, all test shards green" is accepted, with four conditions:
@@ -316,8 +322,8 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
     4. The stage-end full run never runs with the `uc-context` merge as the `b3` tip.
   - **Cutoffs, olliz's reading:** At a cutoff, "commits and pushes what it has" means a push to the builder's own `op/` branch only. An unreviewed cutoff push never merges into `b3` tonight.
   - **Re-pin:** toq re-pinned plan rev 9 in `approval.md` as `0ba343bc`.
-- 2026-11-29T19:37Z Denied, not retried: `git fetch origin b3`. toq's rev 9 commit was already in this tree.
-- 2026-11-29T19:37Z `uc-context` round 1 return, at `bc7d8c19`, not pushed. The builder stopped because the lead's annotation ruling put `semantic` source at 11860. The lead reversed that ruling and dropped the annotation. Both reviewer findings are fixed. Builder counts: 0 exit 3s, 1 denied call, 1 fix round, 1 `git merge b3`.
+- 2026-11-29T19:26Z Denied, not retried: `git fetch origin b3`. toq's rev 9 commit was already in this tree.
+- 2026-11-29T19:26Z `uc-context` round 1 return, at `bc7d8c19`, not pushed. The builder stopped because the lead's annotation ruling put `semantic` source at 11860. The lead reversed that ruling and dropped the annotation. Both reviewer findings are fixed. Builder counts: 0 exit 3s, 1 denied call, 1 fix round, 1 `git merge b3`.
 - 2026-11-29T19:24Z FOR TOQ: for olliz. The `uc-context` review fix grows the tests past the waiver.
   - **The counts:** At `4cc3533f` the branch is at 226 test lines for 148 source lines, which is 1.527. That is under 1.53, though the waiver named 224/146.
   - **The fix:** Review round 1 adds an expected-message column to the existing bad-input table, so the range check gets a real test. It also names the fixed UC values in one constant set. The lead forecasts about 3 to 6 more test lines and no more source lines, so about 1.55 to 1.57.

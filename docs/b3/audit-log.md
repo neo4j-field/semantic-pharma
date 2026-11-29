@@ -117,6 +117,7 @@
 
 ## Later
 
+- 2026-11-29T19:28Z From the design file: a read-only graph query tool for arm R, so the graph-only arm can answer more than the graph's own knowledge. It is new tool code that the plan does not name.
 - 2026-11-29T19:24Z `uc-context` review round 1, Later:
   - `UcContext` has a fourth field, `truncated`, which the brief does not name. It covers the 200-row `ROW_LIMIT` that 8 objects can hit. The lead keeps it.
   - `configure()` loads knowledge from the cwd-relative `DEFAULT_KNOWLEDGE_DIR`, as the brief said. So arm D, untuned included, fails to set up outside the repo root, and `REPO_KNOWLEDGE_DIR` exists for that case.

@@ -232,6 +232,15 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T16:32Z:** In progress beside Phase 3, by rev 8. The design file holds the answer format contract and the tuned arm D plan. The pool does not freeze, and the pre-registration is not fixed, until seq has reviewed the diagnosis. The lead writes fix 1's brief and size estimate for section 8 under "### toq", planning only.
 
+**Status update, 2026-11-29T19:28Z:** In progress, under rev 9's order. `uc-context` (fix 1) is in review round 1. The design file now holds drafts of these items, each for seq's review:
+- the arms, including knowledge only, Genie only and graph only;
+- the model list;
+- the discriminating and platform-specific pool rules;
+- power and size, at 100 scored questions and about $943;
+- the tuned layer plan.
+
+The pool waits for the next session, under rev 9's rule. Its Codex half waits for "After B3", and its count and mix wait for seq. The pre-registration draft is next.
+
 **Checklist:**
 
 - [ ] **Design file:** The lead writes `docs/b3/benchmark-design.md`. It covers each item below and names the B2 evidence for it. *Started 2026-11-29T15:55Z by toq's word, before Phase 4 starts, with one item: the answer format contract.*
