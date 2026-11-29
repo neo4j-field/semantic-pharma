@@ -79,7 +79,7 @@ BENCH = ("wh-bench", "wh-bench")
 
 
 @pytest.mark.parametrize(
-    ("args", "refused", "warehouses", "deploy_codes", "steps"),
+    ("main_argv", "refused", "warehouses", "deploy_codes", "steps"),
     [
         ([], True, BENCH, PASS, ["guard"]),
         ([], False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
@@ -97,13 +97,13 @@ BENCH = ("wh-bench", "wh-bench")
 def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
-    args: list[str],
+    main_argv: list[str],
     refused: bool,
     warehouses: tuple[str, str],
     deploy_codes: list[int],
     steps: list[str],
 ) -> None:
-    """``args`` is the argv main gets. ``warehouses`` is the configured warehouse
+    """``main_argv`` is the argv main gets. ``warehouses`` is the configured warehouse
     and the Genie space's warehouse. ``deploy_codes`` holds each deploy call's
     exit code, in order."""
     calls: list[str] = []
@@ -137,7 +137,7 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
     monkeypatch.setattr(script.cli, "main", deploy)
     monkeypatch.setattr(script, "key_check", key_check)
     with pytest.raises(SystemExit) as stop:
-        script.main(args)
+        script.main(main_argv)
     assert calls == steps
     assert (stop.value.code == 0) is ("key check" in steps)
     if not steps:
