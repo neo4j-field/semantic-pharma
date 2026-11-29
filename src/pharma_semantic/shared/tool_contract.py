@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 
 ROW_LIMIT = 200
 TIMEOUT_S = 60
+MAX_CONTEXT_OBJECTS = 8
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
@@ -187,12 +188,29 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["material_id", "finished_good"],
         ),
     ),
+    "uc_get_context": ToolSchema(
+        f"Describe up to {MAX_CONTEXT_OBJECTS} Unity Catalog objects in one call, with "
+        "the foreign key joins between them and the metric views of their domains.",
+        _object_schema(
+            {
+                "objects": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": MAX_CONTEXT_OBJECTS,
+                    "description": "Full names, for example pharma_demo.core.account.",
+                }
+            },
+            ["objects"],
+        ),
+    ),
 }
 """Arm D's tools that do not mirror an arm N tool."""
 
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
-ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
+TUNED_D_TOOLS: tuple[str, ...] = ("uc_get_context",)
+ARM_D_FIXED_TOOLS = tuple(t for t in ARM_D_FIXED_TOOL_SCHEMAS if t not in TUNED_D_TOOLS)
 SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
 """Tools whose SQL the harness writes to show the model a few sample rows. A table
 they sample is not one the agent chose to read, so scoring leaves those statements

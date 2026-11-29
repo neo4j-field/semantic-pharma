@@ -3,9 +3,10 @@
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
 ``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
-``SELECT`` for the layer's table docs. A UC function tool takes the input of the
-arm N tool of the same name, or its own arm D schema when there is none, and
-returns the function's result rows.
+``SELECT`` for the layer's table docs. ``uc_get_context`` describes up to eight
+objects in one ``SELECT``, with their joins and the metric views of their domains.
+A UC function tool takes the input of the arm N tool of the same name, or its own
+arm D schema when there is none, and returns the function's result rows.
 
 The harness owns the SQL backend. This module sees it only through the
 ``SqlExecutor`` protocol, so it does not import the harness. The harness calls
@@ -16,14 +17,19 @@ The harness owns the SQL backend. This module sees it only through the
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
+from databricks.sdk.service.catalog import TableType
+
 from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
+from pharma_semantic.databricks.pages import domain_tag
+from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
+    MAX_CONTEXT_OBJECTS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
@@ -113,7 +119,9 @@ queries."""
 
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
-TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED))
+UC_GET_CONTEXT = "uc_get_context"
+_UC_GET_CONTEXT_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_GET_CONTEXT].input_schema)
+TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -168,6 +176,36 @@ def _name_parts(obj: str) -> list[str]:
     return parts
 
 
+def _full(cols: str, prefix: str = "") -> str:
+    return f"CONCAT_WS('.', {', '.join(prefix + c for c in cols.split())})"
+
+
+def _fact_selects(where: Sequence[str], lead: Sequence[str] = ("",) * 3) -> list[str]:
+    """The ``describe_sql`` fact ``SELECT``s, each after its ``lead`` columns."""
+    (rel, fn, tag), (r, f, t) = where, lead
+    return [
+        f"SELECT {r}'object' AS section, table_name AS name, table_type AS data_type, "
+        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
+        f"FROM system.information_schema.tables WHERE {rel}",
+        f"SELECT {r}'column', column_name, full_data_type, comment, is_nullable, "
+        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
+        f"SELECT {t}'table_tag', tag_name, NULL, NULL, tag_value, 0 "
+        f"FROM system.information_schema.table_tags WHERE {tag}",
+        f"SELECT {t}'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, "
+        f"tag_value, 0 FROM system.information_schema.column_tags WHERE {tag}",
+        f"SELECT {r}'constraint', constraint_name, constraint_type, NULL, NULL, 0 "
+        f"FROM system.information_schema.table_constraints WHERE {rel}",
+        f"SELECT {r}'definition', table_name, NULL, NULL, view_definition, 0 "
+        f"FROM system.information_schema.views WHERE {rel}",
+        f"SELECT {f}'function', routine_name, full_data_type, comment, "
+        "routine_definition, 0 FROM system.information_schema.routines "
+        f"WHERE {fn}",
+        f"SELECT {f}'parameter', parameter_name, full_data_type, comment, "
+        "parameter_default, ordinal_position "
+        f"FROM system.information_schema.parameters WHERE {fn}",
+    ]
+
+
 def describe_sql(obj: str) -> str:
     """One ``SELECT`` that gathers the UC metadata of a table, view or function.
 
@@ -180,32 +218,44 @@ def describe_sql(obj: str) -> str:
         f"AND specific_name = {name}"
     )
     tag = f"catalog_name = {cat} AND schema_name = {sch} AND table_name = {name}"
-    rows = [
-        "SELECT 'object' AS section, table_name AS name, table_type AS data_type, "
-        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
-        f"FROM system.information_schema.tables WHERE {rel}",
-        "SELECT 'column', column_name, full_data_type, comment, is_nullable, "
-        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
-        "SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 "
-        f"FROM system.information_schema.table_tags WHERE {tag}",
-        "SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, "
-        f"tag_value, 0 FROM system.information_schema.column_tags WHERE {tag}",
-        "SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 "
-        f"FROM system.information_schema.table_constraints WHERE {rel}",
-        "SELECT 'definition', table_name, NULL, NULL, view_definition, 0 "
-        f"FROM system.information_schema.views WHERE {rel}",
-        "SELECT 'function', routine_name, full_data_type, comment, "
-        "routine_definition, 0 FROM system.information_schema.routines "
-        f"WHERE {fn}",
-        "SELECT 'parameter', parameter_name, full_data_type, comment, "
-        "parameter_default, ordinal_position "
-        f"FROM system.information_schema.parameters WHERE {fn}",
-    ]
     return (
         "SELECT section, name, data_type, comment, value FROM (\n  "
-        + "\n  UNION ALL ".join(rows)
+        + "\n  UNION ALL ".join(_fact_selects((rel, fn, tag)))
         + "\n) AS facts ORDER BY section, ord, name"
     )
+
+
+def context_sql(names: Sequence[str], domain_tags: Collection[str]) -> str:
+    """The ``describe_sql`` facts by ``obj``, with ``join`` and ``metric_view`` rows."""
+    if not 1 <= len(names) <= MAX_CONTEXT_OBJECTS:
+        raise ToolInputError(f"objects must hold 1 to {MAX_CONTEXT_OBJECTS} names")
+    named = f" IN ({', '.join(sql_str(n) for n in names)})"
+    rel = "table_catalog table_schema table_name"
+    fn = "specific_catalog specific_schema specific_name"
+    tag = "catalog_name schema_name table_name"
+    full = [_full(c) for c in (rel, fn, tag)]
+    rows = _fact_selects([c + named for c in full], [c + " AS obj, " for c in full])
+    uc, col = "system.information_schema", f"{rel} column_name"
+    con = "constraint_catalog constraint_schema constraint_name"
+    f, p, v = _full(rel, "f."), _full(rel, "p."), _full(rel, "v.")
+    if not (tags := ", ".join(sql_str(k) for k in sorted(domain_tags))):
+        raise ToolInputError("no data products or domain tags are configured")
+    rows += [
+        f"SELECT DISTINCT NULL, 'join', CONCAT({_full(col, 'f.')}, ' = ', "
+        f"{_full(col, 'p.')}), NULL, NULL, NULL, 0 FROM {uc}.referential_constraints r "
+        f"JOIN {uc}.key_column_usage f ON {_full(con, 'f.')} = {_full(con, 'r.')} "
+        f"JOIN {uc}.key_column_usage p ON {_full(con, 'p.')} = "
+        f"{_full(con, 'r.unique_')} AND p.ordinal_position = "
+        f"f.position_in_unique_constraint WHERE {f}{named} AND {p}{named}",
+        f"SELECT DISTINCT NULL, 'metric_view', {v}, NULL, v.comment, NULL, 0 "
+        f"FROM {uc}.table_tags t JOIN {uc}.table_tags m ON m.tag_name = t.tag_name "
+        f"JOIN {uc}.tables v ON {v} = {_full(tag, 'm.')} WHERE t.tag_name IN ({tags}) "
+        f"AND v.table_type = {sql_str(TableType.METRIC_VIEW.value)} "
+        f"AND {_full(tag, 't.')}{named} AND {v} NOT{named}",
+    ]
+    union = "\n  UNION ALL ".join(rows)
+    head = "SELECT obj, section, name, data_type, comment, value FROM (\n  "
+    return f"{head}{union}\n) AS facts ORDER BY obj, section, ord, name"
 
 
 def is_foreign_object(obj: str) -> bool:
@@ -308,6 +358,14 @@ def describe_result(
     return out
 
 
+@dataclass(frozen=True)
+class UcContext:
+    objects: tuple[dict[str, Any], ...]
+    joins: tuple[str, ...]
+    metric_views: tuple[dict[str, Any], ...]
+    truncated: bool
+
+
 @dataclass
 class DatabricksTools:
     """The arm D handlers over one Databricks SQL executor."""
@@ -315,6 +373,7 @@ class DatabricksTools:
     executor: SqlExecutor
     error_types: tuple[type[Exception], ...] = ()
     """Exception types the executor raises for a failed statement."""
+    domain_tags: frozenset[str] = frozenset()
 
     def _execute(self, sql: str, ctx: Context, meta: ToolMeta) -> QueryRows:
         """Run one statement and stamp it in ``meta``. A failed statement is
@@ -382,7 +441,6 @@ class DatabricksTools:
             _check_input(tool_input, _UC_DESCRIBE_PARAMS)
             obj = str(tool_input["object"]).strip()
             sql = describe_sql(obj)
-            doc_sql = docs_sql(obj) if is_foreign_object(obj) else None
         except ToolInputError as exc:
             return ToolResult(
                 result=None, meta=ToolMeta(platform=Platform.DATABRICKS), error=str(exc)
@@ -392,25 +450,48 @@ class DatabricksTools:
             facts = self._execute(sql, ctx, meta)
         except self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
-        doc_columns: list[str] = []
-        doc_rows: list[list[Any]] = []
-        docs_error: str | None = None
-        if doc_sql is not None:
-            try:
-                docs = self._execute(doc_sql, ctx, meta)
-            except self.error_types as exc:
-                docs_error = str(exc)
-            else:
-                doc_columns, doc_rows = docs.columns, docs.rows
-        result = describe_result(obj, facts.columns, facts.rows, doc_columns, doc_rows)
-        result["truncated"] = meta.truncated
-        if docs_error is not None:
-            result["docs_unavailable"] = docs_error
-        return ToolResult(result=result, meta=meta)
+        doc_columns, doc_rows, unavailable = self._docs(obj, ctx, meta)
+        out = describe_result(obj, facts.columns, facts.rows, doc_columns, doc_rows)
+        return ToolResult({**out, "truncated": meta.truncated, **unavailable}, meta)
+
+    def _docs(
+        self, obj: str, ctx: Context, meta: ToolMeta
+    ) -> tuple[list[str], list[list[Any]], dict[str, str]]:
+        """The table docs of a foreign catalog object, or why they are missing."""
+        if not is_foreign_object(obj):
+            return [], [], {}
+        try:
+            docs = self._execute(docs_sql(obj), ctx, meta)
+        except self.error_types as exc:
+            return [], [], {"docs_unavailable": str(exc)}
+        return docs.columns, docs.rows, {}
+
+    def uc_get_context(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Describe objects in one statement, with their joins and metric views."""
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        try:
+            _check_input(tool_input, _UC_GET_CONTEXT_PARAMS)
+            objects = [o.strip() for o in tool_input["objects"]]
+            names = [".".join(_name_parts(o)).lower() for o in objects]
+            facts = self._execute(context_sql(names, self.domain_tags), ctx, meta)
+        except (ToolInputError, *self.error_types) as exc:
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        described = []
+        for obj, name in zip(objects, names, strict=True):
+            doc_columns, doc_rows, unavailable = self._docs(obj, ctx, meta)
+            rows = [r[1:] for r in facts.rows if r[0] == name]
+            out = describe_result(obj, facts.columns[1:], rows, doc_columns, doc_rows)
+            described.append({**out, **unavailable})
+        found = [r for r in facts.rows if r[0] is None]
+        joins = tuple(r[2] for r in found if r[1] == "join")
+        views = tuple({"name": r[2], "comment": r[4]} for r in found if r[1] != "join")
+        context = UcContext(tuple(described), joins, views, meta.truncated)
+        return ToolResult(result=asdict(context), meta=meta)
 
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
+        out[UC_GET_CONTEXT] = self.uc_get_context
         return out
 
 
@@ -420,9 +501,11 @@ _configured: DatabricksTools | None = None
 def configure(
     executor: SqlExecutor, error_types: tuple[type[Exception], ...] = ()
 ) -> DatabricksTools:
-    """Set the executor that ``tool_handler`` handlers use."""
+    """Set the executor and data product domain tags that ``tool_handler`` uses."""
     global _configured
-    _configured = DatabricksTools(executor, error_types)
+    names = ResourceNames.from_env()
+    tags = frozenset(domain_tag(p, names) for p in load_knowledge().data_products)
+    _configured = DatabricksTools(executor, error_types, tags)
     return _configured
 
 
@@ -456,6 +539,7 @@ __all__ = [
     "MirroredTool",
     "SqlExecutor",
     "ToolInputError",
+    "UcContext",
     "configure",
     "describe_result",
     "is_foreign_object",

@@ -1,0 +1,21 @@
+# Tuned arm D: the same prompt and tools as arm D in eval/config/arms.yaml,
+# plus uc_get_context. The untuned file does not change.
+arms:
+  D:
+    prompt: databricks
+    tools:
+      - {name: genie_ask, impl: genie}
+      - {name: uc_describe, impl: "py:pharma_semantic.databricks.tools:tool_handler"}
+      - name: uc_trace_supply_exposure
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: trace_supply_exposure
+      - name: uc_shortest_bom_path
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+      - name: uc_get_reference
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: get_reference
+      - name: uc_check_policy
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: check_policy
+      - name: uc_get_context
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
