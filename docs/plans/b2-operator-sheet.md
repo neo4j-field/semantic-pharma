@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 05:05Z, b2 at 66d02d2. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-29 05:28Z, b2 at a4f7a60. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
@@ -21,8 +21,8 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | L3 | C-4 and C-5. | Done, inside stage O7 |
 | L4 | Removed with C-6. | Removed |
 | L5 | C-7, C-8 and C-9. | Done. Started 00:39Z and ended 05:05Z, when C-9 was done and Phase 6 was complete. Its report is `docs/b2/stages/stage-L5.md`. |
-| L6 | C-10. | On hold at the user's request. The P0 go rules passed. toq's review of the P0 results and the setup and code at the tag found no critical issue. A fresh sealed reviewer is reviewing the scored questions, and B2.a starts on daz's go after it reports. No block is open. |
-| L7 | C-11. | Pending |
+| L6 | C-10. | Ended. It started at about 05:18Z on daz's go, after toq's P0 review and the sealed question review found no critical issue. It ended at 05:20:49Z on BLK-32, when the first B2.a start was refused at $0. Its report is `docs/b2/stages/stage-L6.md`. |
+| L7 | C-11. | In progress from 05:27Z, on daz's kickoff after BLK-32 was resolved. It runs C-10 B2.a, which moved here when L6 ended on the block. C-11 comes after it. |
 | L8 | C-12, C-13 and C-14. | Pending |
 
 | Step | Plain meaning | State |
@@ -45,7 +45,7 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | C-7 | Final deploy and live key check. | Done. The deploy passed, and 46 of 48 key checks pass with none over 30 s. The four rewritten questions run in under 10 s. The two fails are the expected ones kept under BLK-26, so no question is dropped. Its step note is in `docs/b2/steps.md`. |
 | C-8 | Leak scan, then the `b2-start` tag and manifest. | Done. The user gave the go at about 04:33Z, and the lead tagged `b2-start` on b2 e651856. The B2 manifest pins that tip and the second reseal's holdout hash. The tag is local only, and pushing it stays the user's. Its step note is in `docs/b2/steps.md`. The pre-tag review gate cleared at 04:14Z. The plan is `docs/plans/b2-pretag-review.md` on main, which the user approved at 01:33Z, and the findings are in `docs/plans/b2-pretag-findings.md` on main. The question round dropped CQ04 blind as a leak and reworded six questions with the same keys. The C-7 deploy repeat passed, and the live key check gave 45 of 47 with only the two expected fails. A second offline reseal added percent units to 10 rate facts, and the sealed reviewer's check of it passed at about 04:00Z as the final hash check. All four fix branches are on b2 with CI green, and toq has reviewed the last three. The metric view part of the score fix is cut to Later. The leak scan passed at 04:13Z: it hit only one cleared question and the dropped CQ04. The strict parse stays the headline score, and a relaxed parse rule is pre-registered for one $0 offline rescore after B2.b. Design slots O-23, O-24 and O-25 are filled. |
 | C-9 | P0 check runs on the tag, one at a time. | Done. Started 04:33:58Z and ended 05:05Z. All 24 runs ended ok, at $4.57 of the $25 cap. Go rules G1 to G4 and G6 pass. Its step note is in `docs/b2/steps.md`. |
-| C-10 | B2.a scored runs. | On hold. It starts on daz's go after the sealed question review reports. |
+| C-10 | B2.a scored runs. | In progress. daz gave the go at 05:18Z. Before it, one scored question was pre-registered out of the headline at b2 5663382. It still runs and is reported as its own row. The first start at 05:19:29Z was refused before any run, at $0, because the manifest tree check stopped on the untracked P0 results. That is BLK-32. daz resolved it with a local git exclude, with no commit and no tag move. The rerun started at 05:27:01Z: 117 runs, one worker, the $60 cap and a 6 h timeout. |
 | C-11 | B2.b scored runs. | Pending |
 | C-12 | Second model runs. | Pending |
 | C-13 | Write-up. | Pending |
