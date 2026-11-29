@@ -68,6 +68,7 @@
 - 2026-11-29T15:41Z Briefs `extract-cap` (backlog 16) and `route-metric-views` (backlog 18) written. Each lists its test files in its paths, apart from `relaxed-parse`'s.
 - 2026-11-29T15:43Z Ruling: `extract-cap` defines `EXIT_CAP = 4` in `scoring/cli.py`, and a test pins it to `bench.EXIT_CAP`. The `eval-layers` contract forbids importing it from `bench`.
 - 2026-11-29T15:46Z Ruling: `relaxed-parse` rule 4 drops the per-arm count of relaxed-only facts, a scope cut. The rule 3 stderr list stays as the O-16 list. No budget exception. Cuts may come from existing code in the branch's own files.
+- 2026-11-29T15:53Z Ruling: the `eval` line budget gets fixed B3 headroom, `(8150, 7600)`, in branch `eval-budget`. `fast_checks.py` is not pinned. The merge waits for olliz's go, BLK-5. This replaces the 15:30Z ruling that loosening the check was not the lead's call.
 - 2026-11-29T15:41Z toq: a local merge-queue script waits for B4 (`ef276d54`, docs only). Not briefed or built in B3.
 
 ## Later

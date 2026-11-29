@@ -43,7 +43,11 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 
 ## Open
 
-None.
+- **BLK-5, 2026-11-29T15:53Z, olliz go before merge (lead's own rule, not a hard limit): `op/b3-eval-budget` loosens the merge gate.** `scripts/b2/fast_checks.py` is not pinned, and `docs/b3/approval.md` has no budget rows. So the lead rules this change itself and holds the merge for olliz's go, as if the file were pinned, because the lead is loosening its own gate.
+  - **The problem:** Package `eval` stands at 7942 source and 7273 test lines, against budgets of 3400 and 2300. The ratchet therefore fails any net line in `eval`.
+  - Three Phase 3 fixes in a row found no honest cuts: `genie-error-sql` (dropped at 15:30Z), `extract-cap` (+19 source, +21 test) and `route-metric-views` (+12 source, +14 test). Their builders would have had to pack lines or cut docstrings that state scoring rules.
+  - **The change:** The `eval` budget becomes `(8150, 7600)`, the current count plus about 200 source and 300 test lines of B3 headroom, with a one-line comment. The 1.2 test ratio stays as it is. The brief is `docs/b3/briefs/eval-budget.md`.
+  - **Needs:** olliz's go on the reviewed diff, which the lead adds here with the tip SHA once review is APPROVED. toq or olliz may instead say no or name other numbers. Meanwhile `extract-cap` and `route-metric-views` wait, built and unpushed, and every other track goes on.
 
 ## Closed
 

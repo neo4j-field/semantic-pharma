@@ -3,8 +3,9 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py; tests/pharma_eval/test_compare.py, test_scores_report.py, scores_fixtures.py | Builder running since 15:33Z | | 0 |
-| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Builder running since 15:41Z; EXIT_CAP ruling 15:43Z | | 0 |
-| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Builder running since 15:41Z | | 0 |
+| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built, unpushed; fits the ratio, then waits on `eval-budget` (BLK-5) | 8dd4574d | 0 |
+| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Built, unpushed; waits on `eval-budget` (BLK-5) | 1c1a2c33 | 0 |
+| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Briefed 15:53Z; merge waits for olliz's go (BLK-5) | | 0 |
 
 Totals: not measured yet.
 
@@ -184,6 +185,11 @@ Totals: not measured yet.
 - 2026-11-29T15:41Z Backlog 17 (temperature) closed with no branch: `claude-opus-5-5` refuses `temperature` with a 400. The B2 report gives one disclosure line. Backlog 11 stays dropped for the test ratio; reviving it is toq's call.
 - 2026-11-29T15:41Z `extract-cap` (16) and `route-metric-views` (18) briefed. Neither shares a file with `relaxed-parse` or with each other. Their builders start once the brief commit is on `origin/b3`.
 - 2026-11-29T15:41Z toq: the merge-queue script (`ef276d54`) waits for B4. Not briefed in B3.
+- 2026-11-29T15:53Z `extract-cap` (tip `8dd4574d`, unpushed) and `route-metric-views` (tip `1c1a2c33`, unpushed) both stopped on the `eval` line budget, with no honest cuts left. `extract-cap` is +19 source and +21 test, and it also fails the 1.2 ratio with 38 test lines for 24 source. `route-metric-views` is +12 source and +14 test.
+  - Ruling: `fast_checks.py` is not pinned, and the B3 approval has no budget rows. This replaces my 15:30Z "not the lead's call" ruling, which assumed a pin.
+  - Brief `eval-budget`: the `eval` budget becomes `(8150, 7600)`, the current count plus B3 headroom. The ratio stays.
+  - Because it loosens the lead's own gate, the merge waits for olliz's go (BLK-5).
+  - `extract-cap` must still fit the ratio. `route-metric-views` waits.
 - 2026-11-29T15:46Z `relaxed-parse` stopped before its push at `5d5198e2`, +68 -29. The fast check is NOT CLEAN only on the line budgets: eval src +13, tests +26. Rulings, sent back with no fix round counted (the message to the builder said 15:50Z; the time is 15:46Z):
   - Rule 4's per-arm count of relaxed-only facts is cut, a scope cut. It needs `extract.jsonl` and the schemas, which only `cli.py` passes, and `cli.py` belongs to `extract-cap`. The rule 3 stderr list is the O-16 list.
   - No budget exception, because the budgets are pinned. The builder may cut existing code in its own files, as in the `history-route` ruling: restating docstrings, dead code, table folds of existing cases, and duplicate tests named in the report.
