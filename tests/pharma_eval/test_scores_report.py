@@ -21,6 +21,7 @@ from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
+from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.manifest import holdout_sha256
@@ -36,8 +37,11 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring import cli, report, scores, scoring_files
+from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.lenient import ALIAS_TABLES, Aliases
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import read_scores, write_jsonl
 from pharma_semantic.shared import cli_common as common
@@ -45,11 +49,23 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
+from .test_lenient import _table
 from .test_manifest import MANIFEST
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
 ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
+
+
+@pytest.fixture(autouse=True)
+def _alias_tables(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: MonkeyPatch
+) -> None:
+    """scores reads the local alias tables, and CI has no data folder."""
+    data = tmp_path_factory.mktemp("data")
+    for table, code, name in ALIAS_TABLES:
+        _table(data / f"fabric/dbo/{table}.parquet", {code: ["PL-1"], name: ["Mill"]})
+    monkeypatch.setattr(cli, "DATA", data)
 
 
 def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
@@ -235,8 +251,36 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
+    columns = ("layer_calls", "first_data_turn", "first_sql_ok", "sql_origins")
+    columns += ("gov04_deprecated", "gov04_sandbox")
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
+
+
+PLANT = {"name": "plant", "type": "value", "tolerance": "exact", "key": "Mill"}
+PLANT |= {"weight": "main", "key_source": "sql", "prompt": "Which plant?"}
+NAMED = AnswerSchema.model_validate({"answer_schema": [PLANT], "forbidden_tables": []})
+
+
+@pytest.mark.parametrize(
+    ("value", "infra", "want"),
+    [
+        ("PL-1", None, "0.0 0 1.0 1"),
+        ("Mill", None, "1.0 1 1.0 1"),
+        (None, "LLMError: x", "0.0 0 0.0 0"),
+    ],
+    ids=["code-for-name", "strict-right", "infra"],
+)
+def test_lenient_columns_read_a_code_as_its_name(
+    tmp_path: Path, value: str | None, infra: str | None, want: str
+) -> None:
+    record = _record("R1", infra=infra)
+    extracts = {} if infra else {"R1": Extraction({"plant": value}, (), 1, Usage())}
+    aliases = Aliases.of({"PL-1": "Mill"})
+    path, found = tmp_path / "scores.csv", ({"Q1": (NAMED, None)}, extracts, {})
+    scores.write_scores(path, [record], *found, aliases=aliases)
+    [row] = read_scores(path)
+    columns = ("fact_score", "strict", "lenient_fact_score", "lenient_strict")
+    assert " ".join(row[c] for c in columns) == want
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
