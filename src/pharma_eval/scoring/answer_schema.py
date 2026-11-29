@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 
@@ -50,8 +50,10 @@ class Fact(BaseModel, frozen=True):
     policy_cite: str | None = None
 
 
-class AnswerSchema(BaseModel, frozen=True):
+class AnswerSchema(BaseModel):
     """A question's facts and the tables a run must not read."""
+
+    model_config = ConfigDict(frozen=True)
 
     answer_schema: tuple[Fact, ...]
     forbidden_tables: tuple[str, ...]

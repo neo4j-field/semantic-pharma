@@ -114,7 +114,6 @@ UNSEEN = {Arm.WAREHOUSE: " No layer spend is hidden."}
 UNSEEN[Arm.DATABRICKS] = " Genie's own spend is not visible and is left out [O-29]."
 UNSEEN[Arm.NEO4J] = " Neo4j runs on Aura, a platform fixed cost."
 AUTHOR = "Warning: arm {} leads arm W only on the {} questions."
-ONE_SECTION = "The scores hold one section, no drift."
 _section = "{batch} r{replicate}".format_map
 LEARNING = "Possible Genie learning [O-23]: arm D drifts between the sections, and "
 LEARNING += "arms W and N do not."
@@ -304,8 +303,7 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 
 def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str) -> str:
     """The disclosures, D - N effort, SQL quality, safety and every numbered table."""
-    questions, means = _question_means(rows)
-    runs = Counter(row["agent"] for row in rows)
+    (questions, means), runs = _question_means(rows), Counter(r["agent"] for r in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
     lines += [POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]
     lines += ["", "## Table 1: primary metric", ""]
@@ -325,10 +323,9 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
         body.append([name, _estimate(gap, boots[name]).cell(), *cells])
     header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]
     lines += [*_table([*header, "win", "tie", "loss"], body), ""]
-    h1_names = list(gaps)[:2]
+    *h1_names, h2 = gaps
     h1 = {n: passes[n] and gaps[n].mean() > 0 for n in h1_names}
     lines += [f"H1, {n}: {'passes' if p else 'fails'}." for n, p in h1.items()]
-    h2 = list(gaps)[2]
     r90 = _estimate(gaps[h2], boots[h2], level=0.90)
     inside = r90.low >= -H2_MARGIN and r90.high <= H2_MARGIN
     lead = f" Arm {'D' if gaps[h2].mean() > 0 else 'N'} leads." if passes[h2] else ""
@@ -447,7 +444,7 @@ def _drift(rows: Rows) -> list[str]:
     sections = list(dict.fromkeys(map(_section, by_start)))
     lines = ["", "## Table 12: drift between sections", "", SCORED, ""]
     if len(sections) == 1:
-        return [*lines, ONE_SECTION]
+        return [*lines, "The scores hold one section, no drift."]
     if (n := len(sections)) > 2:
         raise ConfigError(f"scores hold {n} sections, at most 2: {sections}")
     parts = [[r for r in rows if _section(r) == s] for s in sections]

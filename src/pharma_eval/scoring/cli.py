@@ -56,8 +56,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     """One extraction per latest run that needs one, or per run --sample draws, with no
     row in its file. Over --max-calls, it stops before any call. A run whose calls all
     fail gets no row."""
-    d = args.results_dir
-    records = scoring_files.runs(d)
+    records = scoring_files.runs(d := args.results_dir)
     question_schemas = scoring_files.schemas(args.schemas, records)
     todo = [r for r in records if scores.needs_extract(r)]
     if sample := args.sample:
@@ -110,8 +109,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
 def cmd_scores(args: argparse.Namespace) -> int:
     """Every latest run's scores, with no model call. A run with no question file, or
     with no extract.jsonl row when it needs one, stops it before it writes."""
-    d = args.results_dir
-    records = scoring_files.runs(d)
+    records = scoring_files.runs(d := args.results_dir)
     schemas = scoring_files.schemas(args.schemas, records)
     extracts = scores.read_extracts(d / "extract.jsonl")
     audits = scores.read_jsonl(d / "audit.jsonl")
@@ -123,8 +121,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     """Writes the whole report, the go rules last, then one stderr line per failed
     rule. Any failed rule exits EXIT_FAILED."""
-    d = args.results_dir
-    rows = scores.read_scores(d / "scores.csv")
+    rows = scores.read_scores((d := args.results_dir) / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
     t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
