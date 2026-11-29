@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-launch-config | Phase 2 batch config wiring, backlog 14 | docs/b3/briefs/launch-config.md | scripts/b2/launch.py, scripts/b2/watcher.py | builder starting; olliz reviews; toq re-pins | - | 0 |
-| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | briefed, queued after launch-config | - | 0 |
+| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | builder starting | - | 0 |
 | op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | briefed, queued after rules | - | 0 |
 
 Totals: not measured yet.
@@ -24,3 +23,9 @@ Totals: not measured yet.
 - 2026-11-29T10:24Z `batch-config` returned at d9b3a533, 329 changed lines against an estimate of 250. Ruling on its scope question: the three removed `.gitignore` lines all sat under `eval/results/`, so `/eval/results/` covers them, and nothing there is tracked. Accepted, no fix.
 - 2026-11-29T10:30Z `batch-config` APPROVED at d9b3a533 with two `nit, fix before merge` findings (absolute `persona`/`approval`/`plan` path escapes `tree`; the `.gitignore` comment overstates where results live). One nit pass sent to the builder. After the merge the lead fixes `docs/walkthrough.md:25` (it says `.gitignore` does not list `eval/results/<phase>/`) in a docs-only commit.
 - 2026-11-29T10:29Z `batch-config` merged (tip 9818f968, APPROVED after the nit pass, CI 46252296008 green, 332 changed lines). `docs/walkthrough.md:25` fixed. Plan: Results outside the tree ticked; Batch config stays open for `launch-config`. `launch-config` builder next.
+- 2026-11-29T10:32Z b3 push CI green at `03b9eaf6`. `launch-config` builder started.
+- 2026-11-29T10:44Z `launch-config` returned at 92faef5a, 243 changed lines. Rulings on its scope notes: config paths join to the script's `ROOT`, not `config.tree`, so a worktree copy acts on its own tree (accepted, behavior unchanged); the config loads at import, so every launcher command refuses on a bad config (accepted, each needs config values).
+- 2026-11-29T10:44Z Ruling: "olliz reviews" is met by a fresh `reviewer` subagent, since the lead persona says B3 replaces olliz with it. At the merge the lead writes the re-pin request in `blocked.md` (editing pinned files is a hard limit) with the merged tip, so toq and olliz can look before toq re-pins.
+- 2026-11-29T10:50Z `launch-config` APPROVED at 92faef5a with one docstring nit. Ruling: counted fix round 1 holds the nit plus the reviewer's Later race in `next` (the lead check right after `tmux new-session` can miss a starting lead, so `next` refuses a live lead and a second `next` sends the kickoff twice). Fix: a short bounded recheck. These files are re-pinned after the merge, so now is the cheap time.
+- 2026-11-29T10:49Z `launch-config` merged as `be983f69` (tip ee9bcb46, APPROVED round 1, no findings; CI 46253861344 red only on the approval pin test for `launch.py` and `watcher.py`). Re-pin request for toq written as BLK-4, the "tell toq at the merge". Plan: Batch config ticked. Backlog 14 done.
+- 2026-11-29T10:49Z Ruling: until toq re-pins, `b3` CI stays red on that one named pin failure. Its fix is a pinned-file edit, which only the operator makes, so no fix branch can make `b3` green. Other branches still merge when their CI's only failure is that exact test naming only those two files. Any other red stops merges as usual. `rules` builder next.

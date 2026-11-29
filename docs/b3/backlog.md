@@ -23,7 +23,7 @@ Every item that needs a builder waits on BLK-2 in `docs/b3/blocked.md`.
 | 11 | Genie error envelope keeps `meta.sql` when the result fetch fails | `src/pharma_eval/agent/genie.py` | 40 | recorded failing fetch still records the SQL | D | BLK-2 |
 | 12 | `.gitignore` covers `eval/results/p0/` and `eval/results/b2/` | `.gitignore` | 5 | covered by the batch-config results test | | BLK-2, folds into `batch-config` if that brief's `/eval/results/` line lands |
 | 13 | Setup writes `40_governance.sql`, and a check confirms its snapshot | `src/pharma_semantic/databricks/compile.py`, `src/pharma_eval/agent/governance_check.py` | 120 | compile output holds the file; the check fails on a changed snapshot | | BLK-2 |
-| 14 | `launch.py next` keeps the stage-stop marker until the resume succeeds | `scripts/b2/launch.py` (pinned) | 30 | a failed resume leaves the marker | | BLK-1 (pinned file) and BLK-2 |
+| 14 | `launch.py next` keeps the stage-stop marker until the resume succeeds | `scripts/b2/launch.py` (pinned) | 30 | a failed resume leaves the marker | | Done 2026-11-29T10:49Z in `launch-config` (`be983f69`); re-pin is BLK-4 |
 
 ## Pretag findings and gaps
 

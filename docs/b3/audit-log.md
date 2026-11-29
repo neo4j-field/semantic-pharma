@@ -19,8 +19,11 @@
 - 2026-11-29T10:10Z `records-tests` builder started. `launch-config` brief written. Ruling: its branch CI is red on the pin test for `launch.py` and `watcher.py` by design, because toq re-pins only after the merge. The lead accepts that one named failure at merge and nothing else.
 - 2026-11-29T10:16Z Merged `op/b3-records-tests` at 994ea30c as `ed418cd0`: APPROVED, CI 46251223043 green.
 - 2026-11-29T10:29Z Merged `op/b3-batch-config` at 9818f968: APPROVED after one nit pass (absolute paths refused; `.gitignore` comment made true), CI 46252296008 green. Plan item Results outside the tree done. Ruling: the three old `eval/results/` ignore lines fold into `/eval/results/`.
+- 2026-11-29T10:49Z Merged `op/b3-launch-config` at ee9bcb46 as `be983f69`: APPROVED after fix round 1 (docstring wrap; bounded 5 s lead recheck in `next`), CI 46253861344 red only on the expected pin test. Plan item Batch config done; backlog 14 done. BLK-4 opened: toq re-pins both scripts before any restart. Ruling: while BLK-4 is open, a branch whose only CI failure is that named pin test may merge; any other red stops merges.
 
 ## Later
 
 - 2026-11-29T10:16Z From the `records-tests` reviewer: `docs/plans/b3-plan.md` is typed out at several places in `tests/scripts/test_b3_bootstrap.py`; one module constant would hold it.
 - 2026-11-29T10:30Z From the `batch-config` reviewer: `_outside_tree` in `scripts/b2/batch_config.py` compares path text only, so a `results` path that reaches into `tree` through `..` or a symlink passes; and `state` and `records` may be absolute. Neither is in the brief.
+- 2026-11-29T10:50Z From the `launch-config` reviewer: a `ps` failure in the first `lead_alive` call inside `next` reports as "the kickoff failed"; a YAML parse error in `batch_config.load` prints several lines, not one; `test_a_bad_config_refuses_to_start` would run the real watcher loop to its 60 s timeout if the refusal regressed.
+- 2026-11-29T10:49Z From the `launch-config` round 1 reviewer: a `next refused:` line does not say whether the kickoff already went out, so the operator reads `status` before running `next` again.
