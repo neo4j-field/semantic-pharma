@@ -168,6 +168,7 @@ def test_a_failed_check_exits_1_with_one_line_and_no_question_text(
 def test_the_pilot_plan_runs_the_dev_set_in_one_phase() -> None:
     plan = load_plan(_REPO / "eval" / "plans" / "pilot.yaml")
     assert plan.model_dump(mode="json") == {
+        "harness": "eval/config/harness.yaml",
         "manifest": "runs-local/b2/pilot-manifest.json",
         "questions": [],
         "holdout_dir": SEALED,
