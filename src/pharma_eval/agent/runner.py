@@ -107,8 +107,7 @@ class Runner:
     llm: LLMClient
     as_of: str
     manifest_hash: str = "unknown"
-    # The compiled layer arms D and T run on. Arm K records its knowledge text's hash.
-    layer_snapshot: str = "none"
+    layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
     arms_config: Path = ARMS_CONFIG
 
     @property

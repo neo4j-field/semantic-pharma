@@ -91,13 +91,12 @@ def _served_file(path: Path) -> str:
     data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
     served = {top: _served(v, (top, path.stem)) for top, v in data.items()}
     body = yaml.safe_dump(served, sort_keys=False, width=1 << 30, allow_unicode=True)
-    return f"# {path.name}\n{body}"
+    return f"# {path.name}\n{body.rstrip()}"
 
 
 def knowledge_text() -> str:
     """Every shared knowledge file as arm K's prompt carries it."""
-    files = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
-    return "\n".join(_served_file(p) for p in files).rstrip()
+    return "\n\n".join(map(_served_file, sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))))
 
 
 def knowledge_snapshot() -> str:
