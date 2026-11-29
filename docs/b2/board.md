@@ -3,7 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 
-**Now, 04:06Z:** No branch is open and nothing is runnable. Every S branch is on b2, and CI is green at dc9b6d9 and at 3fbf5e2. The C-8 gate waits on daz for three things: toq's review of `s-schemas-hash`, the parse fix ruling on the 7 unparsed facts, and seq's scale-word report. The G5 leak scan runs after those, when daz says. The lead waits for daz's next message.
+**Now, 04:13Z:** No branch is open. The G5 leak scan ran on daz's go and passes: 7 hit lines on GQ11 and CQ04 only, the same as the early scan. CQ04 is `dropped: true` and is absent from `scored.yaml` and the b2 plan. The C-8 gate waits on daz for three things: toq's review of dc9b6d9, the parse ruling, which comes with toq's review, and seq's scale-word report. No tag until daz clears the gate.
 
 **Merged:** At 04:03Z, `wp/s-schemas-hash` merged at b2 dc9b6d9, from reviewed tip ca9d09d and merged tip 776e653, and CI is green. Its row is removed. The SHA went to daz for toq's review. At 03:43Z, `wp/q-unit-field` 8d10550 merged as b2 a9eb6bb, and CI is green. The second reseal is done, with holdout hash `7e9cf917…a87`. The hash went to daz. At 03:03Z, `s-score-normalize` merged at b2 bd3dc0c, from tip d38e923. The offline pilot rescore is in the audit log. At 03:10Z, `s-section-scope` merged at b2 27d1e42, from reviewed tip 83f6e8e and merged tip 711e794. Both SHAs went to daz for toq's review.
 
