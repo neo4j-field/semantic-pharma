@@ -24,6 +24,9 @@ The tool reads only what the deployed D layer already holds in UC, so it needs n
    - The names come from `information_schema.table_tags` and `tables`, in the same `SELECT`.
    - **Domain tags only:** `pages.domain_tag_statements` writes one key-only tag per domain, each with its own key. So the tool matches only on the set of domain tag keys, never on any other tag.
    - **Where the set comes from:** The set is `pages.domain_tag(product, names)` for each product in `load_knowledge(root).data_products`, the same source `deploy_scope._Targets.from_knowledge` uses.
+   - **Names and when (olliz, GO note, 18:10Z):** The key set must use the deployed layer's `ResourceNames`, never `DEFAULT_NAMES`, so the keys match the deployed names. It is built once in `tools.configure()`, not on every call.
+     - **Lead's reading:** `configure()` holds no `ResourceNames` and no knowledge root today. The module's other handlers take names from `ResourceNames.from_env()`, and `load_knowledge()` defaults to `DEFAULT_KNOWLEDGE_DIR`. So `configure()` builds the set from `load_knowledge()` at that default and `ResourceNames.from_env()`, and keeps it on the `DatabricksTools` it returns. This adds no parameter.
+     - **Stop line:** If neither source works, stop and report. Add no new setting, parameter, env var or flag.
    - A metric view that is itself in `objects` is not listed twice.
    - **Test:** Rule 3's test includes an object that carries a non-domain tag, which it shares with a metric view outside its domain. That metric view is not listed.
 4. **No new knowledge:** The result holds only what the deployed D layer holds: UC comments, tags, metric view definitions and join paths. The tool adds no descriptive text of its own beyond fixed field names and the C3 envelope. The test proves this:
