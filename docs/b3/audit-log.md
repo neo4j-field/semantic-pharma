@@ -46,6 +46,11 @@
   - The dropped `_calls` docstring explained that an `Anonymous` table node means a table function.
   - `cli.py:127-130` packs values onto shared lines, and `scoring_files.py` builds statements from a positional tuple. Both cost readability.
 - 2026-11-29T13:55Z Merged `op/b3-history-route` at d1110fe3 as `51c0652c`: APPROVED round 0 plus one nit pass, CI 46269702768 green, +195 -184. Seed list item Query-history route fill done. Later: the `audit` usage line keeps a `history.csv` placeholder that the `scores` line does not.
+- 2026-11-29T14:15Z `report-wording` review round 1 is CHANGES REQUESTED, so a fix round was sent. Later:
+  - `RANGES` reads "95 percent percentile bootstrap ranges".
+  - `README.md:45` and `docs/evaluation.md:54` still say "95% range". These belong in a lead docs pass after the merge.
+- 2026-11-29T14:23Z `report-wording` round 1 is APPROVED at `57160d4c` with one nit, so a nit pass was sent. Later: the test's `LOWER, PART = LOWER + ..., PART + ...` line would read more clearly as two `+=` lines.
+- 2026-11-29T14:28Z Merged `op/b3-report-wording` at f291cbe4 as `98647b79`: APPROVED in round 1 plus one nit pass, CI 46272656634 green, +54 -54. Seed list item Report wording is done. Later: the `report.py` module docstring still says "90% range". It is not rendered.
 
 ## Later
 

@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-report-wording | Phase 3, backlog 5 (Report wording) | docs/b3/briefs/report-wording.md | src/pharma_eval/scoring/report.py | builder started | - | 0 |
+| op/b3-validator | Phase 3, backlog 6 (Validator) | docs/b3/briefs/validator.md | scripts/b2/check_questions.py | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -94,3 +94,15 @@ Totals: not measured yet.
   - The rendered report says "percent", not "%".
   - The `PARTIAL` and `D_NOTE` notes give a count of a total and say why, with the same counts.
   - Wording only, with no percent helper. Estimate 90 changed lines with cuts.
+- 2026-11-29T13:55Z `b3` push run 46269978107 is green at `51c0652c`. The brief commit `0ee37697` is green too, in run 46270038306. The `report-wording` builder has started.
+- 2026-11-29T14:13Z `report-wording` returned at `e770fc3e`: +50 -50, CI 46271383815, 0 exit 3s, 0 denied calls.
+  - Ruling: rule 2's zero cases may sit in the existing edge-case table with its non-zero cases. That is one table test over the two notes, as the brief asks. A separate test would break the test budget.
+  - Return check ok, CI 46271383815 green. A fresh reviewer has started.
+- 2026-11-29T14:15Z `report-wording` review: CHANGES REQUESTED.
+  - Blocker: `LOWER` and `PART` are built from the constants under test, so no test pins rule 2's wording.
+  - Nit: no test pins "4.8 percent".
+  - Fix round 1 sent word for word with `--checked e770fc3e`. Reviewer worktree removed.
+- 2026-11-29T14:21Z `report-wording` returned from round 1 at `57160d4c`: +54 -54, return check ok, CI 46272134230 green. A fresh reviewer has started.
+- 2026-11-29T14:23Z `report-wording` is APPROVED at `57160d4c` with one nit: the rule 1 test reads a one-section report, so the Table 12 header is never scanned. Nit pass sent with `--checked 57160d4c`. Reviewer worktree removed.
+- 2026-11-29T14:28Z The `report-wording` nit pass is APPROVED at `f291cbe4`: return check ok, CI 46272656634 green, no pinned path. Merged as `98647b79`, worktrees and branch removed.
+- 2026-11-29T14:29Z `validator` brief written (backlog 6). Ruling: "a unit with no tolerance" means a fact with a `unit` and `tolerance: exact`, because `tolerance` is a required field. `fact_fails` reports it, with new rows in the existing tolerance table test. `check_questions.py` is not pinned. Estimate 20 lines.
