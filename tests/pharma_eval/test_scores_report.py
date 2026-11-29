@@ -25,14 +25,7 @@ from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
-from pharma_eval.records import (
-    Arm,
-    ExecutedStatement,
-    RunRecord,
-    ToolUse,
-    append_run,
-    read_runs,
-)
+from pharma_eval.records import Arm, ExecutedStatement, RunRecord, ToolUse
 from pharma_eval.scoring import cli, report, scores
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
@@ -62,7 +55,7 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
     """An extract.jsonl row for every latest run of the batch."""
     row = {"values": values or {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
-    runs = scores.latest_runs(read_runs(results / "runs.jsonl"))
+    runs = scores.latest_runs(records.read_runs(results / "runs.jsonl"))
     rows = [{"run_id": r.run_id} | row | {"model": "claude-opus-5-5"} for r in runs]
     write_jsonl(results / "extract.jsonl", rows)
 
@@ -78,7 +71,7 @@ def test_statements_keep_tool_and_old_ones_are_the_agents(tmp_path: Path) -> Non
     path = tmp_path / "runs.jsonl"
     sample = _statement("describe_table", "SELECT * FROM t LIMIT 3", 2)
     record = replace(_record("a"), tool_uses=(uses := (ToolUse("describe_table", 2),)))
-    append_run(path, record := replace(record, executed_sql=[sample]))
+    records.append_run(path, record := replace(record, executed_sql=[sample]))
     old = json.loads(record.to_json())
     fields = ("cached_input_tokens", "uncached_input_tokens", "genie_latency_s")
     for name in ("stop_reason", "tool_uses", *fields):
@@ -86,7 +79,7 @@ def test_statements_keep_tool_and_old_ones_are_the_agents(tmp_path: Path) -> Non
     for name in ("tool", "turn"):
         del old["executed_sql"][0][name]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
-    new, legacy = read_runs(path)
+    new, legacy = records.read_runs(path)
     [n], [o] = new.executed_sql, legacy.executed_sql
     assert (n.tool, n.agent_written, n.turn) == ("describe_table", False, 2)
     assert (o.tool, o.agent_written, o.turn) == ("", True, 0)
@@ -148,8 +141,8 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     """No model call. A completed run with no extraction stops scores. An earlier
     record of the run never counts. The working folder holds no eval/ file."""
     monkeypatch.chdir(tmp_path)
-    append_run(tmp_path / "runs.jsonl", replace(record, infra_error="LLMError: y"))
-    append_run(tmp_path / "runs.jsonl", record)
+    for run in (replace(record, infra_error="LLMError: y"), record):
+        records.append_run(tmp_path / "runs.jsonl", run)
     if extract is not None:
         row = {"run_id": record.run_id, "values": extract[0], "failed": extract[1]}
         write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
@@ -221,7 +214,7 @@ SQL_KINDS += " turn-0 N-certified-text"
     ids=SQL_KINDS.split(),
 )
 def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) -> None:
-    append_run(tmp_path / "runs.jsonl", record)
+    records.append_run(tmp_path / "runs.jsonl", record)
     _extract_all(tmp_path)
     calls = [
         AuditCall(i, s.tool, s.source, [AuditStatement(s.sql, s.error, 3)])
@@ -294,7 +287,7 @@ def _report_args(
     runs = [replace(_record(i), **done) for i in planned]
     runs, rows = edit(runs, [row | {"run_id": i} for i in planned])
     for record in runs:
-        append_run(d / "runs.jsonl", record)
+        records.append_run(d / "runs.jsonl", record)
     write_jsonl(d / "extract.jsonl", rows)
     return f"report --results-dir {d} --schemas {schemas} --plan {plan}".split()
 
@@ -356,20 +349,17 @@ GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6"
 def test_report_checks_the_go_rules(
     tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Each section with records gets its rows, and each broken case fails its rule
-    alone in section a: two infra attempts are the limit for its 4 runs, and one is an
-    exhausted run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes.
-    """
-    phase, edit, failed = case
-    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=0)
+    """Each section with records gets its rows. Each broken case fails its rule alone
+    in section a, where 2 infra attempts are the limit for 4 runs and one exhausts a
+    run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    (phase, edit, failed), harness = case, HarnessConfig(prices=Prices(1.0, 0, 0, 0))
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
     got = [[r, "FAIL" if r == failed else "PASS"] for r in rules]
-    places = sorted({"ab"[r.replicate - 1] for r in read_runs(tmp_path / "runs.jsonl")})
-    want = [[f"| {phase} {s}", *g] for s in places for g in got]
+    want = [[f"| {phase} {s}", *g] for s in "ab"[: 1 + (edit is _both)] for g in got]
     assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
     err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
@@ -754,7 +744,7 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     runner = Runner(*inputs, _RecordedLLM(turns), "2026-09-30", _MANIFEST_HASH)
     ran = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
     assert [r.infra_error for r in ran] == [None] * 4
-    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
+    runs = {r.run_id: r for r in records.read_runs(results / "runs.jsonl")}
     assert sorted(runs) == ["B1_W_H1_r1", "B1_W_H2_r1", "B1_W_H3_r1", "B1_W_Q1_r1"]
     assert [r.holdout for r in runs.values()].count(True) == 3
 
@@ -786,7 +776,7 @@ def test_scoring_cli_end_to_end(
         _schema_files(tmp_path / "schemas", ["DEV01"])
     dev = str(root / "eval/questions/dev.yaml")
     assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
-    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
+    runs = {r.run_id: r for r in records.read_runs(results / "runs.jsonl")}
     run = runs["B1_W_H3_r1" if batch == "holdout" else next(iter(runs))]
     assert all((results / p).exists() for p in ("audit.jsonl", run.transcript_path))
     _extract_all(results)

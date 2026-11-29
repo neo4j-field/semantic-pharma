@@ -61,8 +61,7 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
 
 @dataclass
 class OutcomeLLM:
-    """Per call: o answers with its number for $1, t calls a tool for $1, f fails on
-    infra, r is refused."""
+    """Per call: o answers for $1, t uses a tool for $1, f fails on infra, r is refused."""
 
     letters: str
     calls: int = 0
@@ -79,8 +78,7 @@ class OutcomeLLM:
 def _fake_setup(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, letters: str, old: str
 ) -> Path:
-    """Earlier records of section a, o for $1 and f for infra. One attempt per run,
-    so an f run is exhausted."""
+    """Earlier records of section a: o for $1, f one infra attempt, so exhausted."""
     runs = tmp_path / "results/P0/runs.jsonl"
     for n, letter in enumerate(old, start=1):
         record = _record(f"P0_W_Q{n}_r1", infra="InfraError" if letter == "f" else None)
@@ -139,8 +137,7 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
     capsys: pytest.CaptureFixture[str],
     case: tuple[str, str, int, str, int],
 ) -> None:
-    """Earlier records count toward both stops. An infra attempt costs the calls
-    the model answered before it failed."""
+    """Earlier records and the calls an infra attempt made count toward both stops."""
     earlier, letters, code, stop, new = case
     runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier)
     plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 2}])

@@ -192,8 +192,7 @@ def _attempts(*runs: str) -> list[RunRecord]:
     ],
 )
 def test_infra_stop(planned: int, runs: list[str], reason: str | None) -> None:
-    """Section 1's earlier attempts count, so a rerun stops at the same check.
-    Section 2's records, in capitals, do not."""
+    """Section 1's earlier attempts count, so a rerun stops at the same check."""
     got = infra_stop(planned, _attempts(*runs), attempts_per_run=3, replicate=1)
     assert (got is None) is (reason is None)
     if reason is not None:

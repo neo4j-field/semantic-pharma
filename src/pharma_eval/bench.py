@@ -6,12 +6,10 @@ pharma-bench manifest --plan <plan.yaml>
 The plan file names the manifest, the question files, the holdout folder and the
 phases. run runs the first section, in plan order, with a pending run, under
 eval/results/<phase>/, and prints "section done: <phase> <section>" last, or "plan
-done" when no run is pending. A run is exhausted when it has 1 + infra_retries
-attempts and each ended in an infra error. It counts as done here, and only --resume
-runs it again: that reruns the section's exhausted and unfinished runs and spends at
-most the plan's RESERVE_USD on top of the section cap. A cap stop exits 4 and an
-infra stop 3, with the stop line last, and both count one section's records. Both
-commands load the plan's harness file, so its manifest pins its model.
+done" when no run is pending. A run is exhausted when all 1 + infra_retries attempts
+failed on infra. Only --resume reruns it, with its section's unfinished runs, at most
+RESERVE_USD more. A cap stop exits 4 and an infra stop 3, per section, with the stop
+line last. Both commands load the plan's harness file, so its manifest pins its model.
 """
 
 # ruff: noqa: T201
@@ -56,8 +54,8 @@ def _run_phase(
     records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
     old, attempts = len(records), 1 + runner.harness.infra_retries
     failed = Counter(r.run_id for r in records if r.infra_error)
-    stuck = {i for i, n in failed.items() if n >= attempts and not resume}
-    done = stuck | {r.run_id for r in records if r.infra_error is None}
+    done = {i for i, n in failed.items() if n >= attempts and not resume}
+    done |= {r.run_id for r in records if r.infra_error is None}
     if resume:
         place = phase.sections.index(resume) + 1
     elif left := plans.pending_runs(planned, done):
@@ -68,7 +66,7 @@ def _run_phase(
     reserve = phase.model_copy(update=spend)
     section = [s for s in planned if s.replicate == place]
     check()
-    runner.run_all(plans.pending_runs(section, stuck), on_record=check)
+    runner.run_all(plans.pending_runs(section, done), on_record=check)
     print(f"section done: {phase.name} {phase.sections[place - 1]}")
     return True
 
@@ -113,8 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name)
         command.add_argument("--plan", type=Path, required=True)
         command.set_defaults(func=func)
-        if name == "run":
-            command.add_argument("--resume", metavar="SECTION")
+    sub.choices["run"].add_argument("--resume", metavar="SECTION")
     return parser
 
 

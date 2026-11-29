@@ -13,8 +13,7 @@ that already have a finished record.
 
 cap_stop and infra_stop read one section's run records. Each gives the reason to
 stop as one line, or None. A record with infra_error set is an F1 attempt, as the
-runner writes it under the rule in pharma_eval.agent.infra. A resume of one section
-may spend at most RESERVE_USD, on top of the section's own cap.
+runner writes it under the rule in pharma_eval.agent.infra.
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 INFRA_MIN = 2
 INFRA_SHARE = 10  # the infra limit is a tenth of the planned runs, rounded down
 F1_IN_A_ROW = 3
-RESERVE_USD = 50
+RESERVE_USD = 50  # the most a resume of one section spends, on top of its cap
 
 
 def _unique[T](values: list[T]) -> list[T]:
@@ -144,8 +143,7 @@ def cap_stop(phase: Phase, records: Iterable[RunRecord], replicate: int) -> str 
 def infra_stop(
     planned: int, records: Iterable[RunRecord], attempts_per_run: int, replicate: int
 ) -> str | None:
-    """Why section replicate, of planned runs, stops on infra errors. records: its
-    attempts in run order, among others."""
+    """Why section replicate, of planned runs, stops on its infra attempts in order."""
     records = [r for r in records if r.replicate == replicate]
     limit = max(INFRA_MIN, planned // INFRA_SHARE)
     if (failed := sum(1 for r in records if r.infra_error)) >= limit:

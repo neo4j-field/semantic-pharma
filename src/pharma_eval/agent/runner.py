@@ -9,8 +9,7 @@ Layout under eval/results/<batch>/:
 - raw/<run_id>.jsonl          start, model, tool and end events in the original style
 
 A run that fails for an infra reason gets a record with infra_error set, the error
-class and its message, and the cost of the model calls answered before the failure.
-pharma_eval.agent.infra decides what counts. The runner tries
+class and its message. pharma_eval.agent.infra decides what counts. The runner tries
 the same spec again, with the same seed and replicate, up to harness.infra_retries
 more times, and a restart runs the ones whose last attempt still failed. Every
 attempt stays in runs.jsonl, so the report can count them. A retry's
@@ -81,12 +80,12 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
 
 @dataclass
 class _Metered:
-    """The model client, adding up the usage of each call it answered."""
+    """The model client, summing its answered calls' usage for an attempt that fails."""
 
     llm: LLMClient
     usage: Usage = field(default_factory=Usage)
 
-    def create(self, **request: Any) -> LLMResponse:
+    def create(self, **request: Any) -> LLMResponse:  # noqa: ANN401
         self.usage.add((response := self.llm.create(**request)).usage)
         return response
 

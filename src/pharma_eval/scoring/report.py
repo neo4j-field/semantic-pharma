@@ -552,15 +552,13 @@ def _sql_tables(rows: Rows) -> list[str]:
 
 
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
-    """The go rules section, per plan section with records in d, labelled "<phase>
-    <section>", and a line per failed rule. The manifest hash is the sha256 of its
-    bytes, as pharma-bench run reads it. Each rule reads only that section's planned
-    runs and records.
+    """The go rules per plan section with records in d, and a line per failed rule. The
+    manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
 
     G1: no infra stop over every attempt, in run order. G2: every planned run has a
-    finished record, so an exhausted run fails it. G3: every run that needs
-    extraction has its extract row. G4, p0 only: the mean cost a run, with the priced
-    extraction usage, is at most $0.37. G6: every attempt records the manifest's hash.
+    finished record. G3: every run that needs extraction has its extract row. G4, p0
+    only: the mean cost a run, with the priced extraction usage, is at most $0.37.
+    G6: every attempt records the manifest's hash.
     """
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
