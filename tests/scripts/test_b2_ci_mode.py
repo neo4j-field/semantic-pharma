@@ -31,6 +31,8 @@ TEST = "tests/scripts/test_b2_watcher.py"
 ON_DISK = {SCRIPT, TEST, "scripts/b2/spec_docs.py", "tests/scripts/test_spec_docs.py"}
 ON_DISK |= {"scripts/b2/launch.py", "scripts/check_ruff_baseline.py"}
 ON_DISK |= {"tests/scripts/test_check_ruff_baseline.py"}
+# No pins and no other test names a script, so only the paths decide.
+TREE = cm.Tree(ON_DISK.__contains__, frozenset, lambda _stem: frozenset())
 
 
 @pytest.mark.parametrize(
@@ -70,11 +72,151 @@ ON_DISK |= {"tests/scripts/test_check_ruff_baseline.py"}
     ],
 )
 def test_classify(branch: str, paths: list[str], want: object) -> None:
-    assert cm.classify(branch, paths, ON_DISK.__contains__) == want
+    assert cm.classify(branch, paths, TREE) == want
+
+
+def test_a_pinned_script_runs_in_full() -> None:
+    tree = cm.Tree(ON_DISK.__contains__, lambda: frozenset({SCRIPT}), TREE.naming)
+    assert cm.classify("op/b3-x", [SCRIPT, TEST], tree) == cm.FULL
+
+
+@pytest.mark.parametrize(
+    ("naming", "want"),
+    [
+        ({TEST}, cm.Mode("light", SCRIPT, TEST)),
+        ({TEST, "tests/scripts/test_b2_launch.py"}, cm.FULL),
+        ({"tests/pharma_data/conftest.py"}, cm.FULL),
+    ],
+)
+def test_a_script_another_test_names_runs_in_full(
+    naming: set[str], want: object
+) -> None:
+    def names(stem: str) -> frozenset[str]:
+        assert stem == "watcher"
+        return frozenset(naming)
+
+    tree = cm.Tree(ON_DISK.__contains__, frozenset, names)
+    assert cm.classify("op/b3-x", [SCRIPT, TEST], tree) == want
+
+
+def test_the_real_tree_reads_the_pins_the_launcher_checks() -> None:
+    launch = _load("launch")
+    pins = {path for _, path in launch.HASH_LINE.findall(launch.APPROVAL.read_text())}
+    assert "scripts/b2/launch.py" in pins
+    assert cm.disk_tree(_REPO).pinned() == pins
 
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+APPROVAL = f"```\n{'a' * 64}  scripts/b2/pinned.py\n```\n"
+BASE = {
+    "docs/b3/approval.md": APPROVAL,
+    "src/core.py": "x = 1\n",
+    "scripts/b2/tool.py": "x = 1\n",
+    "scripts/b2/pinned.py": "x = 1\n",
+    "scripts/b2/shared.py": "x = 1\n",
+    "tests/scripts/test_b2_tool.py": "def test_tool() -> None: ...\n",
+    "tests/scripts/test_b2_pinned.py": "def test_pinned() -> None: ...\n",
+    "tests/scripts/test_b2_shared.py": "def test_shared() -> None: ...\n",
+    "tests/scripts/test_other.py": 'NAME = "scripts/b2/shared.py"\n',
+}
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+
+
+def _branch(root: Path, files: dict[str, str]) -> None:
+    """Commit files on b3, then switch to a new op/b3-x branch."""
+    _git(root, "init", "-q", "-b", "b3")
+    for key, value in (("user.email", "t@example.com"), ("user.name", "t")):
+        _git(root, "config", key, value)
+    _git(root, "config", "commit.gpgsign", "false")
+    _write(root, files)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "base")
+    _git(root, "switch", "-q", "-c", "op/b3-x")
+
+
+def _mode(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> str:
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "change")
+    monkeypatch.chdir(root)
+    assert cm.main(["op/b3-x"]) == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("src", "dst", "test"),
+    [
+        ("src/core.py", "docs/core.py", None),
+        ("src/core.py", "scripts/b2/core.py", "tests/scripts/test_b2_core.py"),
+    ],
+)
+def test_a_rename_counts_its_old_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    src: str,
+    dst: str,
+    test: str | None,
+) -> None:
+    _branch(tmp_path, BASE)
+    (tmp_path / dst).parent.mkdir(parents=True, exist_ok=True)
+    _git(tmp_path, "mv", src, dst)
+    if test is not None:
+        _write(tmp_path, {test: "def test_core() -> None: ...\n"})
+    assert _mode(tmp_path, monkeypatch, capsys) == "mode=full\nscript=\ntest=\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "want"),
+    [
+        (
+            "tool",
+            "mode=light\nscript=scripts/b2/tool.py\ntest=tests/scripts/test_b2_tool.py\n",
+        ),
+        ("pinned", "mode=full\nscript=\ntest=\n"),
+        ("shared", "mode=full\nscript=\ntest=\n"),
+    ],
+)
+def test_main_reads_the_pins_and_the_tests_from_the_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    want: str,
+) -> None:
+    _branch(tmp_path, BASE)
+    _write(tmp_path, {f"scripts/b2/{name}.py": "x = 2\n"})
+    assert _mode(tmp_path, monkeypatch, capsys) == want
+
+
+@pytest.mark.parametrize(
+    ("approval", "error"),
+    [(None, FileNotFoundError), ("no pins\n", ValueError)],
+)
+def test_a_record_with_no_pins_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    approval: str | None,
+    error: type[Exception],
+) -> None:
+    base = dict(BASE)
+    del base["docs/b3/approval.md"]
+    if approval is not None:
+        base["docs/b3/approval.md"] = approval
+    _branch(tmp_path, base)
+    _write(tmp_path, {"scripts/b2/tool.py": "x = 2\n"})
+    with pytest.raises(error):
+        _mode(tmp_path, monkeypatch, capsys)
 
 
 def test_main_diffs_against_the_b3_merge_base(
@@ -123,8 +265,14 @@ def test_b3_yml_runs_for_b3_and_picks_one_mode() -> None:
     for name in ("tests", "light"):
         lead = Path(jobs[name]["defaults"]["run"]["working-directory"])
         assert lead.parts[-3:] == ("projects", "neo4j-field", "semantic-pharma-b3")
+    # The paths reach the shell as quoted env vars, never as inline text.
+    steps = {s["name"]: s for s in jobs["light"]["steps"]}
+    mypy, pytest_ = steps["Mypy on the script"], steps["Its test file"]
+    assert mypy["env"]["SCRIPT"] == "${{ needs.mode.outputs.script }}"
+    assert pytest_["env"]["TEST"] == "${{ needs.mode.outputs.test }}"
+    assert 'mypy "$SCRIPT" < /dev/null' in mypy["run"]
+    assert 'pytest -q "$TEST" < /dev/null' in pytest_["run"]
     light = " ".join(str(s.get("run", "")) for s in jobs["light"]["steps"])
-    assert "mypy ${{ needs.mode.outputs.script }}" in light
-    assert "pytest -q ${{ needs.mode.outputs.test }}" in light
+    assert "${{" not in light
     assert jobs["mypy"]["if"] == "github.ref == 'refs/heads/b3'"
     assert "docs/b3/stages" in str(jobs["mypy"]["steps"])

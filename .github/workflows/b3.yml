@@ -140,12 +140,15 @@ jobs:
           sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
 
       - name: Mypy on the script
-        run: uv run --no-sync mypy ${{ needs.mode.outputs.script }} < /dev/null
+        env:
+          SCRIPT: ${{ needs.mode.outputs.script }}
+        run: uv run --no-sync mypy "$SCRIPT" < /dev/null
 
       - name: Its test file
         env:
           TMPDIR: ${{ runner.temp }}
-        run: uv run --no-sync pytest -q ${{ needs.mode.outputs.test }} < /dev/null
+          TEST: ${{ needs.mode.outputs.test }}
+        run: uv run --no-sync pytest -q "$TEST" < /dev/null
 
   tests:
     name: Tests ${{ matrix.shard }}

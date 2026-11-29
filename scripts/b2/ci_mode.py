@@ -7,14 +7,18 @@ It diffs HEAD against its merge base with b3 and prints `mode=<name>`,
 
 - docs: every changed path is under docs/;
 - light: one Python script under scripts/ changed, alone or with its own test
-  file, tests/scripts/test_<folder>_<name>.py or else tests/scripts/test_<name>.py;
+  file, tests/scripts/test_<folder>_<name>.py or else tests/scripts/test_<name>.py,
+  when docs/b3/approval.md does not pin the script and no other tracked file
+  under tests/ names its stem as a word;
 - full: the b3 tip, an empty diff and every other diff.
 
+A rename counts as a delete of the old path and an add of the new one.
 It needs only the standard library, so CI runs it before uv is set up.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -22,6 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 LEAD_BRANCH = "b3"
+APPROVAL = "docs/b3/approval.md"
+# The same pin line that scripts/b2/launch.py checks.
+PIN_LINE = re.compile(r"^[0-9a-f]{64}  (\S+)$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -37,6 +44,15 @@ class Mode:
 FULL = Mode("full")
 
 
+@dataclass(frozen=True)
+class Tree:
+    """What classify reads from the checkout, called only when it is needed."""
+
+    exists: Callable[[str], bool]
+    pinned: Callable[[], frozenset[str]]
+    naming: Callable[[str], frozenset[str]]
+
+
 def own_tests(script: str) -> list[str]:
     """The test files a script under scripts/ may have, in the order tried."""
     path = PurePosixPath(script)
@@ -46,31 +62,58 @@ def own_tests(script: str) -> list[str]:
     return [f"tests/scripts/{name}" for name in names]
 
 
-def classify(branch: str, paths: list[str], exists: Callable[[str], bool]) -> Mode:
+def classify(branch: str, paths: list[str], tree: Tree) -> Mode:
     if branch == LEAD_BRANCH or not paths:
         return FULL
     if all(p.startswith("docs/") for p in paths):
         return Mode("docs")
     scripts = [p for p in paths if p.startswith("scripts/") and p.endswith(".py")]
-    if len(scripts) != 1 or not exists(scripts[0]):
+    if len(scripts) != 1 or not tree.exists(scripts[0]):
         return FULL
-    test = next((t for t in own_tests(scripts[0]) if exists(t)), None)
-    if test is None or set(paths) - {scripts[0], test}:
+    script = scripts[0]
+    test = next((t for t in own_tests(script) if tree.exists(t)), None)
+    if test is None or set(paths) - {script, test}:
         return FULL
-    return Mode("light", scripts[0], test)
+    # A pinned script, or one another test loads, needs the whole suite.
+    if script in tree.pinned() or tree.naming(PurePosixPath(script).stem) - {test}:
+        return FULL
+    return Mode("light", script, test)
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout
 
 
 def changed_paths(root: Path) -> list[str]:
     """The paths HEAD changes since its merge base with b3. A git failure raises."""
+    base = _git(root, "merge-base", LEAD_BRANCH, "HEAD").strip()
+    return _git(root, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
 
-    def git(*args: str) -> str:
-        done = subprocess.run(
-            ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
-        )
-        return done.stdout
 
-    base = git("merge-base", LEAD_BRANCH, "HEAD").strip()
-    return git("diff", "--name-only", base, "HEAD").splitlines()
+def pinned_paths(root: Path) -> frozenset[str]:
+    """The paths the approval record pins. A missing or empty record raises."""
+    pins = frozenset(PIN_LINE.findall((root / APPROVAL).read_text(encoding="utf-8")))
+    if not pins:
+        raise ValueError(f"{APPROVAL} lists no pinned paths")
+    return pins
+
+
+def tests_naming(root: Path, stem: str) -> frozenset[str]:
+    """The tracked files under tests/ that hold `stem` as a whole word."""
+    word = re.compile(rf"\b{re.escape(stem)}\b".encode())
+    files = _git(root, "ls-files", "-z", "tests").split("\0")
+    return frozenset(f for f in files if f and word.search((root / f).read_bytes()))
+
+
+def disk_tree(root: Path) -> Tree:
+    return Tree(
+        lambda p: (root / p).is_file(),
+        lambda: pinned_paths(root),
+        lambda stem: tests_naming(root, stem),
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -79,7 +122,7 @@ def main(argv: list[str]) -> int:
         return 2
     root = Path.cwd()
     paths = [] if argv[0] == LEAD_BRANCH else changed_paths(root)
-    mode = classify(argv[0], paths, lambda p: (root / p).is_file())
+    mode = classify(argv[0], paths, disk_tree(root))
     sys.stdout.write(mode.lines())
     return 0
 

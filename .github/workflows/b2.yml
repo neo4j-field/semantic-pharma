@@ -28,7 +28,7 @@ name: B2
 
 on:
   push:
-    branches: [b2, "wp/**", "op/**"]
+    branches: [b2, "wp/**", "op/**", "!op/b3-**"]
   workflow_dispatch:
 
 permissions:

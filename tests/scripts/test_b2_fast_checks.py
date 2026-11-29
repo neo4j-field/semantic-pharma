@@ -303,7 +303,9 @@ def test_the_ci_matrix_runs_every_shard() -> None:
 def test_ci_runs_on_b2_builder_and_operator_branches() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
     # YAML reads the bare key `on` as True.
-    assert workflow[True]["push"]["branches"] == ["b2", "wp/**", "op/**"]
+    # GitHub lets a later pattern override an earlier one, so the b3 exclusion
+    # must come after op/**. B3 branches run b3.yml only.
+    assert workflow[True]["push"]["branches"] == ["b2", "wp/**", "op/**", "!op/b3-**"]
 
 
 def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:
