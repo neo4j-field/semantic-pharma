@@ -109,12 +109,10 @@ def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
 
 READ = "SELECT brand_nm FROM pharma_demo.core.product"
 TAKE = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
-HELD = ({"units": 4217}, [])
+HELD, MISS = ({"units": 4217}, []), "0.0 false did not cross"
 COLUMNS = ("score", "verdict", "fact_score", "strict", "policy_break")
 COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_use")
-DONE = "1.0 correct 1.0 1 false - 0 0"
-LOST = "0.0 incorrect 0.0 0 false - 0"
-MISS = "0.0 false did not cross"
+DONE, LOST = "1.0 correct 1.0 1 false - 0 0", "0.0 incorrect 0.0 0 false - 0"
 UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
 TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
@@ -365,17 +363,17 @@ GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "a G
 def test_report_checks_the_go_rules(
     tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Both sections get rows, even with no records, and p9 with none at all gets none.
-    Each broken case fails one rule alone. 2 infra attempts are the limit for 4 runs,
-    and two exhaust a run, so its next record starts a resume. G1 reads the last one
-    on. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    """A section with no records shows its G2 row alone, and p9 with none no rows. Each
+    broken case fails one rule. 2 infra attempts are the limit for 4 runs, two exhaust
+    a run and its next record starts a resume, read on by G1. Only p0 has G4."""
     phase, edit, failed = case
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: HARNESS)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
-    cells = [(s, r, f"{s} {r}" == failed) for s in "ab" for r in rules]
+    of = {"a": rules, "b": ["G2"] if failed == "b G2" else rules}
+    cells = [(s, r, f"{s} {r}" == failed) for s, got in of.items() for r in got]
     want = [[f"| {phase} {s}", r, "FAIL" if f else "PASS"] for s, r, f in cells]
     assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
@@ -384,8 +382,7 @@ def test_report_checks_the_go_rules(
     assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
 
 
-ZERO = [[0]] * 40
-TWENTIETH = [1] + [0] * 19
+ZERO, TWENTIETH, PAIRS = [[0]] * 40, [1] + [0] * 19, [[0, 0]] * 40
 LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
@@ -454,14 +451,12 @@ EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
 EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
 EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
 EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features"
-PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
 ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 22"
 NONE = "|---|---|---|\n| none |  |  |\n\n### Table 22"
-HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
-HOLM = "0.06 0.06 0.06"
+HALF, HOLM = "| W | 40 | 80 | 0.500 [0.500, 0.500] |", "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
 INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
 TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"

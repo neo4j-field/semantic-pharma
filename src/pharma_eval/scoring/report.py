@@ -56,16 +56,14 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
-from pharma_eval.records import FAILURES, Arm, RunRecord, read_runs
+from pharma_eval.records import FAILURES, Arm, read_runs
 from pharma_eval.scoring import scores
 from pharma_eval.scoring.answer_schema import Fact, FactType
 from pharma_eval.scoring.compare import fact_holds
 from pharma_eval.scoring.scoring_files import questions
 
-N_BOOT = 10_000
-SEED = 298_895_000
-ALPHA = 0.05
-H2_MARGIN = 0.10
+N_BOOT, SEED = 10_000, 298_895_000
+ALPHA, H2_MARGIN = 0.05, 0.10
 H2 = 'H2, {}: "{}". The 90% range is [{:.3f}, {:.3f}], against the margin of plus or '
 H2 += "minus {:.2f}."
 H2_ENDS = ("inconclusive", "equivalent", "different", "different but within the margin")
@@ -318,10 +316,9 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     passes = {name: p < ALPHA for name, p in adjusted.items()}
     lines += ["", "## Table 2: paired gaps", ""]
     body = []
-    for name, gap in gaps.items():
-        test = "pass" if passes[name] else "fail"
-        cells = [f"{raw[name]:.4f}", f"{adjusted[name]:.4f}", test, *_wtl(gap)]
-        body.append([name, _estimate(gap, boots[name]).cell(), *cells])
+    for n, gap in gaps.items():
+        cells = [f"{raw[n]:.4f}", f"{adjusted[n]:.4f}", "pass" if passes[n] else "fail"]
+        body.append([n, _estimate(gap, boots[n]).cell(), *cells, *_wtl(gap)])
     header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]
     lines += [*_table([*header, "win", "tie", "loss"], body), ""]
     *h1_names, h2 = gaps
@@ -475,8 +472,7 @@ def _failures(rows: Rows) -> list[str]:
         kept: dict[str, list[float]] = defaultdict(list)
         for r in (r for r in got if r["failure"] != FAILURES[0]):
             kept[r["question"]].append(float(r["strict"]))
-        means = np.array([np.mean(kept[q]) for q in sorted(kept)])
-        cell = _ci(means) if means.size else "-"
+        cell = _ci(np.array([np.mean(kept[q]) for q in sorted(kept)])) if kept else "-"
         body.append([arm, len(got), *counts, f7, quotes, cell, len(kept)])
     head = ["arm", "runs", *FAILURES, "F7", "failed quotes"]
     lines = ["", "## Table 13: failed runs", "", SCORED, ""]
@@ -520,21 +516,18 @@ def _sql_tables(rows: Rows) -> list[str]:
         won = [r for r in got if float(r["strict"]) == 1]
         per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
         tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
-        cells = [_mean(list(map(COST, got))), *per, *tokens]
-        spend.append([arm, len(got), *cells])
-        right = [r["sql_origins"].split(";") for r in won]
+        spend.append([arm, len(got), _mean(list(map(COST, got))), *per, *tokens])
         first = [is_true(r["first_sql_ok"]) for r in got if r["first_sql_ok"]]
         sent = [int(r["sql_queries"]) + int(r["genie_sql_statements"]) for r in got]
         errors = _mean([int(r["sql_errors"]) for r in got])
-        shares = [_mean([o in used for used in right]) for o in ORIGINS]
+        shares = [_mean([o in r["sql_origins"].split(";") for r in won]) for o in ORIGINS]
         quality.append([arm, errors, _mean(sent), _mean(first), *shares, note[arm]])
         old = [int(r["gov04_deprecated"] or 0) > 0 for r in got]
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note[arm]])
-    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
-    lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
-    lines += [*_table([*head, "over-refusal base"], policy), ""]
+    head = ["arm", "runs", "policy break rate", "over-refusal rate", "over-refusal base"]
+    lines = ["", "## Table 6: H4 policy", "", SCORED, "", *_table(head, policy), ""]
     lines += ["## Table 7: H5 cost and time per fully right answer", "", SCORED, ""]
     head = ["arm", "runs", "cost per run", "cost per fully right answer"]
     head += ["time per fully right answer (s)", *(f"{c} per run" for c in SPEND)]
@@ -552,17 +545,6 @@ def _sql_tables(rows: Rows) -> list[str]:
     return lines + _table([*head, "note"], safety)
 
 
-def _last_resume(records: list[RunRecord], attempts: int) -> list[RunRecord]:
-    """The records from the last resume start on, or all of them. Only a resume reruns
-    a run with ``attempts`` infra attempts, so its next record starts a resume."""
-    start, failed = 0, Counter[str]()
-    for i, r in enumerate(records):
-        if failed[r.run_id] >= attempts:
-            start, failed = i, Counter[str]()
-        failed[r.run_id] += r.infra_error is not None
-    return records[start:]
-
-
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
     """The go rules per section of each phase with records in d, and a line per failed
     rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
@@ -570,8 +552,7 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     G1: no infra stop over the attempts since the last resume, in run order. G2: every
     planned run has a finished record. G3: every run that needs extraction has its
     extract row. G4, p0 only: the mean cost a run, with the priced extraction usage, is
-    at most $0.37. G6: every attempt records the manifest's hash.
-    """
+    at most $0.37. G6: every attempt records the manifest's hash."""
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
@@ -582,20 +563,25 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     sections = [(p, n, s) for p in plan.phases for n, s in enumerate(p.sections, 1)]
     for phase, n, section in (s for s in sections if s[0].name in ran):
         tried = [r for r in records if (r.batch, r.replicate) == (phase.name, n)]
+        if not tried:
+            body.append([f"{phase.name} {section}", "G2", "FAIL", NO_RECORDS])
+            continue
         planned = [s for s in planned_runs(phase, asked) if s.replicate == n]
         runs = scores.latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         need = [r.run_id for r in runs if scores.needs_extract(r)]
         bare = [i for i in need if i not in extracts]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]
-        stop = infra_stop(len(planned), _last_resume(tried, attempts), attempts, n)
-        why = {"G1": stop or ""}
-        gap = f"runs {unfinished} have no finished record" if unfinished else ""
-        why["G2"] = gap if tried else NO_RECORDS
+        start, infra = 0, Counter[str]()  # only a resume reruns an exhausted run
+        for i, r in enumerate(tried):
+            if infra[r.run_id] >= attempts:
+                start, infra = i, Counter[str]()
+            infra[r.run_id] += r.infra_error is not None
+        why = {"G1": infra_stop(len(planned), tried[start:], attempts, n) or ""}
+        why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""
         why["G3"] = f"runs {bare} have no row in extract.jsonl" if bare else ""
         if phase.name == P0:
-            spent = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs)
-            mean = spent / (len(runs) or 1)  # a section with no runs spent nothing
+            mean = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs) / len(runs)
             why["G4"] = f"${mean:.4f} a run, over ${P0_MAX}" if mean > P0_MAX else ""
         why["G6"] = f"runs {other} record another manifest_hash" if other else ""
         label = f"{phase.name} {section}"
