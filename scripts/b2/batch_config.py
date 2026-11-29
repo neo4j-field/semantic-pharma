@@ -4,6 +4,7 @@ load() reads the file into a frozen BatchConfig. Folder paths are absolute,
 with ~ expanded. state, records, persona, approval and plan are relative to
 tree. results defaults to <scratch>/results and is never inside tree. stages
 maps each stage name to the allow rules that stage needs, and defaults to none.
+ready lists the live setup items scripts/live/ready.py checks, in order.
 
 Every bad value raises BatchConfigError, one line that names the field.
 """
@@ -13,7 +14,7 @@ from __future__ import annotations
 import importlib.util
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import yaml
 from pydantic import (
@@ -62,6 +63,7 @@ AbsolutePath = Annotated[Path, AfterValidator(_absolute)]
 Module = Annotated[str, AfterValidator(_module)]
 Stage = Annotated[str, AfterValidator(_stage)]
 Rule = Annotated[str, StringConstraints(min_length=1)]
+ReadyItem = Literal["host", "settings", "role_keys", "governance"]
 
 
 class BatchConfig(BaseModel):
@@ -84,6 +86,7 @@ class BatchConfig(BaseModel):
     plan: Path
     modules: tuple[Module, ...]
     stages: dict[Stage, tuple[Rule, ...]] = {}
+    ready: tuple[ReadyItem, ...] = ()
     results: AbsolutePath
 
     @model_validator(mode="before")
