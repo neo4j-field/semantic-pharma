@@ -1,0 +1,53 @@
+id: CQ04
+set: eval
+skill: S5
+platforms: [databricks]
+difficulty: hard
+hop_count: 0
+w_answerable: false
+w_answerable_note: "That a customer means the top-level account of the hierarchy is a business rule in the spec, not in the account table."
+tool_shaped: null
+author: Claude
+role: FIELD_SALES
+purpose: ["account planning"]
+question: "Which customer accounted for the most Lacrivia prescriptions over the last 13 weeks, and how many prescriptions was that?"
+reading: "Lacrivia TRx over the last 13 week-ending dates, by prescriber, rolled up from the prescriber's account through every parent to the top-level account; the top account and its total."
+route_key:
+  tables_of_record:
+    databricks: [pharma_demo.raw_3p.rxt_wkly, pharma_demo.core.product, pharma_demo.core.prescriber, pharma_demo.core.account]
+    fabric: []
+  decoy_tables: []
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+  - name: top_customer
+    type: value
+    tolerance: exact
+    weight: main
+    key_source: sql
+    sql: sql/CQ04.ref.sql
+    prompt: "Which customer does the answer name? Quote it."
+    key: "Riverbend Health System"
+  - name: customer_prescriptions
+    type: value
+    tolerance: {abs: 0}
+    weight: main
+    key_source: sql
+    sql: sql/CQ04.ref-2.sql
+    prompt: "What prescription count does the answer give? Quote it."
+    key: 1763
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.024, ref-2: 0.006}
+misreadings:
+  - sql: sql/CQ04.mis-1.sql
+    fact: top_customer
+    reading: "Ranks the prescriber's own account without rolling up."
+    output: "Riverbend Eye Clinic 1A"
+  - sql: sql/CQ04.mis-2.sql
+    fact: top_customer
+    reading: "Rolls up one level only."
+    output: "Sunridge General Hospital"
+trap_notes: [TN10]
+dropped: true
