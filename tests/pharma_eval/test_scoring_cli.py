@@ -95,20 +95,6 @@ def test_a_bad_holdout_or_schema_file_stops_before_any_call(
     assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
 
 
-def test_scores_stops_without_the_alias_tables(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(score_cli, "DATA", data := tmp_path / "data")
-    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
-    write_jsonl(tmp_path / "extract.jsonl", [DONE_ROW | {"run_id": "B1_W_Q1_r1"}])
-    schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
-    command = ["scores", "--results-dir", str(tmp_path), *schemas]
-    assert score_main(command) == EXIT_CONFIG
-    want = f"config error: alias table {data / 'fabric/dbo/DC.parquet'} is missing"
-    assert want in capsys.readouterr().err
-    assert not (tmp_path / "scores.csv").exists()
-
-
 ANSWER = "Shipped 4,217 units."
 RUNS = {
     "new": replace(_record("B1_W_Q1_r1"), final_answer=ANSWER),

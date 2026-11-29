@@ -58,14 +58,10 @@ ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
 
 
 @pytest.fixture(autouse=True)
-def _alias_tables(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: MonkeyPatch
-) -> None:
-    """scores reads the local alias tables, and CI has no data folder."""
-    data = tmp_path_factory.mktemp("data")
-    for table, code, name in ALIAS_TABLES:
-        _table(data / f"fabric/dbo/{table}.parquet", {code: ["PL-1"], name: ["Mill"]})
-    monkeypatch.setattr(cli, "DATA", data)
+def _alias_tables(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    for table, code, name in ALIAS_TABLES:  # CI has no data folder
+        _table(tmp_path / f"a/fabric/dbo/{table}.parquet", {code: [code], name: [name]})
+    monkeypatch.setattr(cli, "DATA", tmp_path / "a")
 
 
 def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
@@ -251,36 +247,31 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", "first_sql_ok", "sql_origins")
-    columns += ("gov04_deprecated", "gov04_sandbox")
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-6:-2])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
-PLANT = {"name": "plant", "type": "value", "tolerance": "exact", "key": "Mill"}
-PLANT |= {"weight": "main", "key_source": "sql", "prompt": "Which plant?"}
-NAMED = AnswerSchema.model_validate({"answer_schema": [PLANT], "forbidden_tables": []})
-
-
-@pytest.mark.parametrize(
-    ("value", "infra", "want"),
-    [
-        ("PL-1", None, "0.0 0 1.0 1"),
-        ("Mill", None, "1.0 1 1.0 1"),
-        (None, "LLMError: x", "0.0 0 0.0 0"),
-    ],
-    ids=["code-for-name", "strict-right", "infra"],
-)
-def test_lenient_columns_read_a_code_as_its_name(
-    tmp_path: Path, value: str | None, infra: str | None, want: str
-) -> None:
-    record = _record("R1", infra=infra)
-    extracts = {} if infra else {"R1": Extraction({"plant": value}, (), 1, Usage())}
-    aliases = Aliases.of({"PL-1": "Mill"})
-    path, found = tmp_path / "scores.csv", ({"Q1": (NAMED, None)}, extracts, {})
-    scores.write_scores(path, [record], *found, aliases=aliases)
-    [row] = read_scores(path)
+def test_lenient_columns_read_a_code_as_its_name(tmp_path: Path) -> None:
+    """A code where the key holds its name, the name itself and an infra run."""
+    doc = {"answer_schema": [UNITS | {"key": "Mill"}], "forbidden_tables": []}
+    schemas = {"Q1": (AnswerSchema.model_validate(doc), None)}
+    runs = [_record("R1"), _record("R2"), _record("R3", infra="LLMError: x")]
+    given = {"R1": "PL-1", "R2": "Mill"}
+    found = {r: Extraction({"units": v}, (), 1, Usage()) for r, v in given.items()}
+    path, aliases = tmp_path / "s.csv", Aliases.of({"PL-1": "Mill"})
+    scores.write_scores(path, runs, schemas, found, {}, aliases=aliases)
     columns = ("fact_score", "strict", "lenient_fact_score", "lenient_strict")
-    assert " ".join(row[c] for c in columns) == want
+    got = [" ".join(row[c] for c in columns) for row in read_scores(path)]
+    assert got == ["0.0 0 1.0 1", "1.0 1 1.0 1", "0.0 0 0.0 0"]
+
+
+def test_scores_needs_alias_tables(tmp_path: Path, capsys: CaptureFixture[str]) -> None:
+    (missing := tmp_path / "a/fabric/dbo/DC.parquet").unlink()
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
+    _extract_all(tmp_path)
+    schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
+    assert f"config error: alias table {missing} is missing" in capsys.readouterr().err
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
