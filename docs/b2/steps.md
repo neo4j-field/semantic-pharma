@@ -24,6 +24,14 @@
 - **Departures from the plan:** None. The script exits 1 on any key check fail, so its exit 1 here comes from the two expected fails.
 - **Follow-ups:** No question is dropped, so C-8 tags 40 scored questions and 8 dev questions. Tables 15 and 18, the O-25 draw and the gateway check are due before the tag.
 
+## C-8
+
+- **Delivered:** The tag `b2-start` is on b2 e651856, set at 2026-11-29T04:33:58Z. `runs-local/b2/b2-manifest.json` pins that commit, the O-26 run setup and holdout hash `7e9cf917…a87`, which is seq's reseal 2 check. The G5 leak scan on b2 dc9b6d9 hit only GQ11 and CQ04, and CQ04 is dropped. toq found `s-schemas-hash` at dc9b6d9 CLEAN. The four S branches of the pre-tag fix round are all on b2.
+- **Spend:** $0 at C-8 itself. The scan and the manifest made no model call. The pre-tag fix round's one deploy run used warehouse time only.
+- **Rulings and BLKs:** No BLK. daz's 01:33Z ruling held the tag request until the pre-tag review gate was clear. The 01:35Z and 01:37Z rulings allow exactly the two G5 hits and drop CQ04 blind. The 04:20Z rulings put the relaxed parse rule in design O-16 at 6f40bad, put the scoring paths in this file and cleared the gate. The user's go came at 04:36Z, relayed by daz.
+- **Departures from the plan:** The pre-tag review gate and its fix round are not in the plan. daz added them at 01:33Z. The scored set is 39, not 40, after the CQ04 drop. The tag is local only, because the lead pushes only `b2`. The relaxed parse rule adds a secondary report column, fixed before the tag.
+- **Follow-ups:** P0 is running, and its scores and go rules G1 to G4 come next. The unparsed fact scan follows the B2.a scores step, under daz's 03:40Z ruling. The relaxed rescore runs once after B2.b. A B1 rescore needs a holdout folder decision first, under "Later" in the audit log.
+
 ## C-8 pre-tag checks
 
 - **Genie SQL in the run records, 2026-11-29T02:44Z:** The lead checked this from the code on b2 4f9d095, for daz's 02:48Z condition (1). The run records keep Genie's reported SQL in full, with no cut-off. So a later `route.py` fix can rescore H3 and report item 23 offline at $0.
