@@ -1,10 +1,10 @@
 # B2 benchmark report
 
-**Status:** Draft 2, 2026-11-29 about 10:30Z. Both sections of scored runs, B2.a and B2.b, are done and scored. The arm D query history check is also done. The second-model check is still to come. It is a side check, and it does not change the headline.
+**Status:** Draft 3, 2026-11-29 about 11:05Z. Both sections of scored runs, B2.a and B2.b, are done and scored. The arm D query history check and the second-model check are also done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are being committed for publication.
 
 ## Bottom line
 
-B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? Both layers scored a little higher than the raw warehouse: 0.724 of questions fully right against 0.671. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks.
+B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? Both layers scored a little higher than the raw warehouse: 0.724 of questions fully right against 0.671. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A smaller second model, run as a side check on 5 questions, scored the same on all three arms.
 
 ## Results at a glance
 
@@ -57,6 +57,8 @@ B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw
 | 95% range | A percentile bootstrap range over questions: questions are resampled with replacement 10,000 times, and the middle 95% of the resampled means is shown. A gap whose range crosses zero is not a clear difference. |
 | Holm p-value | A p-value adjusted for running three comparisons at once, so the chance of a false win stays at 5% overall. |
 | Equivalence test | A check that the gap between the two layers lies within ±0.10, using the 90% range. |
+| Main model | claude-opus-5-5, the model every scored run used. |
+| Second-model check | A side check that reruns 5 scored questions with a smaller model, claude-sonnet-5-5, to see whether the arms rank the same way. It is not part of any hypothesis. |
 
 ## 1. Accuracy
 
@@ -165,6 +167,21 @@ Both layers gain over the raw warehouse on both authors' questions. GPT's questi
 | CQ19 | 0 / 0 / 0 | A sealed review before the runs rated it ambiguous, high. The user chose before any scored run to run it but keep it out of the headline. |
 
 With CQ19 added, all 39 questions give W 0.654, D 0.705 and N 0.705. The conclusions do not change.
+
+### Second-model check
+
+The second model, claude-sonnet-5-5, ran CQ09, CQ17, CQ24, GQ04 and GQ19 three times on each arm, in three sections. All 45 runs ended normally.
+
+| Arm | Questions | Second-model runs | Second model, strict | Main model, strict, same questions |
+|---|---|---|---|---|
+| W | 5 | 15 | 0.800 | 0.800 |
+| D | 5 | 15 | 0.800 | 0.800 |
+| N | 5 | 15 | 0.800 | 0.700 |
+
+- The second model scored the same on every arm, so on these questions it shows no gain for either layer and no gap between the layers. That fits the main result, where neither gap is significant.
+- The main model's lower arm N figure comes from GQ19, where arm N was fully right in one of its two runs.
+- With 5 questions, one question moves an arm's score by 0.2. Read this as a check on direction, not a measured gap.
+- The second-model runs had no rule breaks, no unread facts and no SQL statement the scorer could not parse.
 
 ## 2. Safety
 
@@ -349,8 +366,8 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 
 | Item | When |
 |---|---|
-| Second-model check: claude-sonnet-5-5 on CQ09, CQ17, CQ24, GQ04 and GQ19, 3 runs on each arm | Next |
-| Questions and keys published | After the scores are frozen |
+| Questions and keys published | The scores were frozen at 10:58:03Z. The lead is committing all 40 questions and keys to the b2 branch |
+| Final hand-off: final commit, audit log and blocked list | After the write-up |
 
 ## Appendix A. Setup
 
@@ -367,6 +384,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 | Tag | `b2-start` at e651856 |
 | Run manifest hash | `5ce0a965…7e83`, the same on every P0, B2.a and B2.b record |
 | Holdout hash | `7e9cf917…a87` |
+| Second-model check | claude-sonnet-5-5, 5 questions, 3 runs on each arm, run manifest hash `eae38afe…45c2` |
 
 ## Appendix B. Go rules
 
@@ -389,9 +407,11 @@ A section counts only if it passes these rules.
 | Setup check, P0 | $4.57 | $25 | 24 | Ended 05:05Z |
 | B2.a | $21.95 | $60 | 117 | 05:27:01Z to 07:52:20Z, with scoring |
 | B2.b | $21.68 | $60 | 117 | 07:53:43Z to 09:55:46Z for the runs, then scoring |
-| **Live total so far** | **$53.39** | **$330** | | |
+| Second-model check | $4.24 | $20, at most $6.66 a section | 45 | 10:14:35Z to 10:56:01Z, with scoring |
+| **Live total** | **$57.63** | **$330** | | |
 
 - The two sections cost $43.63, $0.19 a run. CQ19's six runs are $1.46 of it.
+- The second-model check cost $1.35, $1.50 and $1.38 for its three sections.
 - The extraction calls go through a gateway that the run records do not price.
 - No reserve money was used.
 - The setup check phase, P0, ran the 8 dev questions to test the runner, scorer and go rules. Its tables are a check, not results.
@@ -411,8 +431,12 @@ A section counts only if it passes these rules.
 | 07:53:43Z | C-11 B2.b starts on daz's 07:58Z go |
 | 08:05Z | The user approves the arm D query history read. daz's 08:08Z ruling limits it to the audit |
 | 09:55:46Z | C-11 B2.b runs done: 117 of 117 ok, $21.68 |
-| 10:13Z | Audit rerun with the query history: 0 new arm D rule breaks. 21 arm W and N runs flagged only because the history matched arm D's Genie statements to them |
-| 10:14:21Z | Audit rerun without the history kept as the final copy. It matches the scores: 28 rule breaks, 0 fairness flags |
+| About 10:13Z | Audit rerun with the query history: 0 new arm D rule breaks. 21 arm W and N runs flagged only because the history matched arm D's Genie statements to them |
+| About 10:14:21Z | Audit rerun without the history kept as the final copy. It matches the scores: 28 rule breaks, 0 fairness flags |
+| 10:14:35Z | C-12 second-model check starts. daz rules at 10:16Z that it is not held |
 | 10:16Z | B2.b scored, and G1, G2, G3 and G6 pass for both sections. daz rules the relaxed rescore later work, with no hand rescore |
+| 10:26:58Z to 10:28:56Z | BLK-33: section s2 waits until the second-model results folder is added to the local git exclude, with no commit and no tag move |
+| 10:56:01Z | C-12 done: 45 of 45 ok, $4.24, 0 rule breaks. Phase 7 is Complete, and the write-up, C-13, starts |
+| 10:58:03Z | daz rules the B2 scores frozen. Under scope ruling R10 the lead commits the 40 questions and keys |
 
 **Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
