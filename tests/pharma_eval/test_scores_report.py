@@ -21,6 +21,7 @@ from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
+from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.manifest import holdout_sha256
@@ -36,8 +37,11 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring import cli, report, scores, scoring_files
+from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.lenient import ALIAS_TABLES, Aliases
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import read_scores, write_jsonl
 from pharma_semantic.shared import cli_common as common
@@ -45,11 +49,19 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
+from .test_lenient import _table
 from .test_manifest import MANIFEST
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
 ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
+
+
+@pytest.fixture(autouse=True)
+def _alias_tables(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    for table, code, name in ALIAS_TABLES:  # CI has no data folder
+        _table(tmp_path / f"a/fabric/dbo/{table}.parquet", {code: [code], name: [name]})
+    monkeypatch.setattr(cli, "DATA", tmp_path / "a")
 
 
 def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
@@ -235,8 +247,28 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-6:-2])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
+
+
+def test_lenient_columns_read_a_code_as_its_name(tmp_path: Path) -> None:
+    doc = {"answer_schema": [UNITS | {"key": "Mill"}], "forbidden_tables": []}
+    schemas = {"Q1": (AnswerSchema.model_validate(doc), None)}
+    runs = [_record("R1"), _record("R2"), _record("R3", infra="LLMError: x")]
+    given, aliases = {"R1": "PL-1", "R2": "Mill"}, Aliases.of({"PL-1": "Mill"})
+    found = {r: Extraction({"units": v}, (), 1, Usage()) for r, v in given.items()}
+    scores.write_scores(tmp_path / "s", runs, schemas, found, {}, aliases=aliases)
+    columns = ("fact_score", "strict", "lenient_fact_score", "lenient_strict")
+    got = [" ".join(row[c] for c in columns) for row in read_scores(tmp_path / "s")]
+    assert got == ["0.0 0 1.0 1", "1.0 1 1.0 1", "0.0 0 0.0 0"]
+
+
+def test_scores_needs_alias_tables(tmp_path: Path, capsys: CaptureFixture[str]) -> None:
+    (missing := tmp_path / "a/fabric/dbo/DC.parquet").unlink()
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
+    schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
+    assert f"config error: alias table {missing} is missing" in capsys.readouterr().err
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"

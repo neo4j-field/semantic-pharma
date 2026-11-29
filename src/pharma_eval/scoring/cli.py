@@ -41,6 +41,7 @@ from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
+from pharma_eval.scoring.lenient import load_aliases
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
@@ -48,6 +49,7 @@ SCRUB = Path("eval/grader/scrub.yaml")
 DESIGN, C1 = Path("docs/b2/design.md"), Path("docs/b2/c1-rescore.md")
 NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
 PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
+DATA = Path("data")
 EXIT_CAP = 4  # the cap stop code, as pharma_eval.bench.EXIT_CAP, which sits above here
 
 
@@ -146,9 +148,10 @@ def cmd_scores(args: argparse.Namespace) -> int:
     extracts = scores.read_extracts(d / "extract.jsonl")
     audits, h = scores.read_jsonl(d / "audit.jsonl"), args.query_history_csv
     genie = scoring_files.genie_history(d, records, _history_csv(h)) if h else {}
-    found = schemas, extracts, audits
-    rows = scores.write_scores(d / "scores.csv", records, *found, genie=genie)
-    print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
+    found, aliases = (schemas, extracts, audits), load_aliases(DATA)
+    out = d / "scores.csv"
+    rows = scores.write_scores(out, records, *found, genie=genie, aliases=aliases)
+    print(f"wrote {len(rows)} rows to {out}")
     return common.EXIT_OK
 
 
