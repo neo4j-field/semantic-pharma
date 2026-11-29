@@ -1,6 +1,6 @@
 # B3 plan: a reusable operator kit, the post-B2 fixes, and the LangGraph move
 
-**Status:** Approved, rev 3, 2026-11-29. daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. The user answered the section 8 scope question "yes".
+**Status:** Approved, rev 4, 2026-11-29. The revision log at the end holds the history.
 
 ## Summary
 
@@ -41,6 +41,13 @@ B3 runs while B2.a and B2.b finish, in its own worktree and offline. It has thre
 - A generic launcher, watcher and hook set that read the config.
 - Templates for the lead persona, the records, the approval record, the stage report, the brief, the operator sheet and the operator check prompt.
 - One operator playbook, so a new operator session reads one document.
+- A live-readiness check that lists every missing live setup item in one run.
+- A list of allow rules in each stage, checked against the settings before the stage starts.
+- A cheat sheet that is generated from the plan's Stages table.
+- A light CI run for docs-only and single-script fixes, with the full suite on the batch tip.
+- One approvals file per batch that holds the user's exact words and their limits.
+- Run results outside the tree, and a tag-time preflight of the start-of-run checks.
+- Short stage notes, capped status lines, fixed builder report fields and a persona tool list that matches the real tools.
 - A scaffold command that makes a new batch's folders and records from the templates.
 - The LangGraph integration, built offline, if Phase 4 qualifies a model integration.
 
@@ -127,10 +134,35 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Checklist:**
 
 - [ ] **Library check:** Search for a maintained tmux control library, such as `libtmux`, and record the result in the brief. A new dependency needs the user. Without one, tmux calls stay in the allowlisted shell seam.
-- [ ] **Batch config:** One file per batch names the batch, branch, tree and folder paths, tmux sessions, state folder, records folder, persona, approval record, plan path, stage name pattern and optional modules. It is read at one boundary into a typed model, and a bad value refuses to start.
+- [ ] **Batch config:** One file per batch names the batch, branch, tree and folder paths, tmux sessions, state folder, records folder, persona, approval record, plan path, stage name pattern and optional modules. It is read at one boundary into a typed model, and a bad value refuses to start. No other file holds a batch name.
 - [ ] **Generic launcher, watcher and hooks:** They keep every B2 behavior: the fixed session id, the dontAsk mode, the stage stop marker, the resume rate limit, the refusal to run two leads on one session, the hash check against the approval record, and the guard rules. Each behavior has a test. The hooks take their paths and branch from the config.
 - [ ] **The `next` marker fix:** `next` keeps the marker until the resume succeeds.
-- [ ] **Templates:** These cover the lead persona, the `CLAUDE.md` batch section, the approval record, the board, the audit log, `blocked.md`, the brief, the stage report, the operator sheet and its cheat sheet section, and the operator check prompt.
+- [ ] **Templates:** These cover the lead persona, the `CLAUDE.md` batch section, the approval record, the board, the audit log, `blocked.md`, the brief, the stage report, the operator sheet and its cheat sheet section, and the operator check prompt. The operator check prompt is a single template. The kit fills it from the batch config, so no operator edits it by hand for a new batch.
+- [ ] **Live-readiness check:** In B2, each missing live setup item was found on its own: the host, then the role keys, then the grants, then the governance compile. Each gap was a separate stop and ruling. The kit gets one `ready` command instead.
+  - The batch config lists the live setup items a batch needs, such as the host, the settings, the role keys, the grants and the compiled governance file.
+  - `ready` checks every item and prints one line per item with its state and the fix. It never stops at the first gap, and it exits non-zero when any gap is found.
+  - The launcher refuses to start a live stage until `ready` reports no gap for that stage.
+  - It prints no secret or key value, only whether each item is present and valid.
+  - In B3 it is built and tested offline only, with recorded fixtures for every check. Its first live run waits for "After B3".
+  - On `b3`, the guard refuses every live script outright, by the user's ruling of 2026-11-29. Only the user can lift that rule, and a clean `ready` does not lift it.
+- [ ] **Allow rules per stage:** Each stage in the plan's Stages table lists the allow rules it needs. A `rules` command compares that list with the settings files and prints each missing rule. Before a stage starts, the operator runs it and sends the user the exact missing rules in text. The lead then never stalls on a permission prompt partway through the stage. Agents still never edit permission rules.
+- [ ] **Generated cheat sheet:** The plan template gets a Stages table, with one row per stage and step that gives its meaning and state. A `cheat-sheet` command writes the operator sheet's cheat sheet section from that table and the plan status line. A test checks that the committed section matches a fresh build. At each operator check, the operator runs the command, commits the section docs-only on the batch branch and pushes it in the same step. No other session takes part, and no one edits the section by hand. B2's operator sheet on main stays hand-edited until B2 ends.
+- [ ] **Approvals file per batch:** The approval record template gains a "User words" table. Each row holds:
+  - the date and time in UTC;
+  - the user's exact words, quoted;
+  - who relayed them, or "direct";
+  - what the words cover;
+  - their limits, such as a money cap, the steps or files named, and an end point;
+  - what they do not cover.
+  A row is added only from words the user wrote, and the operator checks each new row. The lead names the row when it acts on an approval. The launcher's hash check covers the file. At the switch-over, B3's approval record, `docs/b3/approval.md`, moves to this format, with rows for the 2026-11-29 plan, guard diff and section 8 approvals. `docs/b2/approval.md` is never changed.
+- [ ] **Light CI for small fixes:** A new `.github/workflows/b3.yml` runs for `b3` and `op/b3-*` and uses the b3 folder names. `b2.yml` is not edited. A push whose diff is docs-only gets a fast job: ruff, the format check and the docs checks, with no tests. A push that adds or changes a stage file still gets the stage mypy run. A push that changes one script and its own tests gets a light run: ruff, the format check, mypy on the changed files and the changed tests by node id. Every other push, and the batch tip after each merge batch, gets the full suite. The full suite also runs before every stage end, tag and main merge. A red full suite on the tip blocks further merges until a fix lands. The user approved the new workflow, the docs-only job and the single-script light run, and sees the exact diff before it merges.
+- [ ] **Results outside the tree:** In B2, every phase after the first tripped the tree check, because the results folder name did not match the ignore line. The batch config names a results folder outside the repo by default. The kit's `.gitignore` also ignores the whole in-tree results folder from day one. A test runs the tree check after a fake finished phase and finds it clean.
+- [ ] **Tag-time preflight:** Before a tag, a `preflight` command runs the start-of-run checks twice. The first run uses an empty results folder. The second uses a fake finished phase. Both must pass before the tag.
+- [ ] **Short stage notes:** A stage under an hour, or one that only waited on a block, gets a short note and the stage marker instead of the full stage report. The template holds both forms.
+- [ ] **Capped records:** The plan status line and the board Now line hold only the current state. History goes to a dated revision log or to the audit log. A check warns when either line grows past 400 characters.
+- [ ] **Builder report fields:** The builder agent template has fixed count fields: fast check exit 3s, denied calls, fix rounds and merge commits from the batch branch. The stage report template adds them up.
+- [ ] **Persona tools:** The persona's tool list matches the session's real tools. A test checks each tool and command the persona names against the agent's tools and the allow rules. Read-only `shasum` and `git check-ignore` go in the stage allow-rule list for the user to add. Where a rule is not added, the persona names the substitute.
+- [ ] **One ruling channel:** Rulings reach the lead only by cross-session message, each stamped with `date -u`. Shell input and other channels are never used for a ruling.
 - [ ] **Operator playbook:** One runbook in `docs/runbooks/` holds the operator rules B2 learned:
   - how to send a ruling to the lead pane and confirm it arrived;
   - counting dialog keywords only and never printing pane text;
@@ -140,7 +172,13 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - settling blocks with the failover operator first;
   - user-only questions in a section 8 entry, told in text;
   - the five-step kit-fix flow;
-  - the cheat sheet flow;
+  - running the cheat sheet command at each operator check;
+  - running `rules` before each stage and `ready` before each live stage;
+  - adding a "User words" row only from the user's own words;
+  - passing full 40-hex SHAs to `ci_wait.py`;
+  - treating the shared git common dir, its excludes and its config as operator-only;
+  - learning `ci_wait.py --checked` and `--reviewed` before the first fix round;
+  - reading a background task's output only after it ends;
   - background waits instead of foreground `sleep`;
   - `date -u` for every time label;
   - the hooks-before-sessions rule for a new tree.
@@ -153,6 +191,13 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - The scaffold test passes.
 - The playbook covers each rule above.
 - A test fails if a batch name such as `b2` or `b3` appears in a kit script or hook outside a config or a template.
+- `ready` lists every gap from a recorded fixture with several gaps in one run, and the launcher refuses a live stage while any gap is open.
+- `rules` lists the missing allow rules for a stage from a test settings file.
+- The committed cheat sheet section matches a fresh build.
+- B3's approval record uses the "User words" table.
+- After the user sees the `b3.yml` diff, a docs-only push gets the fast job, a single-script push gets the light run, and the `b3` tip gets the full suite.
+- The tree check is clean after a fake finished phase, and `preflight` passes both of its runs.
+- The persona tool test passes, and the builder and stage report templates carry the count fields.
 
 ## Phase 3: Fix the post-B2 backlog
 
@@ -228,6 +273,7 @@ These start only after the B2 final merge and the user's go, each with a cost es
 - the live Gateway repeat through the framework agent and grader, and the MLflow tracing check;
 - the three-arm pilot in Phases 3 and 4 of `langgraph.md`;
 - the resource-name live checks;
+- the first live run of `ready`;
 - the merge of `b3` into main.
 
 The local exclude lines are removed at the main merge.
@@ -244,17 +290,27 @@ The local exclude lines are removed at the main merge.
 ## Done when
 
 - [ ] B3 runs on the generic kit, and the scaffold test makes a valid `b4` config.
+- [ ] The kit has `ready`, `rules`, `preflight`, the cheat sheet command, the "User words" table and the light CI runs.
 - [ ] The operator playbook is in `docs/runbooks/`.
 - [ ] Every backlog item is merged on `b3` or marked with the reason it waits.
 - [ ] The `b3` copy of `langgraph.md` records the Phase 4 result, and Phase 5's offline items are checked if it passed.
 - [ ] CI is green on the `b3` tip.
 - [ ] B2 ran with no B3 interference. No B3 line appears in the B2 records or logs.
 
+## Revision log
+
+- **Rev 4, approved, 2026-11-29:** olliz wrote rev 4 at the user's request. It adds the B2 workflow lessons from daz and the B2 lead to Phase 2, as the user chose in toq's dialog. It applies toq's review of the first rev 4 draft: 2 high and 3 low findings. The user approved rev 4 in a dialog, and answered the section 8 question on single-script CI "yes".
+- **Rev 3, approved, 2026-11-29:** daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. The user answered the section 8 scope question "yes".
+
 ## Section 8: questions for the user
 
 ### daz
 
 - **Scope of the guard and settings approval, answered yes, 2026-11-29:** Does the user's approval of "the b3 guard and settings diff" also cover retargeting paths and names only in `CLAUDE.md`, `.claude/personas/lead.md` and `.claude/agents/`? The user answered "yes". Any change to those files beyond paths and names still goes back to the user.
+
+### olliz
+
+- **Light CI for single-script fixes, answered yes, 2026-11-29:** The user approved a new `b3.yml` with a fast job for docs-only pushes, and will see its exact diff before it merges. Should a push that changes one script and its own tests also get a light run, with only the changed tests by node id? The user answered "yes" in a dialog. The full suite still runs on the batch tip after each merge batch.
 
 ### toq
 
