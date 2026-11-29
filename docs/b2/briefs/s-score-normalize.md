@@ -50,11 +50,9 @@ src/pharma_eval/scoring/answer_schema.py
 src/pharma_eval/scoring/cli.py
 src/pharma_eval/scoring/scoring_files.py
 src/pharma_eval/scoring/scores.py
-src/pharma_eval/agent/manifest.py
-pyproject.toml
 ```
 
-The last two paths were added at 2026-11-29T02:35Z under Return 1. In `pyproject.toml`, change only the one `ignore_imports` line that ruling names. `wp/s-section-scope` now owns the `wp/s-prompt-shape` test files and the rest of `src/pharma_eval/agent/`, so leave them alone.
+Return 1 added `src/pharma_eval/agent/manifest.py` and `pyproject.toml` at 2026-11-29T02:35Z. Return 2 took them out again at 02:40Z. `wp/s-section-scope` now owns the `wp/s-prompt-shape` test files and the rest of `src/pharma_eval/agent/`, so leave them alone.
 
 **Test file owners, 2026-11-29T02:07Z:** Three branches are open in `tests/pharma_eval/` at once. `wp/s-section-scope` owns `test_plan.py`, `test_bench.py` and `test_scores_report.py`. `wp/s-prompt-shape` owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files. This branch may touch any other file there. Pay for new lines under the pinned eval budgets with cuts in your own files, each keeping its behavior and message text.
 
@@ -86,6 +84,11 @@ size estimate: 320 changed lines. Stop and report at 400.
   - **Budgets:** The pinned budgets stay. Pay for the new lines with cuts in your own files, as before. Rules 4 and 7 add source lines, which gives the 1.2 ratio room for their tests.
   - **Return check:** Run `ci_wait.py ... --checked <the sha of your b2 merge commit>`, because that is the merge the lead asked for.
   - Rule 9 counting empty SQL text as unparsed is fine. Rule 1's stderr line tested with rule 9 is fine.
+- **Return 2, 2026-11-29T02:40Z:** This replaces the rule 4 and rule 7 parts of Return 1.
+  - **Rule 4 is cut from this branch.** The scope fence lets `pyproject.toml` only lose lines, and import-linter's forbidden contract also catches an indirect import, so rule 4 cannot pass without a fence change. The lead logs it under "Later" and tells the operator. Run `git revert --no-edit` on each rule 4 commit since 1f7f4e2, newest first, so `route.py`, `pyproject.toml` and `test_route.py` match b2 again. Do not rebase or reset.
+  - **Rule 7 moves to its own branch,** which starts after `wp/s-section-scope` merges, because a required `--manifest` changes calls in `test_scores_report.py`. Do not build it here.
+  - **This branch ships rules 1, 2, 3, 8 and 9,** as at cdebe91 with the b2 merge 1f7f4e2. The budgets must be flat again, the fence clean and full mypy green.
+  - **Return check:** Run `ci_wait.py ... --checked 1f7f4e216404884c97d2c4b7fe23020135fd2d4c`.
 
 ## Key requirements
 
