@@ -100,9 +100,9 @@ class Runner:
     principals: dict[Role, Principal]
     llm: LLMClient
     as_of: str
-    arms_config: Path = ARMS_CONFIG
     manifest_hash: str = "unknown"
     layer_snapshot: str = "none"  # The compiled layer arm D runs on. Other arms: none.
+    arms_config: Path = ARMS_CONFIG
 
     @property
     def runs_path(self) -> Path:
