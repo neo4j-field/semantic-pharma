@@ -47,7 +47,10 @@ src/pharma_eval/scoring/report.py
 src/pharma_eval/scoring/cli.py
 src/pharma_eval/scoring/answer_schema.py
 eval/plans/c12.yaml
+tests/pharma_eval/test_plan.py
 ```
+
+The test that loads `b2.yaml` is in `tests/pharma_eval/test_plan.py` (at line 92 on b2 a668089). That file is named here because it does not match the source paths above.
 
 ## Docs to update
 
