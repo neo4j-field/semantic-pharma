@@ -39,8 +39,9 @@ check too, against their own hop count.
 Facts: a value key is a number or a text, a set or ranked list key is a list
 and a boolean key is true or false. Only a number value takes {abs: x} or
 {rel: x}, and {abs: 0} needs an integer key or an outermost select of a single
-ROUND(...). A ranked list's query has an outermost ORDER BY whose last sort
-key is the selected column. Key files get this check too.
+ROUND(...). A fact with a unit needs {abs: x} or {rel: x}. A ranked list's
+query has an outermost ORDER BY whose last sort key is the selected column. Key
+files get this check too.
 
 SQL files: each sql or spec fact names its own file under the half's sql/.
 The facts that are not hop facts, main first, use sql/<ID>.ref.sql and then
@@ -439,6 +440,8 @@ def fact_fails(fact: Fact, tree: exp.Expr | None) -> list[str]:
         )
         if not integer and not rounded:
             fails.append("tolerance: {abs: 0} needs an integer key or a ROUND select")
+    if fact.unit is not None and fact.tolerance == "exact":
+        fails.append("unit: needs an abs or rel tolerance")
     if fact.type == "ranked_list" and tree is not None:
         order = tree.args.get("order")
         last = order.expressions[-1].this if order else None
