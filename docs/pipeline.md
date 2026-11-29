@@ -159,14 +159,14 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 ## 6. Score
 
 ```bash
-uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --max-calls <N>
+uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --max-calls <N>
 uv run pharma-score audit --results-dir eval/results/<phase>
-uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder>
-uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --plan <plan>
+uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest>
+uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --plan <plan>
 uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 ```
 
-- **Schemas:** `--schemas` names a folder with one `<qid>.yaml` question file per question. A run whose question has no file stops the command before it writes.
+- **Schemas:** `--schemas` names a folder with one `<qid>.yaml` question file per question, and it must hash to the `holdout_sha256` in the `--manifest` run manifest, or the command stops before it reads a run. A run whose question has no file stops the command before it writes.
 - **Extract:** `extract` runs the blind extractor over each final answer and writes `extract.jsonl`. It calls the AI Gateway for each run that needs it. No other `pharma-score` command calls a model. `--max-calls` is the most runs it may extract. When more runs need it, it stops before the first call. It skips runs already in `extract.jsonl`. It exits 3 when a run's extraction failed, and a rerun picks that run up. `--config-dir` defaults to `eval/config`.
 - **Extract sample:** `extract --sample <plan> --config-dir eval/config/sonnet` extracts again with Sonnet 5.5, for 8 runs per phase, section and arm drawn with the phase seed. It writes `extract-sample.jsonl` and never reads or writes `extract.jsonl`, so no score changes.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
