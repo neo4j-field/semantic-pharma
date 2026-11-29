@@ -477,19 +477,53 @@ LIGHT_LOAD = (
 )
 
 
+def _stage_bullets() -> dict[str, str]:
+    """The Stages bullets of lead.md by name, in order, each on one line."""
+    text = (_ROOT / ".claude/personas/lead.md").read_text()
+    stages = text.split("## Stages", 1)[1].split("## Lead autonomy", 1)[0]
+    bullets = [" ".join(b.split()) for b in stages.split("\n- **")[1:]]
+    return {b.split(":**", 1)[0]: b for b in bullets}
+
+
 def test_the_lead_runs_the_full_suite_only_at_stage_end() -> None:
-    lead = " ".join((_ROOT / ".claude/personas/lead.md").read_text().split())
+    lines = (_ROOT / ".claude/personas/lead.md").read_text().splitlines()
+    lead = " ".join(" ".join(lines).split())
     assert "backstop" not in lead
+    bullets = _stage_bullets()
+    assert next(iter(bullets)) == "Stage-end full run"
     full_run = (
         "Before each stage end, start one full run with `gh workflow run b3.yml"
         " --ref b3`, wait on it with `uv run python scripts/b2/ci_wait.py b3"
         " <b3 tip SHA> --dispatch < /dev/null` in the background, and fix any red"
         " before you write the stage end."
     )
-    assert full_run in lead
-    # The checkpoint and the stop both end a stage, so both name the full run.
-    stages = lead.split("## Stages", 1)[1].split("## Lead autonomy", 1)[0]
-    assert stages.count("the stage-end full run in step 7") == 2
+    bullet = bullets["Stage-end full run"]
+    assert full_run in bullet
+    assert lead.count("gh workflow run") == 1
+    red = (
+        "A red stage-end run blocks only the stage end. Merges go on with their"
+        " light or docs results. Brief a fix branch, merge it, then start a new"
+        " run on the new tip."
+    )
+    assert red in bullet
+    new_tip = (
+        "Start a new run only on a new tip. A rerun of the same SHA is never"
+        " needed, because every fix is a new commit."
+    )
+    assert new_tip in bullet
+    merge = next(ln for ln in lines if ln.startswith("7. **Merge:**"))
+    pointer = (
+        "such as the pins in `docs/b3/approval.md`. A merge gets no full run of"
+        " its own; see Stage-end full run under Stages. Otherwise send the builder"
+    )
+    assert pointer in merge
+    assert "On a red push run on `b3`" in merge
+    assert "On a red run" not in lead
+    # The checkpoint and the stop both end a stage, so both wait for green.
+    green = "the stage-end full run under Stages. When it is green, write"
+    for name in ("Checkpoint", "Stop only to wait"):
+        assert green in bullets[name], name
+    assert "in step 7" not in " ".join(bullets.values()).replace("as in step 7", "")
 
 
 def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
