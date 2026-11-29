@@ -1,0 +1,96 @@
+# Brief: s-score-normalize
+
+**Track:** S, pre-tag item S-1, which is CRITICAL. **Branch:** `wp/s-score-normalize`. **Written:** 2026-11-29T01:41:08Z by the lead.
+
+## Goal
+
+The scorer marks correct answers wrong on every arm. It must be fixed and merged before the C-8 tag. This is a scoring change only, not a layer change.
+
+- **Tolerance facts:** `_matches` in `src/pharma_eval/scoring/compare.py` fails any `Abs` or `Rel` fact whose extracted value is a string. But `_Value` in `src/pharma_eval/scoring/extract.py` allows `str`. So a numeric answer with a unit or a thousands separator scores 0.
+- **Text members:** `_member` does not fold Unicode compatibility forms or Unicode dashes.
+- **Set quotes:** `_quoted` checks a set's quote as one span, so a set listed across lines or in another order fails.
+- **Routes:** `route.py` does not count a metric view read as a read of the metric view's source tables.
+
+Write the fixture tests first, then the code.
+
+## Acceptance rules
+
+1. **Numeric parse:** A fact with an `Abs` or `Rel` tolerance compares as a number.
+   - An int or float value compares as it does now.
+   - A string value goes through one deterministic parse. Strip the whitespace, the thousands separators and a trailing unit word or symbol, and the string must hold exactly one number.
+   - A trailing `%` is read by the fact's declared unit. Add `unit: Literal["percent", "fraction"] | None = None` to `Fact` in `src/pharma_eval/scoring/answer_schema.py`. With `unit: percent`, "12.5%" reads as 12.5. With `unit: fraction`, it reads as 0.125.
+   - **Failure:** The fact fails, and never takes a guessed value, when the string holds no number, holds more than one number, or ends in `%` with no declared unit.
+   - **Name log:** The scores step names each fact that failed to parse in one stderr line per run and fact: `unparsed <run_id> <fact name>`. The line never holds the value, the key or the answer.
+2. **Text fold:** `_member` folds text with `unicodedata.normalize("NFKC", ...)` and maps every Unicode dash character (category `Pd`, plus U+2212 MINUS SIGN) to `-`, before it trims and case-folds.
+3. **Set quotes:** In `_quoted` in `src/pharma_eval/scoring/extract.py`, a `set` or `ranked_list` fact passes the quote check when each member of its value, as text, appears in the answer. Both sides are whitespace-folded and get the rule 2 fold. They are not checked as one span. `value` and `boolean` facts keep the current check.
+4. **Metric view reads:** In `src/pharma_eval/scoring/route.py`, a statement that reads a Databricks metric view also reads that metric view's source tables, for route recall and decoy use.
+   - Take each metric view's source tables from the committed metric view specs. `MetricSpec.source` in `src/pharma_semantic/databricks/metric_specs.py` holds the SQL, so parse it with the same `_tables` helper. Do not add a hand-written list of tables.
+   - If the import contracts in `pyproject.toml` forbid that import, stop and report before you change a contract.
+   - The metric view's own name stays among the tables read.
+5. **Tests:** Use synthetic values in every fixture. Never use a real question, key or answer.
+   - Rule 1 gets one table-driven test. It covers a plain number, a thousands separator, a trailing unit word, `%` with `unit: percent`, `%` with `unit: fraction`, `%` with no unit, two numbers, no number, and the `unparsed` stderr line from the scores step.
+   - Rules 2 to 4 get one table-driven test each. Rule 2 covers an en dash, a minus sign and a full-width letter. Rule 3 covers members on separate lines and members in another order. Rule 4 covers a metric view read that reaches a table of record, and a read that reaches a decoy.
+   - Extend existing tests where one covers the function. Do not add a new test file if an existing one fits.
+6. **Size and scope:**
+   - The eval source line count should not rise. If it must, give the net change in the report, and the lead logs it for the payback after B2.b.
+   - The fast check caps test lines added at 1.2 per source line added.
+   - `scripts/live/` does not change, and nothing under `semantic/` changes.
+
+## Paths
+
+```paths
+src/pharma_eval/scoring/compare.py
+src/pharma_eval/scoring/extract.py
+src/pharma_eval/scoring/route.py
+src/pharma_eval/scoring/answer_schema.py
+src/pharma_eval/scoring/cli.py
+```
+
+## Docs to update
+
+- The module docstrings of `compare.py`, `extract.py` and `route.py`, where the behavior they describe changes.
+- The `answer_schema.py` docstring, for the `unit` field.
+
+## Checks
+
+- `uv run python scripts/b2/fast_checks.py < /dev/null` until it ends with `CLEAN`. Exit 3 means no slot came free, so run it again.
+- `timeout 900 uv run mypy < /dev/null`, after the fast check. Put its last line in the report.
+- `timeout 600 uv run pytest <each test file you change> < /dev/null`.
+- Push `wp/s-score-normalize` and run `uv run python scripts/b2/ci_wait.py wp/s-score-normalize <full 40-hex sha> --worktree <your full worktree path> < /dev/null` in the background. It must exit 0.
+
+size estimate: 250 changed lines. Stop and report at 400.
+
+## Rulings already made
+
+- **Scope:** This branch covers daz's 02:00Z ruling on item S-1, points (1) to (4), settled with toq. It is not a layer change.
+- **The unit field:** No fact has a declared unit today, so this branch adds `unit` with a default of none. Setting it on question files is a sealed question change. Only the lead does that, in the pre-tag fix round, on a daz ruling.
+- **Never guess:** Do not add a regex for one more answer wording. Only the one parse in rule 1 is allowed.
+- **No live call:** The tests use simulated records and synthetic values. Nothing calls a model or a warehouse. The lead runs the offline rescore after the merge.
+- **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks.
+
+## Key requirements
+
+### Keep the plan current
+
+- Only the lead edits the plan. It holds the status of every phase.
+- The lead updates the plan when a phase starts, when a checklist item is done, when a track stops and when a phase ends. Each update carries the time from `date -u`.
+- Adding or removing work changes the scope. The lead decides it and logs the call on the board. A builder reports such a need to the lead in its report.
+- The lead does not start the next phase until the plan shows the current one Complete or Blocked.
+
+### Keep the implementation simple and in scope
+
+- The proposal's section 6 list and section 9 steps are the whole scope. An idea outside them goes in your report as a follow-up, and the lead puts it under "Later" in the audit log.
+- Write the least code that meets the acceptance rules above. A maintained library or stock tool beats hand-written code.
+- Each acceptance rule gets one test. Edge cases of one rule go in one table-driven test.
+- Add no option, flag, setting, abstraction or process that the plan does not name.
+
+## No stalls
+
+- End every script or long command with `< /dev/null`. A stray prompt then gets end of input and exits.
+- Wrap every run that can take more than a minute in `timeout`, for example `timeout 600 uv run pytest tests/pharma_eval/test_compare.py < /dev/null`. Exit code 124 means the run timed out. Report it.
+- The full suite runs only in CI. Run only the test files you change locally.
+- `ci_wait.py` has its own deadline. Run it in the background with no `timeout`.
+- Start shell scripts with `set -euo pipefail`.
+- Never prompt. The launch env sets `GIT_EDITOR=true`, `PAGER=cat`, `GIT_TERMINAL_PROMPT=0` and no gpg signing. Use `-y` flags where a tool asks.
+- If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
+- Do not end your turn while a fast check or `ci_wait.py` you started is still running. Wait for its notice, then send the final report.
