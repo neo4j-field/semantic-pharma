@@ -57,6 +57,11 @@
 - **Paths, daz ruling 04:20Z:** Every `pharma-score extract`, `scores` and `report` step for B2.a and B2.b passes `--schemas /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/schemas --manifest runs-local/b2/b2-manifest.json`, the manifest that `eval/plans/b2.yaml` names. Never pass `runs-local/b2/pilot-manifest.json` or `pilot-manifest-reseal1.json` for these runs.
 - **O-28 extract sample, daz ruling 05:08Z:** After each section is scored, the lead runs one more extract step through `scripts/live/bench.py`, within that section's cap: `pharma-score extract --results-dir eval/results/b2 --schemas /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/schemas --manifest runs-local/b2/b2-manifest.json --max-calls 24 --sample eval/plans/b2.yaml --config-dir eval/config/sonnet`. The draw takes 8 runs per section and arm, so 24 per section. It writes `extract-sample.jsonl` and skips runs already in that file. The draw uses one generator per phase, seeded with the phase seed. A section with no runs yet draws nothing, so the B2.a draw stays the same after B2.b.
 - **Report disclosures, after the runs, daz ruling 05:08Z:** (a) Every run record has `layer_snapshot` set to `none`, so no record carries an arm D or arm N layer hash. The guard is that no layer was redeployed between C-7 and the end of B2.b, and the report says so. (b) Every B2 record has `holdout` set to true, so the runtime holdout check cannot tell scored runs apart. The leak check is G5 at the tag only, and the report says so. Both hold in the P0 records.
+- **Report disclosure, daz ruling 05:18Z:** The fresh sealed review rated GQ24 and GQ15 ambiguous, low. Both stay in the runs and in the headline. The report discloses their low ambiguity and notes that the risk is equal across arms, because every arm gets the same question text.
+
+## C-10
+
+- **Pre-registered before the first B2.a run, daz ruling 05:18Z:** CQ19 stays in the B2.a and B2.b runs on every arm and is scored as usual. It leaves the headline, so the headline counts 38 scored questions, and the report shows CQ19 as its own row. The fresh sealed review rated it ambiguous, high. The same rule is in design O-16. The rest of this note follows when B2.a ends.
 
 ## B-9
 
