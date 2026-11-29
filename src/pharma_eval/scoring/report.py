@@ -35,7 +35,8 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
 - Tables 15 and 18: the two extractions' agreement; c12 strict beside this folder's.
-- Table 25: per arm peak context, metadata and data chars and cost parts; paired gaps.
+- Table 25: per arm peak context, metadata and data chars and cost parts; paired gaps;
+  strict per 1k billed tokens and per dollar; wasted work; r1 and r2 consistency.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -47,7 +48,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -143,6 +144,11 @@ COST_NOTE += "model, not billed cost. In B2, Databricks billed Opus tokens at 1.
 COST_NOTE += "times those prices, per docs/b3/b2-diagnosis.md."
 T25_HEAD = ["arm", "runs", "peak context tokens", "metadata chars", "data chars"]
 T25_HEAD += ["cache write cost", "cache read cost", "output cost", "total cost"]
+RATIOS = "Mean strict per mean 1k billed tokens and per mean dollar, by arm."
+WASTE = "Wasted work per run: failed agent SQL, failed calls that reached no platform, "
+WASTE += "and retried attempts."
+WASTE_HEAD = ["arm", "failed SQL per run", "blocked calls per run", "retries per run"]
+AGREE = "Replicate consistency: the share of questions whose r1 and r2 strict agree."
 
 
 @dataclass(frozen=True)
@@ -281,14 +287,17 @@ def table_18(d: Path, rows: Rows) -> list[str]:
 def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
     """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps."""
     records = {r.run_id: r for r in scoring_files.runs(d)}
+    attempts = Counter(r.run_id for r in read_runs(d / "runs.jsonl"))
     runs: dict[str, tuple[context.RunContext, context.RunCost]] = {}
+    wasted: dict[str, context.Waste] = {}
     for run_id in (row["run_id"] for row in rows):
         if (record := records.get(run_id)) is None:
             raise ConfigError(f"run {run_id} has no record in {d / 'runs.jsonl'}")
         ctx = context.read_context(d / record.raw_path, run_id)
         runs[run_id] = ctx, context.run_cost(ctx.usage, record.model, prices)
+        wasted[run_id] = context.waste(record, ctx, attempts[run_id])
     _, means = _question_means(rows, lambda r: runs[r["run_id"]][1].total)
-    per_arm, by_tool = list[list[Any]](), list[list[Any]]()
+    per_arm, by_tool, ratios, waste, agree = [list[list[Any]]() for _ in range(5)]
     for arm, got in _by_arm(rows).items():  # every arm has runs, as means checks
         pairs = [runs[r["run_id"]] for r in got]
         sizes = [(c.peak_context, c.metadata_chars, c.data_chars) for c, _ in pairs]
@@ -298,12 +307,32 @@ def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
         for tool in sorted({t for c, _ in pairs for t in c.tool_chars}):
             chars = [c.tool_chars.get(tool, 0) for c, _ in pairs]
             by_tool.append([arm, tool, _mean(chars)])
+        strict = np.mean([float(r["strict"]) for r in got])
+        tokens = np.mean([c.billed_tokens for c, _ in pairs]) / 1000
+        cost = np.mean([k.total for _, k in pairs])
+        ratios.append([arm, f"{strict / tokens:.4f}", f"{strict / cost:.4f}"])
+        counts = [astuple(wasted[r["run_id"]]) for r in got]
+        waste.append([arm, *map(_mean, zip(*counts, strict=True))])
+        agree.append([arm, *consistency(got)])
     gaps = [[f"{a} - {b}", _ci(means[a] - means[b])] for a, b in COMPARISONS]
     lines = ["", "## Table 25: context and cost", "", COST_NOTE, ""]
     lines += [*_table(T25_HEAD, per_arm), "", "Result chars per run, by arm and tool."]
     lines += ["", *_table(["arm", "tool", "result chars per run"], by_tool), ""]
     lines += ["Paired cost gaps per run.", ""]
-    return lines + _table(["gap", "mean [95 percent range]"], gaps)
+    lines += [*_table(["gap", "mean [95 percent range]"], gaps), "", RATIOS, ""]
+    lines += [*_table(["arm", "strict per 1k tokens", "strict per dollar"], ratios)]
+    lines += ["", WASTE, "", *_table(WASTE_HEAD, waste), "", AGREE, ""]
+    return lines + _table(["arm", "r1 and r2 agree", "questions with both"], agree)
+
+
+def consistency(got: Rows) -> tuple[str, int]:
+    """The share of questions with an r1 and an r2 row whose strict scores are equal,
+    and the count of such questions. A question with one replicate is left out."""
+    strict: dict[str, dict[str, float]] = defaultdict(dict)
+    for r in got:
+        strict[r["question"]][r["replicate"]] = float(r["strict"])
+    same = [s["1"] == s["2"] for s in strict.values() if {"1", "2"} <= s.keys()]
+    return (f"{np.mean(same):.3f}" if same else "n/a"), len(same)
 
 
 def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
