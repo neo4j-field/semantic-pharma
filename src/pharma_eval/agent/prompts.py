@@ -12,7 +12,7 @@ Changes from the original:
   turned on, so replicates cannot read each other's answers.
 
 Arm K's prompt is arm W's with the shared knowledge files after the tool paragraph,
-less their implementation notes, auditor flags and the items no layer serves yet.
+less implementation notes, auditor flags and the items a layer does not serve yet.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ NEO4J_MEMORY_SENTENCE = (
 )
 
 KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
-# The knowledge items neither layer serves yet, as <section>:<key> patterns.
+# The knowledge items a layer does not serve yet, as <section>:<key> patterns.
 KNOWLEDGE_OPEN_GAPS = frozenset(
     [f"{s}:*" for s in ("platforms", "roles", "standards", "teams")]
     + [f"warehouse_metadata:pharma_demo.core.{t}" for t in ("account", "call_act")]
