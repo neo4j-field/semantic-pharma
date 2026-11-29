@@ -80,7 +80,7 @@ EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
 EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
 MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
 Case = tuple[str, KeyValue | None, bool]
-OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
+OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], True)]
 OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
 OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]

@@ -107,9 +107,9 @@ def log(path: Path, line: str) -> None:
 
 def fact_tree(half: Path, fact: Fact, fabric_only: bool) -> exp.Expr:
     """The fact's parsed query. A missing, broken or unportable one raises, and
-    so does any statement but one read-only query."""
+    so does any statement but one read-only query, a SELECT INTO included."""
     tree, rule = parse_sql(half / fact.sql, fabric_only) if fact.sql else (None, None)
-    if rule is not None or not isinstance(tree, exp.Query):
+    if rule is not None or not isinstance(tree, exp.Query) or tree.args.get("into"):
         raise QueryError(fact.name)
     return tree
 
