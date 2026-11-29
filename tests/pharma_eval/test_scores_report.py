@@ -283,7 +283,7 @@ def _report_args(
         doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
     (d / "m.json").write_text("{}")
-    one = {"name": phase, "sections": ["a"], "questions": ["Q1", "Q2"], "seed": 7}
+    one = {"name": phase, "sections": ["a", "b"], "questions": ["Q1", "Q2"], "seed": 7}
     one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
     doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
     doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
@@ -336,10 +336,17 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
 
+def _both(r: Runs, x: Extracts) -> tuple[Runs, Extracts]:
+    """Section b's runs and rows as well, copies of section a's."""
+    b = [replace(e, run_id=e.run_id.replace("_r1", "_r2"), replicate=2) for e in r]
+    return r + b, x + [e | {"run_id": e["run_id"].replace("_r1", "_r2")} for e in x]
+
+
 USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
-GO: list[Go] = [("p0", lambda r, x: (r, x), "")]
+GO: list[Go] = [("p0", lambda r, x: (r, x), ""), ("p0", _both, "")]
 GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d")] * 2 + r, x), "G1")]
 GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "G2")]
 for p, g in [("p0", "G4"), ("b2a", "")]:
     GO += [(p, lambda r, x: (r, [e | USAGE for e in x]), g)]
 GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
@@ -349,19 +356,24 @@ GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6"
 def test_report_checks_the_go_rules(
     tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Each broken case fails its rule alone, two infra attempts being the limit for 4
-    runs, and the report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
-    (phase, edit, failed), harness = case, HarnessConfig(prices=Prices(1.0, 0, 0, 0))
+    """Each section with records gets its rows, and each broken case fails its rule
+    alone in section a: two infra attempts are the limit for its 4 runs, and one is an
+    exhausted run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes.
+    """
+    phase, edit, failed = case
+    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=0)
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
-    want = [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
+    got = [[r, "FAIL" if r == failed else "PASS"] for r in rules]
+    places = sorted({"ab"[r.replicate - 1] for r in read_runs(tmp_path / "runs.jsonl")})
+    want = [[f"| {phase} {s}", *g] for s in places for g in got]
     assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
     err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
-    assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
+    assert (code, err) == ((1, [f"{phase} a {failed}"]) if failed else (0, []))
 
 
 ZERO = [[0]] * 40

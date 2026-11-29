@@ -91,7 +91,7 @@ def test_plan_file_is_validated(tmp_path: Path, edit: Edit, field: str | None) -
 def test_the_b2_and_c12_plans(root: Path) -> None:
     p0, b2 = load_plan(root / "eval/plans/b2.yaml").phases
     got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2)]
-    assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
+    assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 39, 60)]
     assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(Arm), 1795913405)] * 2
     assert not set(p0.questions) & set(b2.questions)
     [c12] = (plan := load_plan(root / "eval/plans/c12.yaml")).phases
@@ -164,13 +164,14 @@ def test_cap_stop(tmp_path: Path, costs: tuple[float, ...], stops: bool) -> None
 
 
 def _attempts(*runs: str) -> list[RunRecord]:
-    """One run per string and one record per letter: o for a finished attempt,
-    f for an infra attempt. "0:fff" is run 0 again, as a resume runs it."""
+    """One run per string and one record per letter: o for a finished attempt, f for
+    an infra attempt, O and F in section 2. "0:fff" is run 0 again, as a rerun."""
     return [
-        _record(f"run{name or n}", infra="InfraError: down" if letter == "f" else None)
+        replace(_record(f"run{name or n}", infra=infra), replicate=1 + c.isupper())
         for n, run in enumerate(runs)
         for name, _, letters in [run.rpartition(":")]
-        for letter in letters
+        for c in letters
+        for infra in ["InfraError: down" if c in "fF" else None]
     ]
 
 
@@ -183,14 +184,17 @@ def _attempts(*runs: str) -> list[RunRecord]:
         (5, ["fo", "fo"], "limit of 2"),
         (120, ["fff", "fff", "o", "fff"], None),
         (120, ["fff", "fff", "fff"], "3 runs in a row"),
+        (120, ["fff"] * 4, "3 runs in a row"),
+        (120, ["FFF"] * 4 + ["fff", "fff"], None),
         (120, ["fff", "fo", "fff", "fff"], None),
         (120, ["fff", "fff", "0:fff"], None),
         (240, ["fff", "fff", "0:fff", "fff"], "3 runs in a row"),
     ],
 )
 def test_infra_stop(planned: int, runs: list[str], reason: str | None) -> None:
-    """Every earlier attempt counts, so a resume stops at the same check."""
-    got = infra_stop(planned, _attempts(*runs), attempts_per_run=3)
+    """Section 1's earlier attempts count, so a rerun stops at the same check.
+    Section 2's records, in capitals, do not."""
+    got = infra_stop(planned, _attempts(*runs), attempts_per_run=3, replicate=1)
     assert (got is None) is (reason is None)
     if reason is not None:
         assert got is not None and reason in got and "\n" not in got
