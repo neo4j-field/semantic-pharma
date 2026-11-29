@@ -10,7 +10,7 @@ Every item that needs a builder waits on BLK-2 in `docs/b3/blocked.md`.
 
 | # | Item | Owner paths | Size | Test | Tag | Waits on |
 |---|---|---|---|---|---|---|
-| 1 | Go rules: a row for a section with no records, and G1 counts only infra attempts after the last `--resume` | `src/pharma_eval/scoring/report.py` (`go_rules`) | 80 | one table test: empty section shows a FAIL row; a resumed section that passes after the resume passes G1 | D | BLK-2 |
+| 1 | Go rules: a row for a section with no records, and G1 counts only infra attempts after the last `--resume` | `src/pharma_eval/scoring/report.py` (`go_rules`) | 80 | one table test: empty section shows a FAIL row; a resumed section that passes after the resume passes G1 | D | Done 2026-11-29T12:24Z in `go-rules` (`220d173e`) |
 | 2 | Holdout audit gives a useful result when every run is a holdout run | `src/pharma_eval/scoring/holdout_audit.py` | 60 | all-holdout fixture gives a named result, not an empty table | D | BLK-2 |
 | 3 | Records carry the real layer snapshot, not a fixed `none` | `src/pharma_eval/agent/runner.py`, `src/pharma_eval/agent/manifest.py` | 80 | a run record's `layer_snapshot` equals the manifest's snapshot id | D | BLK-2 |
 | 4 | Query-history route fill: scoring reads Genie statements from a recorded query-history file and fills arm D route, decoy, first-SQL and SQL-quality rows for runs with no Genie SQL | `src/pharma_eval/scoring/route.py`, `src/pharma_eval/scoring/cli.py`, `tests/fixtures/` | 300 | recorded fixture: a run with `genie_missing` gets route rows from the file; a run that has SQL keeps its own | D | BLK-2 |

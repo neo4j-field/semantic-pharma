@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-go-rules | Phase 3, backlog 1 (Go rules) | docs/b3/briefs/go-rules.md | src/pharma_eval/scoring/report.py | builder started | - | 0 |
+| op/b3-holdout-audit | Phase 3, backlog 2 (Holdout audit) | docs/b3/briefs/holdout-audit.md | src/pharma_eval/scoring/holdout_audit.py | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -52,3 +52,7 @@ Totals: not measured yet.
 - 2026-11-29T12:10Z `go-rules` stopped before its push: the fast check is NOT CLEAN on the line budget ratchet (`eval src` 7945 -> 7959, budget 3400; `eval tests` 7274 -> 7279, budget 2300). Package `eval` is far over its pinned budgets, so any net growth fails. Ruling for this and every later Phase 3 branch in `eval`: the branch pays for its own lines inside the files it owns, with behavior-preserving cuts the report lists, and gets no budget change (that is a pinned-file edit). Ruling: an empty section shows only its G2 FAIL row. The builder's resume-start limits are accepted: unfinished runs that come before the first exhausted run in a resume count with the earlier call, and a resume with no exhausted run cannot be seen. Sent back to the builder; not a fix round.
 - 2026-11-29T12:12Z BLK-4 closed. toq's `83cf5ad8` re-pins `launch.py`, `watcher.py` and the plan, and pins `b3.yaml` and `batch_config.py`. olliz gave the go on `launch-pin` and the re-pin. The BLK-4 red ruling ends: from here, any red CI on a branch or on `b3` stops merges as usual. `83cf5ad8` changes a test file, so it is not a docs-only move, and I asked the `go-rules` builder to `git merge b3` before its first push. b3 CI on `83cf5ad8` is running.
 - 2026-11-29T12:12Z Process rule from toq: a branch that changes a pinned file (now `launch.py`, `watcher.py`, the plan, `b3.yaml`, `batch_config.py` and the other `approval.md` pins) does not merge until olliz's go. Flow: review APPROVED, then a `blocked.md` entry gives olliz the diff, then the go, the merge, and the re-pin handed to toq. Lead plan ticks are docs that toq re-pins as before. No Phase 3 backlog item in the queue touches a pinned file.
+- 2026-11-29T12:18Z `go-rules` returned at `1958467a`, which holds the `git merge b3` I asked for, `f55347b8`. Fast check CLEAN, +56 -56, no net growth. The return check refused that merge (exit 5), because my send-back named no option. That was a lead error, not a builder fault, and it is not a send-back. Rerun with `--reviewed 1958467a`, the persona's form for an asked merge on a tip with no review yet.
+- 2026-11-29T12:20Z `go-rules` return check ok; CI 46261512663 green at `1958467a`. Reviewer round 0 started.
+- 2026-11-29T12:24Z `go-rules` APPROVED round 0, no nits. `report.py` is not pinned, so it needed no go from olliz. Merged as `220d173e`, and the worktrees and branch are removed. Ruling: the reviewer's Later 1 is the accepted "no exhausted run" limit.
+- 2026-11-29T12:30Z `holdout-audit` brief written (backlog 2). Ruling: with every run a holdout run, the verdict stays PASS, and the summary gets one named line saying no agent input was scanned. Ruling: do not pack unrelated constants just to pay lines, per the `go-rules` review.

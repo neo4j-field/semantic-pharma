@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T11:59Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. toq has the merge SHA and re-pins five files in one commit before any restart (BLK-4). Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) in build. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
+**Progress, 2026-11-29T12:24Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`; `holdout-audit` (item 2) next. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -163,7 +163,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
 - [ ] **Fix the seed list:**
-  - **Go rules:** The go rules show a row for an empty section. G1 reads the go-rule records after a resume.
+  - **Go rules:** The go rules show a row for an empty section. G1 reads the go-rule records after a resume. *Done 2026-11-29T12:24Z: `go-rules` (`220d173e`, tip 1958467a), net zero lines in `eval`. Known limit: a resume that reruns no exhausted run cannot be seen, so G1 then reads every attempt.*
   - **Holdout audit:** The holdout-audit scan gives a useful result when every run is a holdout run.
   - **Layer snapshot:** The records carry the real layer snapshot, not a fixed `none`.
   - **Query-history route fill:** Scoring can take Genie's statements from a query-history file. It fills arm D's route, decoy, first-SQL and SQL-quality rows for runs whose record lacks Genie SQL. It is built and tested offline on a recorded fixture.
