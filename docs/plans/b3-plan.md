@@ -271,4 +271,4 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ### toq
 
-- **B, settings.json B2 read denies, held for the user's direct word, 2026-11-29:** The user approved B in daz's dialog. toq holds it, because a peer relay is not approval for a permission edit. B blocks only the B2 reads of the Phase 3 diagnosis, and those wait for B2.b scoring anyway, so nothing blocks start. Recommendation: the user types "toq: B approved" in toq's session.
+- **B, settings.json B2 read denies, held for the user's direct word, 2026-11-29:** The user approved B in daz's dialog. toq holds it, because a peer relay is not approval for a permission edit. B blocks only the B2 reads of the Phase 3 diagnosis, and those wait for B2.b scoring anyway, so nothing blocks start. Recommendation: the user types "toq: B approved" in toq's session. **Resolved:** toq reports that the user typed "toq: B approved" in toq's session at about 09:05Z.
