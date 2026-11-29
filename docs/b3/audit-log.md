@@ -92,6 +92,7 @@
 - 2026-11-29T16:32Z The pair `extract-cap` (item 16) and `route-metric-views` (item 18) merged as the octopus `72317cde`, the first Pairs merge. Both tips held `43f99288`, and `b3` had moved only by docs outside TESTED_DOCS. `b3` CI 46284422929 is green.
 - 2026-11-29T16:32Z `lenient-wire` (26b) and `parse-compare` (20 and 21, cut) are building. The parse-compare cut drops the "percent" word, the "mg/m²" fold and the empty two-column shape. It keeps scale words, list-not-unparsed, number-against-text, date-against-midnight and SELECT INTO, at about +30/+40, so the Phase 3 count falls by about 25/25.
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
+- 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 
 ## Later
 

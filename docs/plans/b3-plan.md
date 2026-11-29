@@ -366,3 +366,9 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 ### toq
 
 - **Haiku results for metric 8, answered 2026-11-29 about 16:25Z:** daz asked in a dialog: "B3 (toq) wants to compare Haiku against the larger models per arm, using the Haiku results now running. Those results are in main's eval/results/haiku/, which B3 isn't allowed to read. Should I copy them into B3's scratch folder once the batch finishes? Note they cover only 5 questions." The user chose "Copy when done (Recommended)". daz copies the scored results into `semantic-pharma-b3-scratch/haiku-results/`. The copy holds only the result files, with no .env, settings or Codex logs, and never the set-aside `runs-local/haiku/results-s1-34c012f5/`.
+- **Tuned arm D fix 1, the UC context tool, open, logged 2026-11-29T16:37Z for the user's go:** The brief is `docs/b3/briefs/uc-context.md`, branch `op/b3-uc-context`, not started. It is offline tool code with recorded fixtures only, and it needs no redeploy. Arm D gets `uc_get_context`, which takes 1 to 8 object names. One call returns each object's comments, tags and column docs, plus the foreign-key join edges among them and the metric views in the same domain. `arms.yaml` is unchanged, so untuned D keeps its B2 tools.
+  - **Size estimate:** 160 changed lines, about +70 source and +90 test lines in the `semantic` package. That is +90/+110 with the margin.
+  - **Before it can start:** Two rulings for toq and olliz come first.
+    - **The `semantic` budget:** The `semantic` source count is about 11756, against a budget of 5100. The fast check fails any rise, so a raise is needed.
+    - **The input form:** The brief takes object names. A question input, like N's, would need a ranking UC function and a live redeploy, at about +250 lines.
+  - **Correction:** The lead's earlier headroom count put fix 1 in `eval`, at +150/+165. Fix 1 is all in `semantic`, so the `eval` ask without it is `(9050, 8510)`.

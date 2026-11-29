@@ -9,7 +9,7 @@
 
 Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 7790. After the pair, about 8152 and 7480.
 
-**What is left, for tonight's clean stop (16:32Z):** `lenient-wire` and `parse-compare` are building. The metric branches `context-cost`, `context-ratios` and `context-precision` wait on the `eval` budget ask. Item 19 is not briefed. In Phase 4, fix 1's brief is being written for plan section 8, planning only, and the diagnosis waits for seq. See the 16:32Z calls below.
+**What is left, for tonight's clean stop (16:32Z):** `lenient-wire` and `parse-compare` are building. The metric branches `context-cost`, `context-ratios` and `context-precision` wait on the `eval` budget ask. Item 19 is not briefed. In Phase 4, fix 1's brief `uc-context` is in plan section 8 for the user's go. It also needs a `semantic` budget ruling and an input-form ruling from toq and olliz. The diagnosis waits for seq. See the 16:32Z calls below.
 
 ## Calls
 
