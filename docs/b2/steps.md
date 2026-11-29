@@ -95,6 +95,13 @@
 - **Rulings and BLKs:** daz ruled at 10:16Z that C-12 is not held. BLK-33 held s2 from 10:26:58Z to 10:28:56Z, because the untracked c12 results would trip the manifest tree check. daz's ruling, option (a) as in BLK-32, added `/eval/results/c12/` to the main checkout's exclude, with no commit and no tag move.
 - **Departures from the plan:** None.
 
+## R10
+
+- **Frozen at:** 2026-11-29T10:58:03Z, by daz's ruling on R10. The B2 scores are frozen: B2.a, B2.b and C-12, strict only, with the go rules passed and table 18 filled. The O-16 relaxed rescore is post-B2 backlog and does not reopen them.
+- **Delivered:** Commit `3ba062fc52b6827f097caa7011c3fdbf73046cb5` on b2, at 11:06:53Z, copies the sealed `run/` folder into `docs/b2/questions/`. It holds `dev.yaml`, `scored.yaml` and 48 files in `schemas/`, so 50 paths. The lead listed the staged paths before the commit. No live env, credential, transcript or Codex log is in it.
+- **Hash check:** `diff -r` against the sealed `run/` folder is empty. The lead ran `uv run pharma-score scores --results-dir <empty scratch folder> --schemas docs/b2/questions/schemas --manifest runs-local/b2/b2-manifest.json` at $0. It passed its holdout check, so the copied folder hashes to `7e9cf917…a87`, the manifest's `holdout_sha256`. It then stopped on the empty results folder, as expected.
+- **Rulings and BLKs:** No BLK. daz tells quick and toq, because B3 pool authors must not read `docs/b2/questions/`.
+
 ## B-9
 
 - **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.
