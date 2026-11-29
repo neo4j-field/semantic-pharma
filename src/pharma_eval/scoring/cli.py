@@ -9,7 +9,8 @@ pharma-score holdout-audit --results-dir <d>
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
-file per question, and must hash to the holdout_sha256 of the run manifest <m>.
+file per question. The folder that holds <s> must hash to the holdout_sha256 of the
+run manifest <m>.
 report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
 ../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
@@ -90,7 +91,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 
 def _check_schemas(manifest: Path, folder: Path) -> None:
-    """Stops unless the schemas folder hashes to the manifest's holdout_sha256."""
+    """Stops unless the holdout folder hashes to the manifest's holdout_sha256."""
     try:
         want = Manifest.model_validate_json(manifest.read_bytes()).holdout_sha256
     except (OSError, ValidationError) as exc:
@@ -172,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--results-dir", type=Path, required=True)
         files = "folder with one <qid>.yaml question file per question"
         p.add_argument("--schemas", type=Path, required=True, help=files)
-        sha = "run manifest; the --schemas folder must hash to its holdout_sha256"
+        sha = "run manifest; the folder holding --schemas must match its holdout_sha256"
         p.add_argument("--manifest", type=Path, required=True, help=sha)
 
     what = "blind extractor over the final answers; calls the AI Gateway"
@@ -221,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         args.questions = [common.DEFAULT_QUESTIONS]
     try:
         if "manifest" in vars(args):
-            _check_schemas(args.manifest, args.schemas)
+            _check_schemas(args.manifest, args.schemas.resolve().parent)
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
