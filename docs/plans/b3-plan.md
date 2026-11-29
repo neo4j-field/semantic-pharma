@@ -377,6 +377,33 @@ N's `get_context` alone returns 23.7k chars. N is faster because it takes fewer 
 - The metric rows match the B2 baseline table within rounding, or each difference is explained in `docs/b3/b2-diagnosis.md`.
 - The report names each platform cost that no record holds as not measured.
 
+## Next session, first item: the direct Anthropic API
+
+**Status:** Planned, not approved. The user asked on 2026-11-29 just before 20:56Z by toq's clock, relayed by daz: "add that to the b3 plan for the start of the next session". It is the first item of the next session, before the W trial. No builder starts until the user gives the go on the reversal, the key, and the guard and settings change.
+
+**What:** The B3 runner and the scoring extractor would call the Anthropic API directly, in place of the Databricks AI Gateway. One `harness.yaml` switch chooses `gateway` or `anthropic`. The `anthropic` branch makes a plain SDK client with the key from the environment and sends no Databricks request tags. It maps the endpoint name `system.ai.claude-*` to the direct name `claude-*`. A `cli_check` preflight checks the key, and the tests use recorded fixtures.
+
+**Why:** Databricks billed B2's Opus at 1.65 times Anthropic's own price.
+
+**Size:** S for the code, about 150 to 250 lines with tests and 1 to 2 hours to build, plus review and CI. M overall, about 3 to 5 hours, because of the user-only steps. daz sized it, and toq checked it on `b3` at `b68d130e`.
+
+**Points the brief must settle:**
+1. **Scoring extractor:** `scoring/cli.py` builds its extract client through the gateway, with `AnthropicMessagesClient.for_gateway(Gateway.from_env(harness))`. The switch covers it too, about 30 more lines, so the bill does not split across two vendors.
+2. **Offline fence, a MUST:** `tests/conftest.py` patches `Gateway` so tests refuse live clients. The direct client gets the same patch, so no test can make a paid call.
+3. **Model names:** B2 records carry `system.ai.claude-*`, and direct runs carry `claude-*`. Price lookup and the report's per-model rows accept both forms, with one test, so the rows do not split.
+4. **Reversal:** On 2026-11-24 the user moved the harness off `ANTHROPIC_API_KEY` onto the gateway, with usage tracking by request tags. Going direct drops the tags. `platform_cost.py` in `semantic-pharma-b3-scratch/billing/` then loses its per-run model split from Databricks billing. The model share comes from the records' `cost_usd` instead, which becomes the real bill at 1.0x. The warehouse and Genie stay on Databricks billing.
+5. **One route per batch:** The model is the same, but the route changes latency, so the speed metrics move. The W trial, the pilot and the scored batch all use one route. Routes are never mixed inside a batch. B3 against B2 is already descriptive, because the main model moved to Sonnet.
+6. **Saving:** The model is about $115 of the $190 estimate. At 1/1.65 that saves about $45, for about $145 in all. This rests on the unchecked assumption that the Sonnet and Haiku SKUs carry Opus's 1.65x.
+7. **Rate limits and budget:** A live check of the key's org tier limits for Sonnet and Haiku. The batch runs one worker, so it is probably fine. The `eval` source budget is nearly used by `new-arms` and the Haiku fix, so this branch likely needs an `eval` budget ruling from olliz.
+
+**User-only steps:**
+- The go on reversing the 2026-11-24 gateway decision.
+- The API key and its secret handling.
+- The guard and settings change. `gateway.py` keeps the SDK off `ANTHROPIC_API_KEY` on purpose, and the guard is the user's.
+- The paid smoke call.
+
+Then a plan rev and olliz's design review, before any builder.
+
 ## After B3: live steps, each with its own go
 
 These start only after the B2 final merge and the user's go, each with a cost estimate and a cap:
@@ -419,6 +446,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Revision log
 
+- **Rev 10 note, 2026-11-29 about 20:57Z:** At the user's request just before 20:56Z, relayed by daz, toq added "Next session, first item: the direct Anthropic API" as a planned item. It is not approved. It changes no rev 10 decision and starts nothing tonight.
 - **Rev 10, 2026-11-29 about 20:35Z, a smaller B3 benchmark on Sonnet:** The user asked toq: "I'm thinking we run b3 with sonnet instead of opus and keep the comparison with haiku." The user then said "yes let's change b3 benchmark to sonnet and fix the haiku harness", asked whether the design could be trimmed and simplified, and lifted the no-dialog rule for this decision only. The user chose these in toq's dialogs:
   - **Models:** The B3 benchmark runs `claude-sonnet-5-5` as the main model, in place of `claude-opus-5-5`. The weaker model is `claude-haiku-5-5`. The W trial that picks the pool runs on Sonnet. This covers the benchmark runs only, not the agents that build B3.
   - **Arms:** "5: drop G and R". The arms are W, untuned D, tuned D, N and K. G and R leave the design, and `new-arms` drops them before any code.
