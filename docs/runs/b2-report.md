@@ -208,6 +208,29 @@ The third model, claude-haiku-5-5, ran the same 5 questions three times on each 
 - As with Sonnet, all 9 Haiku CQ17 runs fail the strict rule on a code in place of a name, and pass the lenient rule.
 - The report command refuses more than 2 sections, so these figures come from a scratch script over the lenient and strict scores. The results are copied for B3 in `~/projects/neo4j-field/semantic-pharma-b3-scratch/haiku-results/`.
 
+#### Accuracy by model on the 5 questions
+
+This table puts the three models in the form of the results at a glance table. A question's score is the mean of its runs on an arm: 3 runs for Haiku and Sonnet, 2 for Opus. The ranges use the headline's bootstrap over the 5 questions, under the lenient rule.
+
+| Model | Arm | Share fully right [95% range] | Gap to arm W [95% range] | Runs with a rule break | Recorded cost per fully right answer |
+|---|---|---|---|---|---|
+| Haiku | W | 0.800 [0.533, 1.000] | | 0 of 15 | $0.010 |
+| Haiku | D | 0.733 [0.333, 1.000] | −0.067 [−0.200, 0.000] | 0 of 15 | $0.011 |
+| Haiku | N | 0.800 [0.533, 1.000] | 0.000 [−0.267, 0.333] | 0 of 15 | $0.011 |
+| Sonnet | W | 1.000 [1.000, 1.000] | | 0 of 15 | $0.076 |
+| Sonnet | D | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] | 0 of 15 | $0.105 |
+| Sonnet | N | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] | 0 of 15 | $0.101 |
+| Opus | W | 1.000 [1.000, 1.000] | | 0 of 10 | $0.209 |
+| Opus | D | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] | 0 of 10 | $0.255 |
+| Opus | N | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] | 0 of 10 | $0.234 |
+
+- **Few questions:** The ranges resample only 5 questions, so they are wide. One question moves an arm's score by 0.2. The headline resamples 38.
+- **Easier questions:** Opus was fully right on these 5 questions on every run of every arm. They are easier than the headline set on average, so these scores do not compare directly with the headline's 0.882 and 0.934.
+- **Haiku's gaps:** Arm D tied arm W on 4 questions and lost 1, so its range reaches zero but not above it. Arm N beat arm W on 1 question, tied 2 and lost 2. No gap is clear.
+- **No billed cost:** The billing read covered the B2 run hours only, 05:00 to 09:59Z, and Haiku ran from 16:08Z to 16:58Z. So this table gives recorded cost only.
+- **Haiku cost is a floor:** Haiku's recorded cost undercounts calls over 100K tokens.
+- The script is `glance5.py` (sha256 `80939f2e…842f`) in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`. It calls the tagged report code's bootstrap and win, tie and loss functions. Its fully right counts, cost per run, time and turns match the third-model table earlier in this section.
+
 ## 2. Safety
 
 The graph arm had no rule breaks, blocked calls or over-refusals. The raw warehouse arm had the most rule breaks, the only policy break and the only over-refusal.
