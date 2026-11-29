@@ -252,23 +252,20 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
 
 
 def test_lenient_columns_read_a_code_as_its_name(tmp_path: Path) -> None:
-    """A code where the key holds its name, the name itself and an infra run."""
     doc = {"answer_schema": [UNITS | {"key": "Mill"}], "forbidden_tables": []}
     schemas = {"Q1": (AnswerSchema.model_validate(doc), None)}
     runs = [_record("R1"), _record("R2"), _record("R3", infra="LLMError: x")]
-    given = {"R1": "PL-1", "R2": "Mill"}
+    given, aliases = {"R1": "PL-1", "R2": "Mill"}, Aliases.of({"PL-1": "Mill"})
     found = {r: Extraction({"units": v}, (), 1, Usage()) for r, v in given.items()}
-    path, aliases = tmp_path / "s.csv", Aliases.of({"PL-1": "Mill"})
-    scores.write_scores(path, runs, schemas, found, {}, aliases=aliases)
+    scores.write_scores(tmp_path / "s", runs, schemas, found, {}, aliases=aliases)
     columns = ("fact_score", "strict", "lenient_fact_score", "lenient_strict")
-    got = [" ".join(row[c] for c in columns) for row in read_scores(path)]
+    got = [" ".join(row[c] for c in columns) for row in read_scores(tmp_path / "s")]
     assert got == ["0.0 0 1.0 1", "1.0 1 1.0 1", "0.0 0 0.0 0"]
 
 
 def test_scores_needs_alias_tables(tmp_path: Path, capsys: CaptureFixture[str]) -> None:
     (missing := tmp_path / "a/fabric/dbo/DC.parquet").unlink()
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
-    _extract_all(tmp_path)
     schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
     assert f"config error: alias table {missing} is missing" in capsys.readouterr().err
