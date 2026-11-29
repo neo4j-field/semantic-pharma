@@ -9,8 +9,9 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files. It
-exits 1 when a go rule fails, after it writes the whole report.
+report also reads docs/b2/design.md, docs/b2/c1-rescore.md, the parity files,
+extract-sample.jsonl and ../c12/scores.csv. It exits 1 when a go rule fails, after
+it writes the whole report.
 """
 
 from __future__ import annotations
@@ -32,10 +33,7 @@ from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
-from pharma_eval.scoring.scoring_files import (
-    DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
-)
+from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
@@ -135,7 +133,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
-    text = report.build_report(rows, tags, docs, title=title) + "\n".join([*go, ""])
+    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
+    text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     sys.stderr.write("".join(f"{line}\n" for line in failed))
@@ -215,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
         args.questions = [common.DEFAULT_QUESTIONS]
-        if DEFAULT_HOLDOUT_QUESTIONS.exists():
-            args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
+        if (held := scoring_files.DEFAULT_HOLDOUT_QUESTIONS).exists():
+            args.questions.append(held)
     try:
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:

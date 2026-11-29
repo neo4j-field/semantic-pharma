@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pharma_eval.agent.config import ConfigError
 
 KeyValue = bool | int | float | str | date | list[str | int | float | date]
+FactType = Literal["value", "set", "ranked_list", "boolean"]
 
 
 class Abs(BaseModel):
@@ -44,7 +45,7 @@ class Fact(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    type: Literal["value", "set", "ranked_list", "boolean"]
+    type: FactType
     tolerance: Literal["exact"] | Abs | Rel
     weight: Literal["main", "supporting"]
     key_source: Literal["sql", "spec", "policy"]

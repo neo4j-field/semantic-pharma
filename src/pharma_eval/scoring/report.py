@@ -33,6 +33,8 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
+- Table 15: per fact type, how often the two extractions agree on the sampled runs.
+- Table 18: per arm, the second model's strict beside the main model's, same questions.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -46,7 +48,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 import yaml
@@ -56,8 +58,9 @@ from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
 from pharma_eval.records import FAILURES, Arm, read_runs
-from pharma_eval.scoring.answer_schema import Fact
-from pharma_eval.scoring.scores import latest_runs, needs_extract, read_extracts
+from pharma_eval.scoring import scores
+from pharma_eval.scoring.answer_schema import Fact, FactType
+from pharma_eval.scoring.compare import fact_holds
 from pharma_eval.scoring.scoring_files import questions
 
 N_BOOT = 10_000
@@ -126,6 +129,12 @@ NO_ITEM = "No item is listed as one a platform cannot express."
 P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
 GO_HEAD = ["phase", "rule", "result", "reason"]
 Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
+NO_SAMPLE = f"No {scores.SAMPLE_FILE}, so no second extraction to compare."
+C12 = "c12"  # the second-model phase; its results folder sits beside this one
+APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
+NO_C12 = f"No {C12} scores beside this results folder, or this is the {C12} folder."
+T18_HEAD = ["arm", "questions", "second-model runs", "second-model strict"]
+T18_HEAD.append("main-model strict")
 
 
 @dataclass(frozen=True)
@@ -232,6 +241,37 @@ def table_24(listed: Path, parity: Path) -> list[str]:
     lines = _table(list(Gap.model_fields), [list(vars(g).values()) for g in items])
     lines = [*(lines if items else [NO_ITEM]), "", "#### Knowledge neither arm got", ""]
     return lines + _table(["pattern", "open on"], body)
+
+
+def table_15(d: Path, rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
+    """Per fact type, the run and fact pairs of the scored runs with a row in both
+    extract files, and the share whose fact holds under both or under neither."""
+    lines = ["", "## Table 15: extractor agreement", ""]
+    if not (path := d / scores.SAMPLE_FILE).exists():
+        return [*lines, NO_SAMPLE]
+    one, two = scores.read_extracts(d / "extract.jsonl"), scores.read_extracts(path)
+    agree: dict[str, list[bool]] = {t: [] for t in get_args(FactType)}
+    for run, qid in ((r["run_id"], r["question"]) for r in rows if r["run_id"] in two):
+        for fact in tags[qid].answer_schema if run in one else ():
+            held = [fact_holds(fact, e[run].values.get(fact.name)) for e in (one, two)]
+            agree[fact.type].append(held[0] == held[1])
+    body = [[t, len(a), _mean(a)] for t, a in agree.items()]
+    return lines + _table(["fact type", "pairs", "agree"], body)
+
+
+def table_18(d: Path, rows: Rows) -> list[str]:
+    """Per arm, the c12 questions, runs and strict, and this folder's strict on them."""
+    lines = ["", "## Table 18: second-model side comparison", "", APART, ""]
+    path = (d / ".." / C12 / "scores.csv").resolve()
+    if path.parent == d.resolve() or not path.exists():
+        return [*lines, NO_C12]
+    body, main = list[list[Any]](), _by_arm(rows)
+    for arm, got in _by_arm(scores.read_scores(path)).items():
+        asked = {r["question"] for r in got}
+        same = [r for r in main[arm] if r["question"] in asked]
+        means = [_mean([float(r["strict"]) for r in runs]) for runs in (got, same)]
+        body.append([arm, len(asked), len(got), *means])
+    return lines + _table(T18_HEAD, body)
 
 
 def _question_means(
@@ -530,7 +570,7 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     """
     records = read_runs(runs_file := d / "runs.jsonl")
     finished = finished_ids(runs_file)
-    extracts = read_extracts(d / "extract.jsonl")
+    extracts = scores.read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
     manifest = hashlib.sha256(plan.manifest.read_bytes()).hexdigest()
@@ -538,9 +578,10 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     for phase in (p for p in plan.phases if any(r.batch == p.name for r in records)):
         tried = [r for r in records if r.batch == phase.name]
         planned = planned_runs(phase, asked)
-        runs = latest_runs(tried)
+        runs = scores.latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
-        bare = [r.run_id for r in runs if needs_extract(r) and r.run_id not in extracts]
+        need = [r.run_id for r in runs if scores.needs_extract(r)]
+        bare = [i for i in need if i not in extracts]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]
         why = {"G1": infra_stop(len(planned), tried, 1 + config.infra_retries) or ""}
         why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""

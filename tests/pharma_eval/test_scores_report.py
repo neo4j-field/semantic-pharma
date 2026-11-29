@@ -659,8 +659,8 @@ def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> No
         assert "\n".join(report.table_24(one, two)) == want
 
 
-AGREE = "| fact type | pairs | agree |\n|---|---|---|\n| value | 3 | {} |\n| set | 0 | - |"
-AGREE += "\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
+AGREE = "| fact type | pairs | agree |\n|---|---|---|\n| value | 3 | {} |\n"
+AGREE += "| set | 0 | - |\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
 
 
 @pytest.mark.parametrize(("units", "want"), [(4217, "1.000"), (1, "0.667"), (None, "")])
