@@ -180,7 +180,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 5: Recheck and reseal
 
-**Status:** In progress. At 02:11Z, the one live run of `deploy_layers.py` repeated the C-7 deploy on unchanged inputs, under daz's 01:57Z ruling. No layer changed, so there was no governance compile and no Aura reset. The key check gave 45 of 47, with only CQ18 and GQ20 failing and the slowest query at 29.1 s. The reseal holds 39 scored and 8 dev questions. The new holdout hash is `ad043de4…7ee612d12d`, which replaces the C-5 hash. seq is checking the new seal and the applied rewords.
+**Status:** In progress. At 02:11Z, the one live run of `deploy_layers.py` repeated the C-7 deploy on unchanged inputs, under daz's 01:57Z ruling. No layer changed, so there was no governance compile and no Aura reset. The key check gave 45 of 47, with only CQ18 and GQ20 failing and the slowest query at 29.1 s. The reseal holds 39 scored and 8 dev questions. The new holdout hash is `ad043de4…7ee612d12d`, which replaces the C-5 hash. seq's check of the new seal passed on all 4 checks. Undoing the lead's 7 recorded edits reproduces the C-5 hash exactly. No key, tolerance, reading, trap note or prompt changed. Four rewords also refold the question line, inside the question field only.
 
 **Checklist:**
 - [ ] If any layer or shared knowledge changed:
