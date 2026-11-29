@@ -380,7 +380,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     inside = low >= -0.10 and high <= 0.10
     want = report.H2_ENDS[2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
-    assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
+    assert f"The 90 percent range is [{low:.3f}, {high:.3f}]" in text
 
 
 def _infra(*places: int) -> Edit:
@@ -429,8 +429,8 @@ LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
-def _report(strict: Strict) -> str:
-    return build_report(_rows(strict), TAGS, LINES, title="t")
+def _report(strict: Strict, **cells: str) -> str:
+    return build_report([r | cells for r in _rows(strict)], TAGS, LINES, title="t")
 
 
 def _halves(first: list[int], second: list[int]) -> list[list[int]]:
@@ -485,8 +485,11 @@ SIM = {
     "layer_calls": "0 2 - 1 3 0 2",
     "first_data_turn": "- 2 - 1 4 3 2",
 }
-LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
-PART = "partial: 10 arm D cross-source runs have crossing unknown"
+LOWER_OF = "{} of {} arm D runs have no recorded Genie SQL, so arm D's SQL-quality counts"
+LOWER_OF += " are a lower bound"
+PART_OF = "{} of {} arm D cross-source runs have crossing unknown, because their Genie "
+PART_OF += "SQL was not recorded"
+LOWER, PART = LOWER_OF.format(20, 40), PART_OF.format(10, 20)
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality-and-safety by-group-and-author "
 EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
@@ -502,9 +505,9 @@ HALF, HOLM = "| W | 40 | 80 | 0.500 [0.500, 0.500] |", "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
 INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
 TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
-DIFFERENT = '"different". The 90% range is [1.000, 1.000], against the margin of '
-DIFFERENT += "plus or minus 0.10. Arm D leads."
-MARGIN = '"different but within the margin". The 90% range is [0.050, 0.050]'
+DIFFERENT = '"different". The 90 percent range is [1.000, 1.000], against the margin '
+DIFFERENT += "of plus or minus 0.10. Arm D leads."
+MARGIN = '"different but within the margin". The 90 percent range is [0.050, 0.050]'
 # D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
 DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
 DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
@@ -513,7 +516,7 @@ GROUPS = "Question set: Scored.\n\nDescriptive, outside Holm's correction. Some 
 GROUPS += "are small, so no ranges.\n\n| grouping | value | questions | W strict | D "
 GROUPS += "strict | N strict |\n|---|---|---|---|---|---|\n"
 COSTS = f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
-COSTS += "[95% range] |\n|---|---|\n| time (s) | "
+COSTS += "[95 percent range] |\n|---|---|\n| time (s) | "
 COSTS += f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
 COSTS += "|\n| cost per run | 0.150 [0.150, 0.150] |"
 SQLQ = "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
@@ -607,10 +610,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nB2 r1 "
             "minus B2 r2, strict per question.\n\n| arm | questions | second - first "
-            "[95% range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n| D | 40 "
-            f"| {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | 0.000 [0.000, 0.000] |"
-            "\n\nPossible Genie learning [O-23]: arm D drifts between the sections, "
-            "and arms W and N do not.\n\n## Table 13",
+            "[95 percent range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n"
+            f"| D | 40 | {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | "
+            "0.000 [0.000, 0.000] |\n\nPossible Genie learning [O-23]: arm D drifts "
+            "between the sections, and arms W and N do not.\n\n## Table 13",
         ),
         (
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
@@ -624,9 +627,9 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
             "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
             "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
-            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
-            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            "quotes | strict without F1 [95 percent range] | questions |\n|---|---|---"
+            "|---|---|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | "
+            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
             f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
             "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
@@ -660,8 +663,8 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
             "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
             "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
-            "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
-            "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
+            "| arm | fact score [95 percent range] | old score [95 percent range] |\n"
+            "|---|---|---|\n| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
             f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
             f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
         ),
@@ -678,6 +681,19 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
 )
 def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
+
+
+def test_report_spells_out_percent() -> None:
+    assert [line for line in _sim().splitlines() if "%" in line] == []
+
+
+NOTES = [(lambda: _report(CALM, genie_sql_statements="1"), LOWER_OF.format(0, 80))]
+NOTES += [(lambda: _report(CALM), PART_OF.format(0, 40)), (_sim, LOWER), (_sim, PART)]
+
+
+@pytest.mark.parametrize(("produce", "note"), NOTES)
+def test_report_arm_d_notes(produce: Callable[[], str], note: str) -> None:
+    assert f"| {note} |" in produce()
 
 
 DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
