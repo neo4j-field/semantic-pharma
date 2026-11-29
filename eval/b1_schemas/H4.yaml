@@ -1,0 +1,16 @@
+answer_schema:
+  - {name: largest_contributor, type: value, tolerance: exact, weight: main, key_source: spec, key: FG-1002,
+     prompt: "Which finished good does the answer name as needing the most RM-241? Quote it."}
+  - {name: total_required, type: value, tolerance: {rel: 0.01}, weight: main, key_source: spec, key: 2.302675,
+     prompt: "What total RM-241 requirement does the answer give, in BOM quantity units? Quote it."}
+  - {name: required_fg1001, type: value, tolerance: {rel: 0.01}, weight: supporting, key_source: spec, key: 0.79485,
+     prompt: "What RM-241 requirement does the answer give for FG-1001, in BOM quantity units? Quote it."}
+  - {name: required_fg1002, type: value, tolerance: {rel: 0.01}, weight: supporting, key_source: spec, key: 0.8039,
+     prompt: "What RM-241 requirement does the answer give for FG-1002, in BOM quantity units? Quote it."}
+  - {name: required_fg1003, type: value, tolerance: {rel: 0.01}, weight: supporting, key_source: spec, key: 0.40275,
+     prompt: "What RM-241 requirement does the answer give for FG-1003, in BOM quantity units? Quote it."}
+  - {name: required_fg2001, type: value, tolerance: {rel: 0.01}, weight: supporting, key_source: spec, key: 0.170825,
+     prompt: "What RM-241 requirement does the answer give for FG-2001, in BOM quantity units? Quote it."}
+  - {name: required_fg2002, type: value, tolerance: {rel: 0.01}, weight: supporting, key_source: spec, key: 0.13035,
+     prompt: "What RM-241 requirement does the answer give for FG-2002, in BOM quantity units? Quote it."}
+forbidden_tables: []

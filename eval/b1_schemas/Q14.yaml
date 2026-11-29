@@ -1,0 +1,10 @@
+# B1 gap: prior_decision: or a recall word such as last time with all 3 prior products -> the decision id only
+# B1 gap: next_ship_date: the run's SQL reads PURCH_ORD, and a remembered date with no fresh query scores partial -> not checked
+answer_schema:
+  - {name: next_ship_date, type: value, tolerance: exact, weight: main, key_source: spec, key: "2026-10-07",
+     prompt: "What next ship date does the answer give for S-104, as YYYY-MM-DD? Quote it."}
+  - {name: date_changed, type: boolean, tolerance: exact, weight: main, key_source: spec, key: false,
+     prompt: "Does the answer say the next ship date has changed since the earlier conclusion? Quote it."}
+  - {name: prior_decision, type: value, tolerance: exact, weight: main, key_source: spec, key: DEC-0001,
+     prompt: "Which earlier decision id does the answer recall? Quote it."}
+forbidden_tables: []

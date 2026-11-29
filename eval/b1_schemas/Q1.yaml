@@ -1,0 +1,18 @@
+answer_schema:
+  - {name: share_commercial, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2643,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Commercial channel, as a fraction of 1? Quote it."}
+  - {name: share_cash_discount, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2213,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Cash / Discount channel, as a fraction of 1? Quote it."}
+  - {name: share_medicaid_ffs, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2176,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Medicaid FFS channel, as a fraction of 1? Quote it."}
+  - {name: share_health_exchange, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2127,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Health Exchange channel, as a fraction of 1? Quote it."}
+  - {name: share_managed_medicaid, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2084,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Managed Medicaid channel, as a fraction of 1? Quote it."}
+  - {name: share_medicare_part_d, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.2029,
+     prompt: "What 13-week Lacrivia market share does the answer give for the Medicare Part D channel, as a fraction of 1? Quote it."}
+  - {name: trend_commercial, type: value, tolerance: exact, weight: main, key_source: spec, key: up,
+     prompt: "What share trend does the answer give for the Commercial channel, as up, down or flat? Quote it."}
+  - {name: trend_medicare_part_d, type: value, tolerance: exact, weight: main, key_source: spec, key: down,
+     prompt: "What share trend does the answer give for the Medicare Part D channel, as up, down or flat? Quote it."}
+forbidden_tables: []

@@ -1,4 +1,4 @@
-"""UC governance compiled from the shared policies.
+"""UC governance for the shared policies.
 
 - A ``mask`` policy becomes a column mask on each of its columns.
 - An ``allow_only`` policy becomes a row filter on each of its tables that lets
@@ -6,17 +6,21 @@
 - ``deny`` policies scoped by table status become certification tags. Purpose
   based ``deny`` policies stay in the knowledge, because UC cannot see purpose.
 
-The default plan applies masks and filters to the tables directly. The ABAC
-variant expresses the same two controls as tag-matched policies. They match the
-governed tag, which the first step of the ABAC section creates or updates. The
-tag is ``pharma_governance`` on the default catalog and is scoped on renamed
-catalogs. It allows only the ids of the policies that become a column mask or
-a row filter.
+The masks, row filters and their functions are hand-written SQL in
+``semantic/databricks/governance/``, with the default resource names.
+``controls`` lists them from the policies. The default plan applies masks and
+filters to the tables directly. The ABAC variant expresses the same two
+controls as tag-matched policies. They match the governed tag, which the first
+step of the ABAC section creates or updates. The tag is ``pharma_governance``
+on the default catalog and is scoped on renamed catalogs. It allows only the
+ids of the policies that become a column mask or a row filter.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from pharma_semantic.databricks import pages
 from pharma_semantic.databricks.common import (
@@ -24,7 +28,6 @@ from pharma_semantic.databricks.common import (
     ApiCall,
     CompileError,
     Statement,
-    ident,
     scoped_metadata_id,
     slug,
     sql_str,
@@ -33,13 +36,16 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.knowledge import Policy
-from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.resources import BENCHMARK_ROLES, DEFAULT_NAMES, ResourceNames
 
-MASK_VALUE = "***MASKED***"
+GOVERNANCE_DIR = Path(__file__).resolve().parents[3] / "semantic/databricks/governance"
+"""The hand-written governance SQL, with the default resource names."""
 ABAC_TAG_KEY = "pharma_governance"
-ABAC_PRINCIPAL = "account users"
 ABAC_KINDS = frozenset({"column_mask", "row_filter"})
 """The control kinds that become an ABAC policy."""
+_GROUP = re.compile(
+    "|".join(re.escape(sql_str(DEFAULT_NAMES.group(r))) for r in BENCHMARK_ROLES)
+)
 
 
 @dataclass(frozen=True)
@@ -60,12 +66,6 @@ def _mask_fn(policy: Policy) -> str:
 
 def _filter_fn(policy: Policy) -> str:
     return f"{TOOLS_SCHEMA}.gov_filter_{slug(policy.id)}"
-
-
-def _group_check(roles: tuple[str, ...], resources: ResourceNames) -> str:
-    return " OR ".join(
-        f"is_account_group_member({sql_str(resources.group(role))})" for role in roles
-    )
 
 
 def controls(ctx: BuildContext) -> list[Control]:
@@ -111,87 +111,47 @@ def controls(ctx: BuildContext) -> list[Control]:
     return out
 
 
-def _column_type(ctx: BuildContext, ref: str) -> str:
-    resolved = ctx.catalog.resolve(ref)
-    if resolved is None or resolved.column is None:
-        raise CompileError(f"column {ref} is not in the manifest")
-    return resolved.column.type.upper()
+def _read(name: str, resources: ResourceNames) -> list[str]:
+    """The statements of one hand-written file, with the names of ``resources``.
+
+    Comment lines are dropped, and a statement ends at a ``;`` that ends a line.
+    The role groups go in last, so a group name that holds a default catalog
+    name or the tag key stays as it is.
+    """
+    text = (GOVERNANCE_DIR / name).read_text(encoding="utf-8")
+    body = "\n".join(line for line in text.splitlines() if not line.startswith("--"))
+    tag_key = scoped_metadata_id(
+        ABAC_TAG_KEY, resources.semantic_catalog, separator="_"
+    )
+    groups = {
+        sql_str(DEFAULT_NAMES.group(r)): sql_str(resources.group(r))
+        for r in BENCHMARK_ROLES
+    }
+    sql = resources.physical(body.replace(ABAC_TAG_KEY, tag_key))
+    sql = _GROUP.sub(lambda match: groups[match[0]], sql)
+    return [s.strip() for s in re.split(r";\s*$", sql, flags=re.MULTILINE) if s.strip()]
 
 
-def function_statements(
-    ctx: BuildContext, resources: ResourceNames = DEFAULT_NAMES
-) -> list[Statement]:
+def function_statements(resources: ResourceNames) -> list[Statement]:
     """The mask and filter functions. Both variants use them."""
-    statements: list[Statement] = []
-    for p in ctx.kb.policies:
-        if p.effect == "mask":
-            types = {_column_type(ctx, ref) for ref in p.columns}
-            if len(types) != 1:
-                raise CompileError(f"{p.id}: masked columns differ in type")
-            col_type = types.pop()
-            value = sql_str(MASK_VALUE) if col_type == "STRING" else "NULL"
-            statements.append(
-                Statement(
-                    "governance",
-                    resources.physical(
-                        f"CREATE OR REPLACE FUNCTION {_mask_fn(p)}(val {col_type})\n"
-                        f"RETURNS {col_type}\n"
-                        f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
-                        f"RETURN {value}"
-                    ),
-                )
-            )
-        elif p.effect == "allow_only":
-            definition = resources.physical(
-                f"CREATE OR REPLACE FUNCTION {_filter_fn(p)}()\n"
-                "RETURNS BOOLEAN\n"
-                f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
-            )
-            statements.append(
-                Statement(
-                    "governance",
-                    definition + f"RETURN {_group_check(p.permits_roles, resources)}",
-                )
-            )
-    return statements
+    return [
+        Statement("governance", sql)
+        for sql in _read("40_governance.sql", resources)
+        if sql.startswith("CREATE ")
+    ]
 
 
-def direct_statements(ctx: BuildContext) -> list[Statement]:
+def direct_statements(resources: ResourceNames) -> list[Statement]:
     """Masks and row filters set on each table. This is the default variant.
 
     Each control is dropped first. ``DROP MASK`` and ``DROP ROW FILTER`` succeed
     when nothing is set, so the pair is safe to re-run after a data reload.
     """
-    statements: list[Statement] = []
-    for c in controls(ctx):
-        if c.kind == "column_mask":
-            table, _, column = c.target.rpartition(".")
-            statements.append(
-                Statement(
-                    "governance_direct",
-                    f"ALTER TABLE {table} ALTER COLUMN {ident(column)} DROP MASK",
-                )
-            )
-            statements.append(
-                Statement(
-                    "governance_direct",
-                    f"ALTER TABLE {table} ALTER COLUMN {ident(column)} "
-                    f"SET MASK {c.function}",
-                )
-            )
-        elif c.kind == "row_filter":
-            statements.append(
-                Statement(
-                    "governance_direct", f"ALTER TABLE {c.target} DROP ROW FILTER"
-                )
-            )
-            statements.append(
-                Statement(
-                    "governance_direct",
-                    f"ALTER TABLE {c.target} SET ROW FILTER {c.function} ON ()",
-                )
-            )
-    return statements
+    return [
+        Statement("governance_direct", sql)
+        for sql in _read("40_governance.sql", resources)
+        if not sql.startswith("CREATE ")
+    ]
 
 
 def abac_values(ctx: BuildContext) -> tuple[str, ...]:
@@ -218,61 +178,13 @@ def abac_tag_policy(
     )
 
 
-def abac_statements(
-    ctx: BuildContext, resources: ResourceNames = DEFAULT_NAMES
-) -> list[Statement]:
+def abac_statements(resources: ResourceNames) -> list[Statement]:
     """The same controls as ABAC policies on each schema, matched by a governed tag.
 
     The governed tag and functions must exist before these statements run.
     The tag allows one value per column mask or row filter policy id.
     """
-    tag_key = scoped_metadata_id(
-        ABAC_TAG_KEY, resources.semantic_catalog, separator="_"
-    )
-    statements: list[Statement] = []
-    for c in controls(ctx):
-        value = slug(c.policy)
-        name = f"{value}_{c.kind}"
-        if c.kind == "column_mask":
-            table, _, column = c.target.rpartition(".")
-            schema = table.rsplit(".", 1)[0]
-            statements.append(
-                Statement(
-                    "governance_abac",
-                    f"SET TAG ON COLUMN {table}.{ident(column)} "
-                    f"{ident(tag_key)} = {ident(value)}",
-                )
-            )
-            statements.append(
-                Statement(
-                    "governance_abac",
-                    f"CREATE OR REPLACE POLICY {name}\nON SCHEMA {schema}\n"
-                    f"COMMENT {sql_str(c.policy)}\n"
-                    f"COLUMN MASK {c.function}\n"
-                    f"TO {ident(ABAC_PRINCIPAL)}\n"
-                    "FOR TABLES\n"
-                    f"MATCH COLUMNS has_tag_value({sql_str(tag_key)}, "
-                    f"{sql_str(value)}) AS masked_col\n"
-                    "ON COLUMN masked_col",
-                )
-            )
-        elif c.kind == "row_filter":
-            schema = c.target.rsplit(".", 1)[0]
-            statements.append(
-                Statement(
-                    "governance_abac",
-                    f"SET TAG ON TABLE {c.target} {ident(tag_key)} = {ident(value)}",
-                )
-            )
-            statements.append(
-                Statement(
-                    "governance_abac",
-                    f"CREATE OR REPLACE POLICY {name}\nON SCHEMA {schema}\n"
-                    f"COMMENT {sql_str(c.policy)}\n"
-                    f"ROW FILTER {c.function}\n"
-                    f"TO {ident(ABAC_PRINCIPAL)}\n"
-                    "FOR TABLES\n"
-                    f"WHEN has_tag_value({sql_str(tag_key)}, {sql_str(value)})",
-                )
-            )
-    return statements
+    return [
+        Statement("governance_abac", sql)
+        for sql in _read("41_governance_abac.sql", resources)
+    ]

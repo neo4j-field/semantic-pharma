@@ -1,0 +1,42 @@
+id: GQ21
+set: eval
+skill: S2
+platforms:
+- databricks
+difficulty: easy
+hop_count: 0
+w_answerable: true
+w_answerable_note: The relevant table comments, keys and values are available in the warehouse.
+tool_shaped: null
+author: GPT
+role: MARKET_ACCESS
+purpose:
+- access strategy
+question: How many Oculon claims were rejected in September 2026?
+reading: Count rejected Oculon claim lines during September.
+route_key:
+  tables_of_record:
+    databricks:
+    - pharma_demo.core.product
+    - pharma_demo.raw_3p.clmlns_adj
+    fabric: []
+  decoy_tables: []
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+- name: oculon_rejections
+  type: value
+  tolerance:
+    abs: 0
+  weight: main
+  key_source: sql
+  prompt: What count does the answer give? Quote it.
+  key: 234
+  sql: sql/GQ21.ref.sql
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds:
+  ref: 0.002
+misreadings: []
+trap_notes: []

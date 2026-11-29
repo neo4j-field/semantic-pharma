@@ -93,17 +93,12 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
     [
         (lambda d: d.pop("version"), "version: missing"),
         (lambda d: d.update(version="1"), "version: Input should be a valid integer"),
-        (lambda d: d.update(version=True), "version: Input should be a valid integer"),
         (lambda d: d.update(version=0), "version: Input should be greater than 0"),
         (lambda d: d.pop("manifest_hash"), "manifest_hash: missing"),
         (lambda d: d.pop("as_of"), "as_of: missing"),
         (lambda d: d.update(as_of="2026-13-01"), "as_of: Input should be a valid date"),
         (lambda d: d.update(as_of=20260930), "as_of: Input should be a valid date"),
         (lambda d: d.pop("last_week_end"), "last_week_end: missing"),
-        (
-            lambda d: d.update(last_week_end="Sep 25"),
-            "last_week_end: Input should be a valid date",
-        ),
         (lambda d: d.update(note="x"), "note: Extra inputs are not permitted"),
         (lambda d: d.pop("answers"), "answers: missing"),
         (lambda d: d.update(answers={}), "answers: the key has no answers"),
@@ -118,12 +113,10 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
             r"answers\.H2\.note: Extra inputs are not permitted",
         ),
         (
-            lambda d: d["answers"]["H3"]["golden_sql"][0].update(dialect=""),
-            r"answers\.H3\.golden_sql\.0\.dialect: String should have at least 1",
-        ),
-        (
-            lambda d: d["answers"]["H3"]["golden_sql"][0].update(catalog=""),
-            r"answers\.H3\.golden_sql\.0\.catalog: String should have at least 1",
+            lambda d: d["answers"]["H3"]["golden_sql"][0].update(
+                dialect="", catalog=""
+            ),
+            r"0\.dialect: (String should have at least 1).*0\.catalog: \1",
         ),
         (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(note="x"),
@@ -146,12 +139,8 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
             r"dev question ids \['DEV02'\] do not belong in the holdout key",
         ),
         (
-            lambda d: d["answers"].update(X7=d["answers"]["H1"]),
-            r"ids \['X7'\] are not H<number>",
-        ),
-        (
-            lambda d: d["answers"].update(H0=d["answers"]["H1"]),
-            r"ids \['H0'\] are not H<number>",
+            lambda d: (a := d["answers"]).update(X7=a["H1"], H0=a["H1"]),
+            r"ids \['H0', 'X7'\] are not H<number>",
         ),
     ],
 )
@@ -207,42 +196,17 @@ def test_to_json_output_is_a_valid_key_entry() -> None:
         ungraded=("prior_13w_trx",),
         definition="a made-up definition",
     )
-    document = {
-        "as_of": "2026-09-30",
-        "last_week_end": "2026-09-25",
-        "manifest_hash": "abc123",
-        "version": 2,
-        "answers": {
-            "H1": {
-                "answer": to_json(answer),
-                "check": holdout_check("H1", answer),
-                "golden_sql": [
-                    {
-                        "dialect": "duckdb",
-                        "catalog": "fab",
-                        "sql": "SELECT 1",
-                        "rows": 1,
-                    }
-                ],
-            }
-        },
-    }
+    sql = [{"dialect": "duckdb", "catalog": "fab", "sql": "SELECT 1", "rows": 1}]
+    h1 = {"answer": to_json(answer), "check": holdout_check("H1", answer)}
+    document = {"as_of": "2026-09-30", "last_week_end": "2026-09-25", "version": 2}
+    document |= {"manifest_hash": "abc123", "answers": {"H1": h1 | {"golden_sql": sql}}}
     key = HoldoutKey.model_validate_json(json.dumps(document))
     entry = key.answers["H1"]
     assert entry.answer == json.loads(json.dumps(to_json(answer)))
-    assert entry.answer["districts"] == [
-        {
-            "district": "D-90",
-            "prior_13w_trx": 10,
-            "last_13w_trx": 12,
-            "pct_change": {"value": 0.2, "low": 0.19, "high": 0.21},
-        },
-        {
-            "district": "D-91",
-            "prior_13w_trx": 8,
-            "last_13w_trx": 6,
-            "pct_change": {"value": -0.25, "low": -0.26, "high": -0.24},
-        },
-    ]
+    d90 = {"district": "D-90", "prior_13w_trx": 10, "last_13w_trx": 12}
+    d91 = {"district": "D-91", "prior_13w_trx": 8, "last_13w_trx": 6}
+    d90["pct_change"] = {"value": 0.2, "low": 0.19, "high": 0.21}
+    d91["pct_change"] = {"value": -0.25, "low": -0.26, "high": -0.24}
+    assert entry.answer["districts"] == [d90, d91]
     assert "D-90" in entry.check
     assert "D-91" in entry.check

@@ -14,11 +14,8 @@ from pharma_eval.agent.config_common import ConfigError as ConfigError
 from pharma_eval.agent.config_common import _load_yaml
 from pharma_eval.agent.config_common import normalize_host as normalize_host
 from pharma_eval.agent.config_common import require_env as require_env
-from pharma_eval.agent.principals import CREDENTIALS_HINT as CREDENTIALS_HINT
 from pharma_eval.agent.principals import DATABRICKS_AUTH_TYPE as DATABRICKS_AUTH_TYPE
-from pharma_eval.agent.principals import DATABRICKS_HOST_ENV as DATABRICKS_HOST_ENV
 from pharma_eval.agent.principals import DatabricksCredentials as DatabricksCredentials
-from pharma_eval.agent.principals import FabricCredentials as FabricCredentials
 from pharma_eval.agent.principals import Principal as Principal
 from pharma_eval.agent.principals import _unset
 from pharma_eval.agent.principals import load_principals as load_principals
@@ -29,8 +26,6 @@ from pharma_eval.agent.principals import (
     resolve_application_ids as resolve_application_ids,
 )
 from pharma_eval.records import Arm, Role
-from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, Platform
-from pharma_settings.resources import ResourceNames
 
 
 class Service(StrEnum):
@@ -38,7 +33,6 @@ class Service(StrEnum):
 
     DATABRICKS_SQL = "Databricks SQL warehouse"
     GENIE = "Genie"
-    FABRIC_SQL = "Fabric SQL analytics endpoint"
     NEO4J = "Neo4j"
     AI_GATEWAY = "Databricks AI Gateway"
 
@@ -102,35 +96,9 @@ DATABRICKS_ENV_DEFAULTS = MappingProxyType(
         "genie_space_id_env": "PHARMA_GENIE_SPACE_ID",
     }
 )
-FABRIC_SERVER_ENV = "FABRIC_SQL_ENDPOINT"
 # The operator's profile in ~/.databrickscfg. The model calls sign in to the AI
 # Gateway with it.
 DATABRICKS_PROFILE_ENV = "DATABRICKS_CONFIG_PROFILE"
-
-
-class FabricAuth(StrEnum):
-    """How the harness signs in to the Fabric SQL analytics endpoint.
-
-    service_principal signs in as each role's Entra app registration from
-    principals.yaml. azure_cli signs in as the operator's az login for every role.
-    """
-
-    AZURE_CLI = "azure_cli"
-    SERVICE_PRINCIPAL = "service_principal"
-
-
-def parse_fabric_auth(value: object) -> FabricAuth:
-    """The sign-in mode in harness.yaml's fabric.auth. A missing key means
-    service_principal."""
-    if value is None:
-        return FabricAuth.SERVICE_PRINCIPAL
-    try:
-        return FabricAuth(str(value))
-    except ValueError as exc:
-        allowed = ", ".join(mode.value for mode in FabricAuth)
-        raise ConfigError(
-            f"harness.yaml fabric.auth is {value!r}; use one of {allowed}"
-        ) from exc
 
 
 @dataclass(frozen=True)
@@ -145,7 +113,6 @@ class HarnessConfig:
     llm: LLMSettings = field(default_factory=LLMSettings)
     prices: Prices = field(default_factory=Prices)
     databricks: dict[str, str] = field(default_factory=dict)
-    fabric: dict[str, str] = field(default_factory=dict)
     table_catalog: str = "contracts/tables.json"
     describe_sample_rows: int = 3
     # The deployed compile's governance, which the arm D guard checks.
@@ -158,31 +125,18 @@ class HarnessConfig:
         """The env name in harness.yaml's databricks block, or its default."""
         return str(self.databricks.get(key, DATABRICKS_ENV_DEFAULTS[key]))
 
-    @property
-    def fabric_server_env(self) -> str:
-        return str(self.fabric.get("server_env", FABRIC_SERVER_ENV))
-
-    @property
-    def fabric_auth(self) -> FabricAuth:
-        return parse_fabric_auth(self.fabric.get("auth"))
-
     def endpoint_env(self, service: Service) -> tuple[EnvRequirement, ...]:
         """The env names a service's endpoint is read from, without credentials.
 
         Neo4j reads its URI with its credentials, so it has none here.
         """
-        host = (self.databricks_env("host_env"),)
+        name = self.databricks_env
+        host = (name("host_env"),)
         match service:
             case Service.DATABRICKS_SQL:
-                path = (
-                    self.databricks_env("http_path_env"),
-                    self.databricks_env("warehouse_id_env"),
-                )
-                return host, path
+                return host, (name("http_path_env"), name("warehouse_id_env"))
             case Service.GENIE:
-                return host, (self.databricks_env("genie_space_id_env"),)
-            case Service.FABRIC_SQL:
-                return ((self.fabric_server_env,),)
+                return host, (name("genie_space_id_env"),)
             case Service.NEO4J:
                 return ()
             case Service.AI_GATEWAY:
@@ -192,8 +146,7 @@ class HarnessConfig:
         """The bare workspace host from host_env, which may be a host or a URL."""
         env = os.environ if env is None else env
         host_env = self.databricks_env("host_env")
-        host = env.get(host_env)
-        if not host:
+        if not (host := env.get(host_env)):
             raise ConfigError(f"environment variable {host_env} is not set")
         return normalize_host(host)
 
@@ -209,10 +162,8 @@ class HarnessConfig:
         host = self.databricks_host(env)
         path_env = self.databricks_env("http_path_env")
         id_env = self.databricks_env("warehouse_id_env")
-        http_path = env.get(path_env)
-        if not http_path:
-            warehouse_id = env.get(id_env)
-            if not warehouse_id:
+        if not (http_path := env.get(path_env)):
+            if not (warehouse_id := env.get(id_env)):
                 raise ConfigError(f"set {path_env} or {id_env}")
             http_path = WAREHOUSE_HTTP_PATH.format(warehouse_id.strip())
         return DatabricksEndpoint(host=host, http_path=http_path)
@@ -225,16 +176,9 @@ def _retries(value: Any) -> int:
     return retries
 
 
-def _fabric_database(config: dict[str, Any]) -> str:
-    names = ResourceNames.from_env()
-    if os.environ.get("FABRIC_LAKEHOUSE_NAME"):
-        return names.lakehouse
-    return names.render(str(config.get("database", names.lakehouse)))
-
-
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
-    config = HarnessConfig(
+    return HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
         max_turns=int(data.get("max_turns", 25)),
@@ -243,19 +187,12 @@ def load_harness_config(path: Path) -> HarnessConfig:
         llm=LLMSettings(**data.get("llm", {})),
         prices=Prices(**data.get("prices", {})),
         databricks=dict(data.get("databricks", {})),
-        fabric={
-            **data.get("fabric", {}),
-            "database": _fabric_database(data.get("fabric", {})),
-        },
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
         governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
-    # An unknown fabric.auth stops the load, not the first Fabric connection.
-    parse_fabric_auth(config.fabric.get("auth"))
-    return config
 
 
 @dataclass(frozen=True)
@@ -281,9 +218,7 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
         except ValueError as exc:
             raise ConfigError(f"unknown arm {key!r} in {path}") from exc
         tools = tuple(
-            ArmToolConfig(
-                name=str(t["name"]), impl=str(t["impl"]), mirrors=t.get("mirrors")
-            )
+            ArmToolConfig(str(t["name"]), str(t["impl"]), t.get("mirrors"))
             for t in entry.get("tools") or ()
         )
         arms[arm] = ArmConfig(arm=arm, prompt=str(entry["prompt"]), tools=tools)
@@ -294,18 +229,6 @@ Needs = Mapping[Service, frozenset[Role]]
 """Each service a run connects to, with the roles whose principals it signs in as.
 Neo4j signs in with NEO4J_* and the AI Gateway with DATABRICKS_CONFIG_PROFILE,
 whatever the role."""
-
-PLATFORM_SERVICES = MappingProxyType(
-    {Platform.DATABRICKS: Service.DATABRICKS_SQL, Platform.FABRIC: Service.FABRIC_SQL}
-)
-
-BASE_TOOL_PLATFORMS = frozenset(
-    Platform(value)
-    for schema in BASE_TOOL_SCHEMAS.values()
-    for value in schema.input_schema["properties"].get("platform", {}).get("enum", ())
-)
-"""Every platform the model may pick in a base tool call. Every arm has the base
-tools, and describe_table and run_sql run SQL on the platform picked."""
 
 TOOL_IMPL_SERVICES: Mapping[str, frozenset[Service]] = MappingProxyType(
     {
@@ -324,8 +247,9 @@ stops the run, so a new impl cannot skip the credential check."""
 
 
 def arm_services(arm: ArmConfig) -> frozenset[Service]:
-    """The services an arm's tools connect to: its base tools and its own tools."""
-    services = {PLATFORM_SERVICES[p] for p in BASE_TOOL_PLATFORMS}
+    """The services an arm's tools connect to: its base tools, which run on the
+    Databricks SQL warehouse, and its own tools."""
+    services = {Service.DATABRICKS_SQL}
     for tool in arm.tools:
         try:
             services |= TOOL_IMPL_SERVICES[tool.impl]
@@ -337,28 +261,14 @@ def arm_services(arm: ArmConfig) -> frozenset[Service]:
     return frozenset(services)
 
 
-def _role_credentials(
-    service: Service, principal: Principal
-) -> DatabricksCredentials | FabricCredentials | None:
-    match service:
-        case Service.DATABRICKS_SQL | Service.GENIE:
-            return principal.databricks
-        case Service.FABRIC_SQL:
-            return principal.fabric
-        case _:
-            raise ValueError(f"{service} does not sign in as a role")
-
-
 def needed_env(
     needs: Needs, principals: Mapping[Role, Principal], harness: HarnessConfig
 ) -> list[EnvRequirement]:
     """The env names the needed services connect with, in a stable order: each
     service's endpoint, then its sign-in keys.
 
-    A needed role whose principal has no block for a service is a ConfigError. In
-    azure_cli mode Fabric signs in as the operator's az login, so it needs only its
-    endpoint. The AI Gateway signs in as the operator's
-    Databricks profile.
+    A needed role whose principal has no Databricks block is a ConfigError. The AI
+    Gateway signs in as the operator's Databricks profile.
     """
     required: list[EnvRequirement] = []
     no_block: list[str] = []
@@ -372,15 +282,9 @@ def needed_env(
         if service is Service.AI_GATEWAY:
             required.append((DATABRICKS_PROFILE_ENV,))
             continue
-        if (
-            service is Service.FABRIC_SQL
-            and harness.fabric_auth is FabricAuth.AZURE_CLI
-        ):
-            continue
         for role in (r for r in Role if r in needs[service]):
             principal = principals[role]
-            creds = _role_credentials(service, principal)
-            if creds is None:
+            if (creds := principal.databricks) is None:
                 no_block.append(f"{principal.name} for the {service}")
             else:
                 required += [(key,) for key in creds.keys]

@@ -9,15 +9,8 @@ from typing import Any
 
 import httpx2
 
-from pharma_eval.agent.config import (
-    HarnessConfig,
-    load_harness_config,
-)
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    DatabricksTokenAuth,
-    Gateway,
-)
+from pharma_eval.agent.config import HarnessConfig, load_harness_config
+from pharma_eval.agent.llm import AnthropicMessagesClient, DatabricksTokenAuth, Gateway
 
 HOST = "adb-1.azuredatabricks.net"
 PROFILE = "operator"
@@ -118,7 +111,6 @@ def _status(code: int, message: str = "no") -> Handler:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(
             code,
-            # The SDK waits retry-after-ms before a retry.
             headers={"retry-after-ms": "1"},
             json={"type": "error", "error": {"type": "error", "message": message}},
         )

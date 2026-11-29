@@ -111,15 +111,23 @@ def test_mixed_metadata_fails_before_any_step_runs(
     assert client.steps == []
 
 
-def test_rejects_ids_scoped_to_another_renamed_catalog(
-    renamed_plan: dict[str, Any],
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"path": f"/api/2.0/knowledge/{scoped_metadata_id('account', 'other_pilot')}"},
+        {"path": "/api/2.0/knowledge/account", "section": "miscellaneous"},
+    ],
+    ids=["scoped-to-another-catalog", "mismatched-endpoint"],
+)
+def test_rejects_bad_page_publish_paths(
+    renamed_plan: dict[str, Any], change: dict[str, str]
 ) -> None:
     page = next(
         item
         for item in renamed_plan["steps"]
         if item["section"] == "pages" and item["method"] == "PATCH"
     )
-    page["path"] = "/api/2.0/knowledge/" + scoped_metadata_id("account", "other_pilot")
+    page.update(change)
     with pytest.raises(CompileError, match="Page publish path"):
         deploy.run(renamed_plan, deploy.DryRunClient(out=io.StringIO()))
 
@@ -139,22 +147,8 @@ def test_accepts_valid_metadata_plan(
     loaded = deploy.load_plan(path)
     client = deploy.DryRunClient(out=io.StringIO())
     assert deploy.run(loaded, client, governance="abac") > 0
-    assert any(step["section"] == "domains" for step in client.steps)
-    assert any(step["section"] == "pages" for step in client.steps)
-    assert any(step["section"] == "governance_abac" for step in client.steps)
-
-
-def test_rejects_mismatched_metadata_endpoints(
-    renamed_plan: dict[str, Any],
-) -> None:
-    page = next(
-        item
-        for item in renamed_plan["steps"]
-        if item["section"] == "pages" and item["method"] == "PATCH"
-    )
-    page.update(path="/api/2.0/knowledge/account", section="miscellaneous")
-    with pytest.raises(CompileError, match="Page publish path"):
-        deploy.run(renamed_plan, deploy.DryRunClient(out=io.StringIO()))
+    sections = {step["section"] for step in client.steps}
+    assert {"domains", "pages", "governance_abac"} <= sections
 
 
 def test_rejects_conflicting_semantic_catalog_headers(
@@ -187,18 +181,5 @@ def test_deploy_uses_custom_knowledge_for_truncated_scoped_ids(
     expected_path = f"/api/2.0/knowledge/{scoped_metadata_id(logical_id, PILOT)}"
     assert len(expected_path.rsplit("/", 1)[-1]) == 63
     assert any(step.get("path") == expected_path for step in plan["steps"])
-    assert (
-        main(
-            [
-                "deploy",
-                "--plan",
-                str(path),
-                "--knowledge",
-                str(knowledge),
-                "--section",
-                "pages",
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
+    argv = ["deploy", "--plan", str(path), "--knowledge", str(knowledge)]
+    assert main([*argv, "--section", "pages", "--dry-run"]) == 0

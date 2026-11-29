@@ -1,0 +1,14 @@
+answer_schema:
+  - {name: highest_rep, type: value, tolerance: exact, weight: main, key_source: spec, key: R032,
+     prompt: "Which rep does the answer name as having the highest goal per planned call, by rep id? Quote it."}
+  - {name: lowest_rep, type: value, tolerance: exact, weight: main, key_source: spec, key: R043,
+     prompt: "Which rep does the answer name as having the lowest goal per planned call, by rep id? Quote it."}
+  - {name: highest_value, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 28.8947,
+     prompt: "What goal per planned call does the answer give for the highest rep? Quote it."}
+  - {name: lowest_value, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 7.9,
+     prompt: "What goal per planned call does the answer give for the lowest rep? Quote it."}
+  - {name: teal_value, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 12.8031,
+     prompt: "What combined goal per planned call does the answer give for the TEAL team? Quote it."}
+  - {name: coral_value, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 16.326,
+     prompt: "What combined goal per planned call does the answer give for the CORAL team? Quote it."}
+forbidden_tables: []

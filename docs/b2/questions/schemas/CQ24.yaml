@@ -1,0 +1,70 @@
+id: CQ24
+set: eval
+skill: C4
+platforms: [databricks, fabric]
+difficulty: hard
+hop_count: 3
+w_answerable: true
+w_answerable_note: "The market definition, crosswalk, inventory snapshots, weekly prescriptions and daily shipment dates are enough to line up the weeks."
+tool_shaped: null
+author: Claude
+role: SUPPLY_PLANNER
+purpose: ["shortage planning"]
+question: "Among the finished goods behind our dry eye market packs, take those below safety stock at any distribution center in the latest inventory snapshot. For the one whose packs filled the most prescriptions over the last 4 weeks, how many units were shipped to wholesalers over those same 4 weeks?"
+reading: "Company packs in the dry eye market definition mapped through the crosswalk with dashes stripped to finished goods; those under safety stock at any center on the latest snapshot date; back to their packs; the finished good with the most TRx over the last 4 week-ending dates; its shipped units with ship dates in the Saturday to Friday weeks of those 4 week-ending dates."
+route_key:
+  tables_of_record:
+    databricks: [pharma_demo.biz.mkt_def_driver, pharma_demo.core.product, pharma_demo.raw_3p.rxt_wkly]
+    fabric: [supply_demo.dbo.material_ndc_xref, supply_demo.dbo.dc_inv, supply_demo.dbo.whslr_ship]
+  decoy_tables: []
+  crossing_keys:
+    - from: pharma_demo.core.product.prod_ndc11
+      to: supply_demo.dbo.material_ndc_xref.ndc
+    - from: supply_demo.dbo.material_ndc_xref.ndc
+      to: pharma_demo.raw_3p.rxt_wkly.prod_ndc11
+    - from: pharma_demo.raw_3p.rxt_wkly.wk_end_dt
+      to: supply_demo.dbo.whslr_ship.ship_dt
+  hop_count: 3
+answer_schema:
+  - name: shipped_units
+    type: value
+    tolerance: {abs: 0}
+    weight: main
+    key_source: sql
+    sql: sql/CQ24.ref.sql
+    prompt: "How many units shipped does the answer give? Quote it."
+    key: 2551
+  - name: market_finished_goods
+    type: set
+    tolerance: exact
+    weight: supporting
+    key_source: sql
+    sql: sql/CQ24.hop-1.sql
+    prompt: "Which finished goods does the answer tie the market packs to? Quote them."
+    key: ["FG-1001", "FG-1002", "FG-1003"]
+  - name: short_packs
+    type: set
+    tolerance: exact
+    weight: supporting
+    key_source: sql
+    sql: sql/CQ24.hop-2.sql
+    prompt: "Which packs does the answer compare by prescriptions? Quote their product codes."
+    key: ["99101010105", "99101010110"]
+  - name: top_finished_good
+    type: value
+    tolerance: exact
+    weight: supporting
+    key_source: sql
+    sql: sql/CQ24.hop-3.sql
+    prompt: "Which finished good does the answer count shipments for? Quote it."
+    key: "FG-1001"
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.007, hop-1: 0.001, hop-2: 0.003, hop-3: 0.004}
+misreadings:
+  - sql: sql/CQ24.mis-1.sql
+    fact: shipped_units
+    reading: "Takes shipments over the last 28 calendar days up to the data date."
+    output: 2428
+trap_notes: [TN01, TN02, TN06]

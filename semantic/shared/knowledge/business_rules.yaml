@@ -26,4 +26,4 @@ business_rules:
     name: Recovery lead time
     owner: Supply Planning
     concepts: [Material, Plant, PurchaseOrder]
-    text: "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times)."
+    text: "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use the `lead_times` reference set for the stage durations (MES standard times) and the certified query `shortest_bom_path` for the stages."

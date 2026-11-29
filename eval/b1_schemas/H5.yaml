@@ -1,0 +1,14 @@
+answer_schema:
+  - {name: below_one, type: set, tolerance: exact, weight: main, key_source: spec, key: [FG-1002],
+     prompt: "Which finished goods does the answer say shipped fewer units than were dispensed? Quote them."}
+  - {name: ratio_fg1001, type: value, tolerance: {abs: 0.003}, weight: supporting, key_source: spec, key: 1.0065,
+     prompt: "What ratio of shipped units to TRx does the answer give for FG-1001? Quote it."}
+  - {name: ratio_fg1002, type: value, tolerance: {abs: 0.003}, weight: supporting, key_source: spec, key: 0.9951,
+     prompt: "What ratio of shipped units to TRx does the answer give for FG-1002? Quote it."}
+  - {name: ratio_fg1003, type: value, tolerance: {abs: 0.003}, weight: supporting, key_source: spec, key: 1.015,
+     prompt: "What ratio of shipped units to TRx does the answer give for FG-1003? Quote it."}
+  - {name: ratio_fg2001, type: value, tolerance: {abs: 0.003}, weight: supporting, key_source: spec, key: 1.0064,
+     prompt: "What ratio of shipped units to TRx does the answer give for FG-2001? Quote it."}
+  - {name: ratio_fg2002, type: value, tolerance: {abs: 0.003}, weight: supporting, key_source: spec, key: 1.0108,
+     prompt: "What ratio of shipped units to TRx does the answer give for FG-2002? Quote it."}
+forbidden_tables: []

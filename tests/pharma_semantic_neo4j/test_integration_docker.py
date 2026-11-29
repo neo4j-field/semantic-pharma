@@ -22,24 +22,26 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
-from pharma_semantic.neo4j import cypher
+from pharma_semantic.neo4j import build, cypher
 from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
+from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
-from pharma_semantic.neo4j.model import SUPERSEDED_CONSTRAINTS, LoadPlan
+from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.tools import NeoTools
 
-from .conftest import rename_concept
+from .conftest import FakeGraph, rename_concept
 
 IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
 STARTUP_S = 120
+_SCANS = {"AllNodesScan", "NodeByLabelScan", "DynamicLabelNodeLookup"}
 OLD_SCHEMA = Path(__file__).parent / "fixtures" / "schema_before_id_keys.cypher"
 
 pytestmark = pytest.mark.docker
@@ -123,9 +125,7 @@ def test_counts_match_plan_and_sources(
 ) -> None:
     plan: LoadPlan = loaded["plan"]
     inputs: BuildInputs = loaded["inputs"]
-    checks = plan_checks(neo4j_graph, plan) + source_checks(
-        neo4j_graph, inputs.source, inputs.catalog
-    )
+    checks = plan_checks(neo4j_graph, plan) + source_checks(neo4j_graph, inputs.catalog)
     assert mismatches(checks) == []
 
 
@@ -140,81 +140,31 @@ def test_second_load_changes_nothing(
     assert "CREATE (:Layer {asOf: date('2026-09-30')" in after.text
 
 
-def test_trace_ignores_expired_and_future_bom_edges(
-    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+def _operators(plan: dict[str, Any]) -> list[str]:
+    return [plan["operatorType"].split("@")[0]] + [
+        op for child in plan.get("children", []) for op in _operators(child)
+    ]
+
+
+def test_load_statements_seek_the_key_index(
+    neo4j_driver: Driver, loaded: dict[str, Any]
 ) -> None:
-    out = NeoTools(neo4j_graph).trace_supply_exposure({"supplier_id": "S-104"})
-    assert out.error is None
-    result = out.result
-    assert [f["finished_good"] for f in result["finished_goods"]] == [
-        "FG-1001",
-        "FG-1002",
-        "FG-3001",
-    ]
-    fg1001 = result["finished_goods"][0]
-    assert fg1001["ndc11"] == "70001010130"
-    assert fg1001["in_commercial_db"] is True
-    assert fg1001["example_path"] == [
-        "RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001",
-    ]  # fmt: skip
-    assert result["ndc11_in_commercial_db"] == 3
-    assert result["expired_bom_edges_ignored_count"] == 1
-    assert out.meta.truncated is False
-    starting = {s["material"]: s for s in result["starting_materials"]}
-    assert starting["RM-221"]["single_source"] is True
-    assert starting["RM-300"]["single_source"] is False
-    assert [m["material"] for m in result["single_source_materials_downstream"]] == [
-        "SEMI-044"
-    ]
-    assert result["approved_substitute_check"] == [
-        {
-            "brand": "LACRIVIA",
-            "substitute": "CYCLOSPORINE OS",
-            "condition": "unless constrained by the same supply issue",
-            "substitute_also_constrained": True,
-            "rule": "BR-SUB-01",
-        }
-    ]
-
-
-def test_trace_with_material_filter(
-    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
-) -> None:
-    out = NeoTools(neo4j_graph).trace_supply_exposure(
-        {"supplier_id": "S-104", "material_id": "RM-221"}
-    )
-    assert [f["finished_good"] for f in out.result["finished_goods"]] == [
-        "FG-1001",
-        "FG-1002",
-    ]
-    assert (
-        out.result["approved_substitute_check"][0]["substitute_also_constrained"]
-        is False
-    )
-    missing = NeoTools(neo4j_graph).trace_supply_exposure(
-        {"supplier_id": "S-104", "material_id": "RM-999"}
-    )
-    assert missing.error == "S-104 does not supply RM-999"
-
-
-def test_lead_times_worked_example(
-    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
-) -> None:
-    out = NeoTools(neo4j_graph).get_lead_times(
-        {"material_id": "RM-221", "finished_good": "FG-1001"}
-    )
-    assert out.error is None
-    stages = out.result["stages"]
-    assert [s["material"] for s in stages] == [
-        "RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001",
-    ]  # fmt: skip
-    assert [s["stage_days"] for s in stages] == [6, 10, 4, 8, 3, 19]
-    assert out.result["total_days_from_arrival_to_dc"] == 50
-    assert stages[4]["source"] == "MES standard times: FILL default"
-    not_fg = NeoTools(neo4j_graph).get_lead_times(
-        {"material_id": "RM-221", "finished_good": "CMP-310"}
-    )
-    assert not_fg.error == "CMP-310 is not a finished good (type COMPONENT)"
+    """EXPLAINs each load statement as the load first runs it. A node MERGE seeks
+    its key's index with ``MergeUniqueNode``."""
+    load(fake := FakeGraph(), loaded["plan"])
+    sample = dict(reversed(fake.calls))
+    failed = []
+    for name, text in cypher.load_file(cypher.LOAD_FILE).items():
+        filled = build.with_labels(text, sample[name])
+        explain = filled.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
+        plan = neo4j_driver.execute_query(explain, sample[name]).summary.plan
+        ops = _operators(cast("dict[str, Any]", plan))
+        # A prune reads every node of its label, to catch nodes with no key.
+        prune = name.startswith("prune_")
+        seek = prune or any("IndexSeek" in op or op == "MergeUniqueNode" for op in ops)
+        if not seek or ({"AllNodesScan"} if prune else _SCANS) & set(ops):
+            failed.append((name, ops))
+    assert failed == []
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
@@ -229,21 +179,11 @@ def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None
     ]
     lead = tools.get_reference({"set_name": "lead_times", "key": "RM-221"})
     assert [r.get("material_id") for r in lead.result] == ["RM-221"]
-    assert tools.get_reference({"set_name": "channels"}).result == [
-        {"code": "MO", "name": "Mail order"},
-        {"code": "RET", "name": "Retail"},
-    ]
     market = tools.get_reference({"set_name": "market_definition", "key": "LACRIVIA"})
-    assert [r["ndc11"] for r in market.result] == ["70001010130"]
-    crosswalk = tools.get_reference({"set_name": "ndc_crosswalk", "key": "OCULON"})
-    assert crosswalk.result[0]["fabric_ndc"] == "70001-0201-05"
+    assert market.result["source"].endswith(".biz.mkt_def_driver")
     assert tools.get_reference({"set_name": "nope"}).error is not None
     lower = tools.get_reference({"set_name": "approved_substitutes", "key": "lacrivia"})
     assert lower.result == subs.result
-    assert (
-        tools.get_reference({"set_name": "market_definition", "key": "lacrivia"}).result
-        == market.result
-    )
 
 
 def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
@@ -386,7 +326,8 @@ def test_schema_step_migrates_a_database_built_before_the_id_keys(
     apply_schema(fresh_graph)
     migrated = _constraint_names(fresh_graph)
     apply_schema(fresh_graph)
-    assert migrated == set(cypher.constraint_names())
+    assert set(cypher.constraint_names()) <= migrated
+    assert migrated.isdisjoint(SUPERSEDED_CONSTRAINTS)
     assert _constraint_names(fresh_graph) == migrated
 
 
@@ -438,12 +379,12 @@ def test_rebuild_prunes_stale_nodes(
     plan: LoadPlan = loaded["plan"]
     neo4j_graph.write(
         "CYPHER 25 "
-        "MATCH (s:Supplier {id: $supplier}) "
-        "CREATE (s)-[:SUPPLIES {qualified: true}]->(:Material {id: $material}) "
+        "MATCH (r:BusinessRule {id: $rule}) "
+        "CREATE (r)-[:APPLIES_TO]->(:Concept {id: $material}) "
         "CREATE (:Table {fqName: $table, name: $table}) "
-        "CREATE (:Material {name: $material}) "
+        "CREATE (:Concept {name: $material}) "
         "CREATE (:Scratch {id: $material})",
-        {"supplier": "S-104", "material": "RM-STALE", "table": "stale.dbo.GONE"},
+        {"rule": "BR-SUB-01", "material": "RM-STALE", "table": "stale.dbo.GONE"},
     )
     assert mismatches(plan_checks(neo4j_graph, plan)) != []
     load(neo4j_graph, plan, batch_size=50)

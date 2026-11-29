@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from databricks.sdk.errors import (
     PermissionDenied,
 )
-from databricks.sdk.service.dashboards import GenieSpace
+from databricks.sdk.service.dashboards import GenieAPI, GenieSpace
 from databricks.sdk.service.sql import (
     ExecuteStatementRequestOnWaitTimeout,
     StatementResponse,
@@ -26,6 +30,7 @@ from .conftest import (
     _call_genie,
     _client,
     _genie_body,
+    _index,
     _sql_plan,
 )
 
@@ -133,6 +138,55 @@ def test_genie_space_id_variable_updates_that_space() -> None:
     assert (client.genie_space_id, client.genie_action) == ("given", "updated")
 
 
+@dataclass
+class RecordingApi:
+    """Stands in for the SDK ``ApiClient`` under a real ``GenieAPI``."""
+
+    _cfg: SimpleNamespace = field(
+        default_factory=lambda: SimpleNamespace(workspace_id=None)
+    )
+    calls: list[tuple[str, str, dict[str, Any] | None]] = field(default_factory=list)
+
+    def do(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append((method, path, body))
+        return {"space_id": path.rsplit("/", 1)[-1]}
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def test_genie_update_request_carries_no_title(plan: dict[str, Any]) -> None:
+    raw = plan["steps"][_index(plan, "genie")]["body"]
+    title = raw["title"]
+    api = RecordingApi()
+    ws = FakeWorkspace()
+    ws.genie = GenieAPI(api)  # type: ignore[assignment,no-untyped-call]
+    request = deploy.substitute(raw, {"WAREHOUSE_ID": WH})
+    _call_genie(_client(ws, GENIE_SPACE_ID="given"), request)
+    [(method, path, body)] = api.calls
+    assert (method, path) == ("PATCH", "/api/2.0/genie/spaces/given")
+    assert body is not None
+    assert sorted(body) == ["description", "serialized_space", "warehouse_id"]
+    space = json.loads(body["serialized_space"])
+    assert title not in [*_strings(body), *_strings(space)]
+    levels = [space, *(v for v in space.values() if isinstance(v, dict))]
+    assert {"title", "display_name"}.isdisjoint(k for d in levels for k in d)
+
+
 def test_genie_space_found_by_title_and_path_is_updated() -> None:
     title = "Pharma semantic layer"
     pages = [
@@ -147,6 +201,7 @@ def test_genie_space_found_by_title_and_path_is_updated() -> None:
     _call_genie(client, _genie_body())
     assert ws.genie.listed == [None, "1"]
     assert [u["space_id"] for u in ws.genie.updated] == ["c"]
+    assert "title" not in ws.genie.updated[0]
     assert ws.genie.created == []
     assert client.genie_space_id == "c"
 

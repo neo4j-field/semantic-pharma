@@ -1,0 +1,11 @@
+# B1 gap: products: other exposed company finished goods are not penalized -> exact set of the 4 products
+answer_schema:
+  - {name: products, type: set, tolerance: exact, weight: main, key_source: spec,
+     key: [LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL, OCULON 0.005% 2.5 mL],
+     prompt: "Which products does the answer list as depending on a single-source material? Quote them."}
+  - {name: single_source_materials, type: set, tolerance: exact, weight: main, key_source: spec,
+     key: [CMP-310, CMP-505, RM-221],
+     prompt: "Which single-source materials does the answer name for those products? Quote them."}
+  - {name: trx_at_risk, type: value, tolerance: {rel: 0.02}, weight: main, key_source: spec, key: 19802,
+     prompt: "What total TRx volume at risk does the answer give? Quote it."}
+forbidden_tables: []

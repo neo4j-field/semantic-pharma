@@ -1,0 +1,10 @@
+answer_schema:
+  - {name: top_product, type: value, tolerance: exact, weight: main, key_source: spec, key: LACRIVIA,
+     prompt: "Which company product does the answer name as having the highest claim rejection rate? Quote it."}
+  - {name: rejection_rate, type: value, tolerance: {abs: 0.01}, weight: main, key_source: spec, key: 0.1877,
+     prompt: "What claim rejection rate does the answer give for that product, as a fraction of 1? Quote it."}
+  - {name: top_reject_group, type: value, tolerance: exact, weight: main, key_source: spec, key: PRIOR_AUTH,
+     prompt: "Which rejection reason group does the answer name as the largest driver? Quote it."}
+  - {name: top_plan, type: value, tolerance: exact, weight: main, key_source: spec, key: "Northstar Health – Commercial",
+     prompt: "Which plan does the answer name as the largest driver of the rejections? Quote it."}
+forbidden_tables: []

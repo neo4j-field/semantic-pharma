@@ -1,13 +1,13 @@
 """The arm D reload guard, and the governance facts the auditor shares with it.
 
-pharma-dbx compile writes sql/40_governance.sql from the shared policies. It sets the
-column masks and row filters that UC enforces. A reload of the tables drops them, so
-before arm D runs the harness reads information_schema.column_masks and row_filters
-and refuses to start if one is gone.
+pharma-dbx compile writes sql/40_governance.sql from the hand-written governance. It
+sets the column masks and row filters that UC enforces. A reload of the tables drops
+them, so before arm D runs the harness reads information_schema.column_masks and
+row_filters and refuses to start if one is gone.
 
 The guard checks the deployed compile, the file that harness.yaml names in
-governance_sql. It never falls back to the committed compile. The auditor scores
-against the committed compile, semantic/databricks/sql/40_governance.sql, so its
+governance_sql. It never falls back to the hand-written file. The auditor scores
+against the hand-written semantic/databricks/governance/40_governance.sql, so its
 results do not depend on a local file. The guard refuses to start when the two
 disagree on the row filters.
 """
@@ -32,16 +32,16 @@ GOVERNANCE_SQL = (
     Path(__file__).resolve().parents[3]
     / "semantic"
     / "databricks"
-    / "sql"
+    / "governance"
     / "40_governance.sql"
 )
-"""The committed compile's governance, the source of the auditor's defaults."""
+"""The hand-written governance, the source of the auditor's defaults."""
 COMPILE = (
     "run `pharma-dbx compile --manifest data/manifest.json --data data "
     "--out data/semantic/databricks`"
 )
 REDEPLOY = (
-    "run `pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json "
+    "run `pharma-dbx deploy --manifest data/manifest.json --data data "
     "--profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`"
 )
 MAX_ROWS = 1000
@@ -128,21 +128,21 @@ class Governance:
 
 @cache
 def default_row_filter_exclusions() -> Mapping[str, frozenset[str]]:
-    """Row filter exclusions from the committed 40_governance.sql."""
+    """Row filter exclusions from the hand-written 40_governance.sql."""
     return MappingProxyType(Governance.load().row_filter_exclusions())
 
 
 def load_deployed_governance(path: Path) -> Governance:
     """The governance of the deployed compile at ``path``, for the arm D guard.
 
-    A missing file is a config error. The committed compile is not a stand-in,
+    A missing file is a config error. The hand-written file is not a stand-in,
     because it can differ from what was deployed. The deployed row filters must
     match the ones the auditor scores against.
     """
     if not path.is_file():
         raise ConfigError(
             f"the deployed governance {path} is missing. The arm D guard reads the "
-            f"deployed compile, not the committed one; {COMPILE}, or set "
+            f"deployed compile, not the hand-written one; {COMPILE}, or set "
             "governance_sql in harness.yaml."
         )
     resources = ResourceNames.from_env()
@@ -151,8 +151,8 @@ def load_deployed_governance(path: Path) -> Governance:
     if deployed.row_filter_exclusions() != scored:
         raise ConfigError(
             f"the row filters in {path} differ from {GOVERNANCE_SQL}, which the "
-            "auditor scores against. Deploy a compile from the same shared "
-            "knowledge, or recompile the committed layer."
+            "auditor scores against. Deploy a compile of the same hand-written "
+            "governance."
         )
     table_catalogs = {resources.data_catalog, resources.foreign_catalog}
     controls: tuple[ColumnMask | RowFilter, ...] = (

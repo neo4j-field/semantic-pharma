@@ -1,0 +1,41 @@
+# The main text field of each kind of knowledge item.
+main_text:
+  platforms: description
+  semantic_models: instructions
+  join_paths: description
+  metric_links: ratified_by
+  business_rules: text
+  policies: text
+  standards: uri
+  concepts: definition
+  concept_relationships: type
+  data_products: description
+  reports: description
+  teams: description
+  roles: description
+  table_status: reason
+  imported_sets: source
+  warehouse_sets: from_table
+  table_descriptions: description
+  warehouse_metadata: comment
+  metrics: description
+
+# Items a layer does not carry yet but could: an fnmatch pattern and a platform.
+# A pair that matches no missing item fails, so a fix removes its pairs.
+open_gaps:
+  - {pattern: "platforms:*", platform: databricks}
+  - {pattern: "platforms:*", platform: neo4j}
+  - {pattern: "roles:*", platform: databricks}
+  - {pattern: "roles:*", platform: neo4j}
+  - {pattern: "standards:*", platform: databricks}
+  - {pattern: "standards:*", platform: neo4j}
+  - {pattern: "teams:*", platform: databricks}
+  - {pattern: "teams:*", platform: neo4j}
+  - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}
+  - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: neo4j}
+  - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: databricks}
+  - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: neo4j}
+  - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: databricks}
+  - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: neo4j}
+  - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: databricks}
+  - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: neo4j}

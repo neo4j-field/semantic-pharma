@@ -20,8 +20,7 @@ DATABRICKS_HOST_ENV = "DATABRICKS_HOST"
 # a config with more than one authorization method.
 DATABRICKS_AUTH_TYPE = "oauth-m2m"
 CREDENTIALS_HINT = (
-    "Fill them in .env (see .env.sample). `uv run pharma-infra fabric principals "
-    "create` writes the Fabric keys, and `uv run pharma-infra env migrate` copies "
+    "Fill them in .env (see .env.sample). `uv run pharma-infra env migrate` copies "
     "keys from the old credential files."
 )
 
@@ -92,24 +91,6 @@ class DatabricksCredentials:
 
 
 @dataclass(frozen=True)
-class FabricCredentials:
-    """The env names of one role's Entra app registration for Fabric."""
-
-    tenant_id_key: str
-    client_id_key: str
-    client_secret_key: str
-
-    @property
-    def keys(self) -> tuple[str, str, str]:
-        return self.tenant_id_key, self.client_id_key, self.client_secret_key
-
-    def values(self, env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
-        """The tenant id, client id and client secret, in that order."""
-        tenant_id, client_id, client_secret = _env_values(self.keys, env)
-        return tenant_id, client_id, client_secret
-
-
-@dataclass(frozen=True)
 class Principal:
     """The service principal a run uses for every tool call.
 
@@ -121,23 +102,12 @@ class Principal:
     role: Role
     name: str
     databricks: DatabricksCredentials | None = None
-    fabric: FabricCredentials | None = None
     application_id: str | None = None
-
-    @property
-    def identities(self) -> tuple[str, ...]:
-        """Every name the platforms may record for this principal."""
-        return tuple(i for i in (self.application_id, self.name) if i)
 
     @property
     def credential_keys(self) -> tuple[str, ...]:
         """The env names this principal signs in with. Never their values."""
-        return tuple(
-            key
-            for creds in (self.databricks, self.fabric)
-            if creds is not None
-            for key in creds.keys
-        )
+        return self.databricks.keys if self.databricks is not None else ()
 
 
 def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
@@ -154,36 +124,18 @@ def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
         ) from exc
 
 
-def _fabric(entry: Any, where: str) -> FabricCredentials | None:
-    if not entry:
-        return None
-    try:
-        return FabricCredentials(
-            tenant_id_key=str(entry["tenant_id"]),
-            client_id_key=str(entry["client_id"]),
-            client_secret_key=str(entry["client_secret"]),
-        )
-    except (KeyError, TypeError) as exc:
-        raise ConfigError(
-            f"{where}: the fabric block needs tenant_id, client_id and client_secret"
-        ) from exc
-
-
 def load_principals(path: Path) -> dict[Role, Principal]:
     """Load principals.yaml. It names env keys; secrets are read on use."""
     data = _load_yaml(path)
     principals: dict[Role, Principal] = {}
     for key, entry in data.get("principals", {}).items():
         role = Role(key)
-        where = f"{path} {key}"
         principals[role] = Principal(
             role=role,
             name=principal_name(role.value, str(entry["name"])),
-            databricks=_databricks(entry.get("databricks"), where),
-            fabric=_fabric(entry.get("fabric"), where),
+            databricks=_databricks(entry.get("databricks"), f"{path} {key}"),
         )
-    missing = set(Role) - principals.keys()
-    if missing:
+    if missing := set(Role) - principals.keys():
         raise ConfigError(f"{path} has no principal for {sorted(missing)}")
     return principals
 

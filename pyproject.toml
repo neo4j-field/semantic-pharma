@@ -10,6 +10,7 @@ dependencies = [
     "azure-mgmt-databricks>=3.0.0",
     "azure-mgmt-fabric>=1.0.0",
     "azure-storage-file-datalake>=12.26.1",
+    "certifi",
     "databricks-sdk",
     "databricks-sql-connector",
     "duckdb",
@@ -38,6 +39,7 @@ pharma-dbx = "pharma_semantic.databricks.cli:main"
 pharma-neo = "pharma_semantic.neo4j.cli:main"
 pharma-eval = "pharma_eval.agent.cli:main"
 pharma-score = "pharma_eval.scoring.cli:main"
+pharma-bench = "pharma_eval.bench:main"
 pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
@@ -122,6 +124,11 @@ max-complexity = 10
 "src/pharma_semantic/shared/question_file.py" = ["C901"]
 "src/pharma_settings/databricks_profiles.py" = ["TID251"]
 "tests/pharma_semantic_neo4j/test_integration_docker.py" = ["ANN401", "S603", "S607", "TID251"]  # TID251 stays; the rest is baseline
+# B2 kit: standard-library scripts and hooks that run git, tmux and claude.
+".claude/hooks/**" = ["S603", "S607", "T201", "TID251"]
+"scripts/b2/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
+"scripts/live/**" = ["S603", "S607", "T201", "TID251"]
+"tests/scripts/test_b2_*.py" = ["PLR0913", "PLR0917", "S603", "S607", "S608", "TID251"]
 # Baseline: violations that existed when these rules were turned on.
 # Delete a code from a file's entry when that file is fixed.
 "infra/smoke/make_smoke_parquet.py" = ["T201"]
@@ -159,7 +166,6 @@ max-complexity = 10
 "src/pharma_eval/scoring/audit_evidence.py" = ["ANN401"]
 "src/pharma_eval/scoring/audit_history.py" = ["S608"]
 "src/pharma_eval/scoring/auditor.py" = ["ANN401"]
-"src/pharma_eval/scoring/grader.py" = ["ANN401"]
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_infra/core/databricks.py" = ["PLC0415"]
@@ -205,7 +211,6 @@ max-complexity = 10
 "src/pharma_semantic/databricks/tools.py" = ["ANN401", "C901", "PLR0912", "PLW0603", "S608"]
 "src/pharma_semantic/databricks/uc_metadata.py" = ["C901", "PERF401", "PLR0912"]
 "src/pharma_semantic/neo4j/checks.py" = ["S101"]
-"src/pharma_semantic/neo4j/cypher.py" = ["PERF401"]
 "src/pharma_semantic/neo4j/model.py" = ["ANN401", "PLR0913", "PLR0917"]
 "src/pharma_semantic/neo4j/snapshot.py" = ["ANN401", "C901", "PLR0911"]
 "src/pharma_semantic/neo4j/sources.py" = ["ANN401"]
@@ -321,7 +326,6 @@ module = [
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
-    "tests.pharma_eval.test_grader",
     "tests.pharma_eval.test_harness_setup",
     "tests.pharma_eval.test_holdout_key",
     "tests.pharma_eval.test_questions",
@@ -415,7 +419,7 @@ name = "pharma_eval is layered"
 type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
-layers = ["scoring", "agent", "questions", "records", "holdout_key"]
+layers = ["(bench)", "scoring", "agent", "questions", "records", "holdout_key"]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"

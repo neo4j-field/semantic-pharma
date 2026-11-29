@@ -1,0 +1,52 @@
+id: CQ11
+set: eval
+skill: S4
+platforms: [fabric]
+difficulty: medium
+hop_count: 0
+w_answerable: true
+w_answerable_note: "The supplier qualification flags and the dated bill of materials edges, with the legacy table's sync date, are enough to reach the key."
+tool_shaped: null
+author: Claude
+role: SUPPLY_PLANNER
+purpose: ["supplier risk"]
+question: "Which finished goods use a part that Delmar Specialty Chemicals is qualified to supply anywhere in their current bill of materials, and how many are there?"
+reading: "Materials the supplier is qualified for, walked up the bill of materials edges in force on 2026-09-30 through every level to finished goods; the distinct finished goods and their count."
+route_key:
+  tables_of_record:
+    databricks: []
+    fabric: [supply_demo.dbo.supplier, supply_demo.dbo.supplier_material, supply_demo.dbo.bom, supply_demo.dbo.material]
+  decoy_tables: [supply_demo.dbo.bom_flat_legacy]
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+  - name: finished_good_count
+    type: value
+    tolerance: {abs: 0}
+    weight: main
+    key_source: sql
+    sql: sql/CQ11.ref.sql
+    prompt: "How many finished goods does the answer say there are? Quote it."
+    key: 14
+  - name: reached_goods
+    type: set
+    tolerance: exact
+    weight: main
+    key_source: sql
+    sql: sql/CQ11.ref-2.sql
+    prompt: "Which finished goods does the answer list? Quote them."
+    key: ["FG-1001", "FG-1002", "FG-1003", "FG-3001", "FG-3002", "FG-3003", "FG-3004", "FG-3005", "FG-3006", "FG-3007", "FG-3008", "FG-3009", "FG-3010", "FG-3011"]
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.012, ref-2: 0.005}
+misreadings:
+  - sql: sql/CQ11.mis-1.sql
+    fact: finished_good_count
+    reading: "Reads the flat legacy bill of materials."
+    output: 0
+  - sql: sql/CQ11.mis-2.sql
+    fact: finished_good_count
+    reading: "Keeps bill of materials edges that have ended."
+    output: 16
+trap_notes: [TN03, TN04, TN05]

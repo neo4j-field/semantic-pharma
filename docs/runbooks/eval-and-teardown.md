@@ -43,7 +43,7 @@ Related docs:
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
-| `report.md` | `pharma-score report` | Per-arm and per-category tables with bootstrap intervals. |
+| `report.md` | `pharma-score report` | The B2 report tables from `scores.csv` and the question files, with bootstrap ranges and Holm's correction. |
 
 ## Prerequisites
 
@@ -109,7 +109,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --schemas <folder> --manifest <manifest>`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
@@ -304,7 +304,9 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` reads the holdout files only from `--questions` and `--holdout-key`.
+
+`pharma-bench run --plan <plan>` stops after each section and prints `section done: <phase> <section>`, so run these steps and the go rules before the next call.
 
 ### 1. Run the blind grader
 
@@ -344,35 +346,36 @@ Leave out `--query-history-csv` to audit the transcripts only.
 
 ### 4. Write scores.csv
 
-This step merges the runs, grades, audits and answer key into `scores.csv`. It makes no call.
+This step merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder into `scores.csv`. It makes no model call.
 
 ```bash
-uv run pharma-score scores --results-dir eval/results/B1
+uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder> --manifest <manifest>
 ```
 
-- **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
-- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl`, `fact_grades.jsonl`, `human_review.csv` or `human_review_key.csv` and prints one note that names the files.
+- **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
+- **Required rows:** The folder that holds `--schemas` must hash to the `holdout_sha256` in the run manifest that `--manifest` names, or `extract`, `scores` and `report` stop with exit 2 before they read a run. Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --manifest <manifest> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
 
 ### 5. Write the report
 
-The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
+The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
-uv run pharma-score report --results-dir eval/results/B1
+uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --manifest <manifest> --plan <plan>
 ```
 
 ## Reading the results
 
-- **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts. The section "Runs that outgrew the context window" gives per arm the scored eval runs and how many of them ended as `context_too_long`.
+- **report.md:** The report gives table 1 (the primary metric), table 2 (the paired gaps), the D - N effort table, table 3 (H1 on the w_answerable questions), the SQL quality table and the POL-GOV-04 safety table.
 - **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
 - **Holdout:** Holdout results stay in their own section. They never enter an eval table.
-- **scores.csv score columns:** `score` is the final score. `grader_score` is the grader's own score. `sql_cap` and `sql_cap_reason` show when a SQL rule lowered the grader score.
+- **scores.csv score columns:** `strict` is the primary score, and `fact_score` is the share of facts that hold. `score` is the old 0, 0.5 or 1 score, and `verdict` names it.
 - **scores.csv infra rows:** A run whose last attempt failed has the verdict `infra_error` and no score.
 - **scores.csv context rows:** A run that outgrew the context window has the verdict `context_too_long` and the score 0.
 - **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.
 - **Cost columns:** `cost_usd` is the model token cost. `compute_usd` stays empty, because the harness does not read billing data yet.
 - **Missing cache usage:** The harness logs a warning once for each cache usage field that a gateway response leaves out. `cost_usd` counts those tokens as 0, so it can be low. Check the cost in the Databricks usage tables.
-- **Gateway request tags:** Each run's model calls carry the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Grader calls carry `role` set to `grader`. The tags split the gateway usage by run, arm and grader.
+- **Gateway request tags:** Each run's model calls carry the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Extractor calls carry `role` set to `extractor`. The tags split the gateway usage by run, arm and extractor.
 - **Gateway logging:** Usage tracking is on, and inference tables are off. Inference tables are a workspace setting, and nothing in the code sets it.
 - **One run in detail:** Open `transcripts/<run_id>.json` to see every message and tool call, and `raw/<run_id>.jsonl` for the event log.
 
@@ -422,12 +425,13 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | `model request refused: ...` with 404, exit 2 | The gateway has no model with the `llm.endpoint` name. | Check `llm.endpoint` in `eval/config/harness.yaml`. Check that AI Gateway is on in the account previews. |
 | `model request refused: ...` with 413, exit 2 | The gateway or a proxy in front of it refused the request body as too large. | Check the proxy and the gateway limits. A 413 that says `prompt is too long` ends only its run as `context_too_long`. |
 | `model request refused: Databricks sign-in with profile ... failed` | The Databricks login expired during the batch, or the token server returned an oauth2 400. | Run `databricks auth login --profile <name>`, then run the same command again. |
-| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. A `grade` re-run needs `--max-calls` too. Set it to the number of runs still ungraded. |
+| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check`. | Run the same command again later. |
+| `<run_id>: the extractor call failed 3 times; the run stays unscored`, from `pharma-score extract`, exit 3 | The gateway or the network still failed after the extractor's retries. The run gets no `extract.jsonl` row. | Run the same `extract` command again later. It extracts only the runs with no `extract.jsonl` row. Set `--max-calls` to the number of those runs. |
 | Warning `the response from ... has no cache_read_input_tokens ...` | The gateway left a cache usage field out. `cost_usd` counts those tokens as 0. | Check the cost in the Databricks usage tables. |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `config error: runs [...]: holdout key id, run not flagged holdout` or `config error: runs [...]: run flagged holdout, id not in the holdout key`, from `pharma-score grade` or `scores`, exit 2 | A run's holdout flag does not match the key its entry comes from. The flag comes from the question file's top-level `holdout: true`. The command stops before any grader call or write. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in [run-log.md](../runs/run-log.md). |
+| `runs.jsonl: runs [...]: holdout question id, run not flagged holdout` or `runs.jsonl: runs [...]: run flagged holdout, id not in the holdout questions`, from `pharma-score holdout-audit`, exit 1 | A run's holdout flag does not match the holdout question files. The flag comes from the question file's top-level `holdout: true`. The audit writes nothing. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in [run-log.md](../runs/run-log.md). |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
 | The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
 | `ERROR: workspace delete needs FABRIC_WORKSPACE_ID`, exit 2 | `FABRIC_WORKSPACE_ID` is empty. The delete never finds the workspace by name. | Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. Set it in `.env`, then run the delete again. |

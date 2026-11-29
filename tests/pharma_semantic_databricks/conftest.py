@@ -31,6 +31,7 @@ DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
 
 Row = dict[str, Any]
+JOIN_PATH_FIELDS = ("description", "transform", "steps", "platforms")
 
 
 @pytest.fixture(scope="session")
@@ -90,6 +91,7 @@ class PlanGraph:
             "context_products": self._context_products,
             "context_tables": self._context_tables,
             "context_decisions": self._context_decisions,
+            "context_certified": self._context_certified,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -155,7 +157,9 @@ class PlanGraph:
         concepts = self.nodes("Concept")
         rules = self.nodes("BusinessRule")
         metrics = self.nodes("Metric")
+        models = self.nodes("SemanticModel")
         columns = self.nodes("Column")
+        paths = self.nodes("JoinPath")
         rows = []
         for name in params["names"]:
             if name not in keys:
@@ -184,7 +188,11 @@ class PlanGraph:
                             "description": metrics[m].get("description"),
                             "expression": metrics[m].get("expression"),
                             "status": metrics[m].get("status"),
+                            "model": metrics[m].get("model"),
                             "ratified_by": metrics[m].get("ratifiedBy"),
+                            "instructions": models[metrics[m]["model"]].get(
+                                "instructions"
+                            ),
                             "variant_of": self.ends("VARIANT_OF:Metric->Metric", m),
                             "reported_in": self.starts("HAS_METRIC:Report->Metric", m),
                         }
@@ -202,6 +210,24 @@ class PlanGraph:
                             ],
                         }
                         for t in self.ends("MAPPED_TO:Concept->Table", key)
+                    ],
+                    "join_paths": [
+                        {
+                            "name": j,
+                            **{k: paths[j][k] for k in JOIN_PATH_FIELDS},
+                            "max_depth": paths[j]["maxDepth"],
+                        }
+                        for j in sorted(
+                            {
+                                *self.starts("FROM_CONCEPT:JoinPath->Concept", key),
+                                *self.starts("TO_CONCEPT:JoinPath->Concept", key),
+                            }
+                        )
+                    ],
+                    "relationships": [
+                        [concepts[s]["name"], t, concepts[e]["name"]]
+                        for s, t, e in self.plan.concept_rels
+                        if key in (s, e)
                     ],
                 }
             )
@@ -304,6 +330,13 @@ class PlanGraph:
         assert not self.nodes("DecisionTrace"), "PlanGraph models no decisions"
         return []
 
+    def _context_certified(self, params: Row) -> list[Row]:
+        return [
+            {"name": key, **q}
+            for key, q in self.nodes("CertifiedQuery").items()
+            if {*params["tables"]} & {*self.ends("READS:CertifiedQuery->Table", key)}
+        ]
+
     def _policy_roles(self, _: Row) -> list[Row]:
         return [{"role": name} for name in sorted(self.nodes("Role"))]
 
@@ -337,6 +370,11 @@ class PlanGraph:
                     {"table": columns[c]["table"], "column": columns[c]["name"]}
                     for c in self.ends("RESTRICTS:Policy->Column", key)
                 ],
+                "status_tables": [
+                    {"table": fq, "status": t["status"]}
+                    for fq, t in sorted(self.nodes("Table").items())
+                    if t.get("status") in p["tableStatus"]
+                ],
                 "applies_to": self.ends("APPLIES_TO:Policy->Role", key),
                 "permits": self.ends("PERMITS:Policy->Role", key),
             }
@@ -360,5 +398,5 @@ def compiled_files(root: Path) -> dict[str, bytes]:
     return {
         str(p.relative_to(root)): p.read_bytes()
         for p in sorted(root.rglob("*"))
-        if p.is_file() and p.name != "README.md"
+        if p.is_file() and p.name != "README.md" and p.parent.name != "governance"
     }

@@ -115,7 +115,7 @@ The load runs `schema.cypher` first, then nodes, then relationships. Each load u
 - **Manifest hash:** The manifest hash ties every artifact to one data set. It appears in the golden answers, the reference index, the Databricks compile report and the graph's `Layer` node.
 - **Databricks snapshot:** `snapshot.json` hashes three parts as canonical JSON: the Genie space, the metric views and the UC metadata. It then hashes the three part hashes together into one `sha256:...` value. `pharma-dbx snapshot` recomputes it from the compiled files or from an exported Genie space.
 - **Neo4j snapshot:** `layer.cypher` is a sorted export of the graph. Its SHA-256 identifies the graph state.
-- **Freeze check:** `pharma-eval run` checks the manifest hash against `eval/golden/golden_answers.json`. For arm D, it also requires `--layer-snapshot D=sha256:...` and compares it with `semantic/databricks/snapshot.json`. A mismatch stops the run before it connects to anything.
+- **Freeze check:** `pharma-bench run --plan <plan>` checks the input manifest that the plan names. [pipeline.md](pipeline.md) section 5 lists what it checks. A mismatch stops the run before it connects to anything.
 
 ## Mirrored tools
 
@@ -144,8 +144,8 @@ Both layers offer the same four tools with the same inputs. Arm N reads the grap
 - **`sql/10_uc_comments.sql`:** The file sets rich table and column comments from the concepts, descriptions and rules.
 - **`sql/20_constraints.sql`:** The file sets informational primary and foreign keys from the join paths.
 - **`sql/30_certification.sql`:** The file sets the `system.certification_status` tag on tables and ratified metric views.
-- **`sql/40_governance.sql`:** The file creates the governance functions and sets the column mask and row filter on each table.
-- **`sql/41_governance_abac.sql`:** The file holds the ABAC variant of the same controls.
+- **`sql/40_governance.sql`:** The compile writes the hand-written `governance/40_governance.sql` here with the environment's names. The file creates the governance functions and sets the column mask and row filter on each table.
+- **`sql/41_governance_abac.sql`:** The compile writes the hand-written `governance/41_governance_abac.sql` here the same way. The file holds the ABAC variant of the same controls.
 - **`sql/50_reference_load*.sql`:** The files load the reference sets, policies, table status and prior decisions into tables.
 - **`sql/60_functions*.sql`:** The files create the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
 - **`sql/61_functions_bounded*.sql`:** The files hold a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.

@@ -1,17 +1,24 @@
 # Neo4j knowledge layer
 
-This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load_*.cypher` from `src/pharma_semantic/neo4j/model.py`. The load files group node upserts, relationship upserts and pruning statements. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
+This folder holds the Cypher files of the arm N layer, all written by hand. `schema.cypher` holds the constraints, the indexes and the drops of older constraint names. `load.cypher` holds the node upserts, relationship upserts and pruning statements. It has one node statement and one prune statement per key property name, and one relationship statement per pair of key names. The label-to-key map in `src/pharma_semantic/neo4j/model.py` picks the statement for each label. The load writes each label into the statement's label slot, so the planner seeks the key's unique index. It takes labels only from that map. Relationship types travel as Cypher 25 dynamic parameters. `tools.cypher`, `checks.cypher` and `snapshot.cypher` hold the other reads.
+
+## What the graph holds
+
+The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
+
+Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query.
 
 ## What get_context reads from the graph
 
 `get_context` reads these facts with the named statements in `tools.cypher`. `contracts/tools.md` gives the full result shape.
 
-- **Concept words:** `context_concepts` returns each concept's `synonyms` and `idPrefixes` properties as `synonyms` and `id_prefixes`.
+- **Concept words and links:** `context_concepts` returns each concept's `synonyms` and `idPrefixes` properties as `synonyms` and `id_prefixes`. Its `join_paths` list holds each `JoinPath` that reaches the concept through `FROM_CONCEPT` or `TO_CONCEPT`, ordered by name. Its `relationships` list holds each `domain.yaml` relationship between the concept and another `Concept` as `[source, TYPE, target]`. `get_context` turns each one into a sorted `"<source> <TYPE> <target>"` string.
 - **Column facts:** `context_tables` gives each `$ratified` table a `columns` list. It walks `(Table)-[:HAS_COLUMN]->(Column)` and keeps each column that a `$ratified` Metric reaches through `COMPUTED_FROM`, or that a Policy reaches through `RESTRICTS`. Each column names its policies as `{id, effect}`, from the Policy `id` and `effect` properties. A table with any other status lists no columns.
 - **Policy columns and roles:** `policy_rules` returns each policy's `RESTRICTS` columns and its `PERMITS` roles. `get_context` keeps the columns that sit on a context table.
 - **Policies on no table:** A policy with no `RESTRICTS` relationship and no `tableStatus` holds for every question. `get_context` always lists it, with no tables.
+- **Certified queries:** `context_certified` returns each `CertifiedQuery` that `READS` a context table, with its name, description, inputs and text.
 
-These reads need no new labels, relationships or properties. The load already writes them from the shared knowledge.
+The load writes all of these from the shared knowledge.
 
 ## Keys and unique names
 
@@ -27,7 +34,7 @@ The same failure can happen when one entry takes a name that another entry gives
 
 ## An id change that keeps its name needs one too
 
-The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:93`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
+The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:121`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
 
 ## Rebuild from empty
 

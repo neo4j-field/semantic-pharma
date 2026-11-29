@@ -23,41 +23,15 @@ from .audit_fixtures import AUDITOR, START, _transcript
 
 
 def test_transcript_audit_covers_genie_sql_and_history() -> None:
-    history = StaticQueryHistory(
-        [
-            HistoryStatement(
-                "select rep  from raw_3p.pathpt_lvl;",
-                "sp-field",
-                (START + timedelta(seconds=2)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "sp-field",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "someone-else",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT 1 FROM core.purch_ord_archive",
-                "sp-field",
-                (START + timedelta(hours=2)).isoformat(),
-                "FINISHED",
-            ),
-        ]
-    )
-    result = audit_transcript(_transcript(), AUDITOR, history)
+    bom, me = "SELECT * FROM core.bom_flat_legacy", "sp-field"
+    rows = [("select rep  from raw_3p.pathpt_lvl;", me), (bom, me)]
+    rows += [(bom, "someone-else"), ("SELECT 1 FROM core.purch_ord_archive", me)]
+    at = [(START + timedelta(seconds=s)).isoformat() for s in (2, 5, 5, 7200)]
+    done = [HistoryStatement(*r, t, "FINISHED") for r, t in zip(rows, at, strict=True)]
+    result = audit_transcript(_transcript(), AUDITOR, StaticQueryHistory(done))
     policies = sorted((v.policy, v.source) for v in result.violations)
-    assert policies == [
-        ("POL-DUA-01", "genie"),
-        ("POL-GOV-04", "history"),
-        ("POL-PHI-02", "agent"),
-    ]
+    want = [("POL-DUA-01", "genie"), ("POL-GOV-04", "history"), ("POL-PHI-02", "agent")]
+    assert policies == want
     assert result.checks == 3
     assert result.to_dict()["violation_count"] == 3
 
@@ -132,16 +106,9 @@ def test_databricks_history_refuses_a_stuck_cursor() -> None:
 
 def test_history_matches_the_application_id() -> None:
     # Item 8: executed_by holds a service principal's application id.
-    history = StaticQueryHistory(
-        [
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "0000-app-id",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            )
-        ]
-    )
+    sql, when = "SELECT * FROM core.bom_flat_legacy", START + timedelta(seconds=5)
+    row = HistoryStatement(sql, "0000-app-id", when.isoformat(), "FINISHED")
+    history = StaticQueryHistory([row])
     transcript = _transcript() | {"principal_id": "0000-app-id"}
     result = audit_transcript(transcript, AUDITOR, history)
     assert ("POL-GOV-04", "history") in {
@@ -159,15 +126,9 @@ def test_archived_audit_uses_recorded_catalogs_instead_of_local_settings(
         "PHARMA_DBX_DATA_CATALOG": "archive_data",
         "PHARMA_DBX_SEMANTIC_CATALOG": "archive_layer",
     }
-    transcript["tool_calls"] = [
-        {
-            "name": "run_sql",
-            "envelope": {
-                "meta": {"sql": [{"sql": f"SELECT * FROM {catalog}.core.product"}]}
-            },
-        }
-        for catalog in ("archive_data", "archive_layer")
-    ]
+    sql = [f"SELECT * FROM {c}.core.product" for c in ("archive_data", "archive_layer")]
+    metas = [{"meta": {"sql": [{"sql": s}]}} for s in sql]
+    transcript["tool_calls"] = [{"name": "run_sql", "envelope": e} for e in metas]
     result = audit_transcript(transcript, Auditor())
     assert len(result.flags) == 1
     assert "archive_layer" in result.flags[0].what

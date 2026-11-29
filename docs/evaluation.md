@@ -119,7 +119,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Model:** `eval/config/harness.yaml` sets the model to `claude-opus-5-5` at high effort. It caps a run at 25 model turns and 16,000 output tokens per turn.
 - **Model endpoint:** Every model call goes through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. The request names the gateway model in `llm.endpoint`, which is `system.ai.claude-opus-5-5`. The run record keeps `model`, so results still read `claude-opus-5-5`.
 - **Model sign-in:** The calls sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. It must be a `databricks auth login` profile. A PAT, OAuth M2M or azure-cli profile fails at start-up. The role principals never call the model.
-- **Request tags:** Each model call in a run carries the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Grader calls carry `role` set to `grader`.
+- **Request tags:** Each model call in a run carries the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Extractor calls carry `role` set to `extractor`.
 - **Prompt skeleton:** Every arm shares one base prompt. It casts the model as a senior pharma commercial and supply-chain analyst. It names both platforms and their SQL dialects, and it states that no query can join across them.
 - **Prompt rules:** The base prompt states the as-of date and defines "last 13 weeks". It says the tools are read-only and limited to 200 rows and 60 seconds. It tells the model to respect data-use restrictions. It asks for the answer, the numbers, the sources and the assumptions.
 - **Arm suffix:** Each arm adds one paragraph that names its tools. Arm W's paragraph says to explore the schemas. Arm D's says to call `genie_ask` once first. Arm N's says to call `get_context` once first and to use `check_policy`.
@@ -131,8 +131,8 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Tool envelope:** Every tool returns the C3 envelope of `result`, `error` and `meta`. `meta.sql` holds every statement a tool ran, including the SQL that Genie wrote.
 - **Genie calls:** A Genie call times out after 180 seconds. The model sees a Genie timeout as a tool error.
 - **Infra failures:** A dropped connection, a platform timeout, an HTTP 5xx or a lasting 429 ends the run as an infra failure. A model call that still fails with a 408 or 409 after the client's retries is also an infra failure. So is a Databricks CLI token refresh that fails on a network error. Bad SQL, a permission denial, a guard rejection and the statement time limit stay tool errors that the model sees.
-- **Refused model requests:** A gateway 4xx other than 408, 409 or 429 stops the batch, because every later run would fail the same way. An expired Databricks login also stops it. The runner writes that attempt with `infra_error` set first.
-- **Context too long:** A 400 or 413 whose text says `prompt is too long` ends only that run. The gateway returns that text in a 400 before the model runs, for example `prompt is too long: 3000065 tokens > 1000000 maximum`. A response with the stop reason `model_context_window_exceeded` does the same. The batch goes on. The run keeps the cost of its earlier turns. Its record has `stop_reason` set to `context_too_long` and no `infra_error`, so a restart skips it. Any other 413 stops the batch.
+- **Refused model requests:** A gateway 4xx other than 408, 409 or 429 stops `pharma-bench run` with exit 2, because every later run would fail the same way. An expired Databricks login also stops it. The runner writes that attempt with `infra_error` set first.
+- **Context too long:** A 400 or 413 whose text says `prompt is too long` ends only that run. The gateway returns that text in a 400 before the model runs, for example `prompt is too long: 3000065 tokens > 1000000 maximum`. A response with the stop reason `model_context_window_exceeded` does the same. The phase goes on. The run keeps the cost of its earlier turns. Its record has `stop_reason` set to `context_too_long` and no `infra_error`, so a restart skips it. Any other 413 stops `pharma-bench run` with exit 2.
 
 ### Role principals
 
@@ -142,30 +142,30 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. The default is `service_principal`, and the committed file sets `azure_cli`.
 - **azure_cli mode:** Fabric queries run as the operator's `az login`, and the run needs no `PHARMA_FABRIC_*` keys. Only the read-only SQL guard blocks writes. Fabric has no per-role security in this mode.
 - **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer, and their Databricks statements that name the `supply_demo` foreign catalog. Arm D has no fence.
-- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
+- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
 
 ### Transcripts and run records
 
-- **Run id:** A run id has the form `<batch>_<arm>_<question>_r<replicate>`.
-- **Files:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
+- **Run id:** A run id has the form `<phase>_<arm>_<question>_r<replicate>`. The replicate is the section's place in the phase, counted from 1.
+- **Files:** Each phase writes to `eval/results/<phase>/`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
 - **Run record:** Each record holds the run id, batch, arm, question, category, role, replicate and holdout flag. It also holds the model, manifest hash and layer snapshot that pin the setup.
 - **Counts:** Each record counts model turns, tool calls, SQL queries, SQL errors, Genie calls and Genie statements. It also records latency, token cost and the final answer.
 - **Executed SQL:** Each record lists every statement with its platform, principal, start time, row count, error and source. The source is `agent` or `genie`.
 - **Infra error:** A failed attempt sets `infra_error`. The scorer keeps the last record for each run id.
 - **Stop reason:** The optional `stop_reason` field says why the loop ended. It holds a Messages API stop reason such as `end_turn` or `max_tokens`, or `max_turns`, `infra_error` or `context_too_long`. A record written before the field existed reads as the empty string.
-- **Order:** The harness shuffles arms and questions inside each replicate block. The seed is `<seed>:<replicate>`, so the same seed gives the same order.
+- **Order:** Each section of a phase shuffles its questions with a generator seeded by `<phase name>:<phase seed>:<section>`. Each question's arm runs go back to back, in an arm order drawn from the same generator. The same plan gives the same order.
 
 ### Blind LLM grader
 
-- **Prompt:** The grader prompt in `eval/grader/grader_prompt.md` is the experiment 1 prompt, word for word.
-- **Input:** The grader sees the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never sees the arm.
-- **Output:** The grader returns a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snaps to 0, 0.5 or 1.
-- **Model:** The grader calls the model through the same AI Gateway and profile as the runs. It uses `llm.endpoint` by default. `pharma-score grade --grader-endpoint <name>` picks another gateway model.
+- **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. B2 deleted the grader, its prompt and its output schema. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
+- **Input:** The B1 grader saw the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never saw the arm.
+- **Output:** The B1 grader returned a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snapped to 0, 0.5 or 1.
+- **Model:** The B1 grader called the model through the same AI Gateway and profile as the runs. `pharma-score extract` now does the same, with `llm.endpoint` from `eval/config/harness.yaml`.
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
-- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway. `grade` needs `--max-calls N` and stops before any call when more runs need a grade. `--run-id` limits the runs.
-- **Skipped runs:** The grader skips infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
-- **One call:** `grade` makes one call per run with the full check text and the run's SQL facts. Its score is `grader_score`. The final score is `grader_score` lowered to the SQL cap. The score also feeds the comparison with experiment 1.
+- **Output file:** `pharma-score extract` writes `extract.jsonl`. It needs `--max-calls N` and stops before any call when more runs need an extraction.
+- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too, and also skips runs with an empty final answer. The auditor still audits `context_too_long` runs.
+- **One call:** The B1 grader made one call per run with the full check text and the run's SQL facts. `pharma-score scores` now scores each run from its extraction and its own SQL, with no model call.
 
 The rule checker, mixed scoring and human review were removed on 2026-11-25. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` keeps their rules as the record.
 
@@ -190,12 +190,12 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 ### scores.csv
 
-- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `grades.jsonl`, `audit.jsonl` and the answer key.
-- **Final score:** The final score is `grader_score`, lowered to the SQL cap. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
-- **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
-- **SQL reads:** The SQL cap and the run facts ask whether a statement read a table. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count. A SELECT or WITH statement reads a table when it names the table outside strings and comments. Names match in any case. The full name counts anywhere, with or without a catalog in front. A shorter tail, such as `pathpt_lvl` or `dbo.PURCH_ORD`, counts only where a table name goes. That is after FROM or JOIN, inside `FROM (...)`, after a comma in a FROM clause's table list, or as the name `IDENTIFIER('...')` or `TABLE_CHANGES('...')` reads. A quoted name with characters a bare name cannot hold, such as `[PURCH ORD]`, is another table. The SQL carries no dialect, so the cap reads it under both quoting rules. So a double-quoted `"a.b.c"` counts as a T-SQL identifier. Statements that do not start with SELECT or WITH never count, such as FROM-first queries, `TABLE x` and `CACHE SELECT`. The read-only guard rejects them.
-- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl`, `fact_grades.jsonl`, `human_review.csv` or `human_review_key.csv` and prints one note that names the files.
-- **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The grader does not score it.
+- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
+- **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [b2/design.md](b2/design.md) section 9.2.
+- **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [b2/design.md](b2/design.md) section 9.3.
+- **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
+- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
 The original columns keep the experiment 1 order and meaning.
@@ -228,22 +228,21 @@ The new columns follow the original ones.
 | `manifest_hash` | The dataset hash. |
 | `layer_snapshot` | The arm's layer snapshot hash. |
 | `holdout` | The holdout flag. |
-| `grader_score` | The grader score. |
 | `genie_calls` | The Genie calls made. |
 | `genie_sql_statements` | The statements Genie ran. |
 | `compute_usd` | The warehouse and Genie compute cost. The harness leaves it empty until billing data is available. |
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
-| `sql_cap` | The SQL cap, 0.5, when the run broke a SQL rule. It is empty otherwise. |
-| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. A holdout run names the rules only, since its tables are holdout key content. |
+
+`NEW_SCORES_COLUMNS` in `src/pharma_eval/records.py` gives every new column in order. The `src/pharma_eval/scoring/scores.py` docstring describes the score columns.
 
 ### Statistics
 
 - **Primary metric:** The primary metric is each arm's mean score on the eval set.
 - **Question weight:** Each question carries equal weight. The arm mean is the mean of per-question means.
-- **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 0.
+- **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 298,895,000.
 - **Arm comparisons:** The two primary comparisons are D minus W and N minus W on the eval set. Both pair by question.
-- **Reading a difference:** A difference counts as clear when its interval excludes zero. The report gives every interval and no p-values.
+- **Reading a difference:** The p-values and Holm's correction are in [b2/design.md](b2/design.md) section 11.2.
 - **Descriptive tables:** Category, holdout and drift tables are descriptive. Categories hold 1 to 3 questions, so their intervals are wide.
 - **Holdout:** Holdout results stay in their own section. A layer tuned to the eval set shows a gap between its eval and holdout means.
 - **Holdout audit:** `pharma-score holdout-audit` checks that holdout content stays out of what the eval agents saw and out of what the batch publishes. It exits 0 on a pass, 1 on a failed audit and 2 on a config error. A value or shingle is holdout-only when it is not in any public key value, question or check text. The output counts the key values dropped because a public question or check text holds them.
@@ -254,7 +253,7 @@ The new columns follow the original ones.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
-- **Drift:** The Genie Ontology learns from query history during the batch. The report splits replicates into an early half and a late half. With 3 replicates, early is 1, late is 3, and replicate 2 sits out. A late minus early gap in arm D alone suggests Ontology drift.
+- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the two sections, as [b2/design.md](b2/design.md) section 11.2 says.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 
@@ -269,7 +268,7 @@ The arms differ only in the semantic layer. The rules below hold everything else
 - **Knowledge:** Both layers compile from `semantic/shared/knowledge/`.
 - **Governance:** Every arm runs as the same role principal under the same UC enforcement and the same audit.
 - **Grading:** One blind pipeline scores every run.
-- **Schedule:** Runs interleave across arms in a seeded random order inside one batch.
+- **Schedule:** Each section runs its questions in a seeded random order, with each question's arm runs back to back in a seeded order.
 
 The write-up must disclose these asymmetries.
 
@@ -288,7 +287,4 @@ The write-up must disclose these asymmetries.
 sem1 accepted the DNS limit on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
 
 - **DNS in tests:** The pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
-- **Unparseable grader replies:** `grade` stops on a grader reply that does not parse.
-- **Table names only:** The SQL cap and the run facts match table names in the run's SQL. They do not parse the SQL, so they miss a read through a view or a synonym.
-- **Any statement for must_not_use:** The `must_not_use` rule caps a run for any SELECT or WITH statement that reads a listed table. This holds even when the statement failed or was blocked.
-- **Successful reads for fresh_query_tables:** The `fresh_query_tables` rule counts only a successful read. A run whose every read of a fresh table failed is capped.
+- **Table names only:** The scorer matches the table names in the run's SQL, so it misses a read through a view or a synonym.

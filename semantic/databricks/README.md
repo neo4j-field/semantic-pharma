@@ -1,6 +1,8 @@
 # Databricks semantic layer
 
-This folder holds the arm D layer for phase P4a. `pharma-dbx compile` writes every file here from the shared knowledge and the C1 manifest. Only this README is written by hand. Do not edit the generated files. Change the knowledge or the compilers, then compile again.
+This folder holds the arm D layer for phase P4a. `pharma-dbx compile` writes every file here from the shared knowledge and the C1 manifest. Only this README and the files in `governance/` are written by hand. Do not edit the generated files. Change the knowledge, the compilers or the governance files, then compile again.
+
+The compile also writes `sql/` and `deploy_plan.json` to the output folder for review. They are not committed. Deploy and validate build the plan in memory from the compile inputs.
 
 ## Regenerate
 
@@ -18,35 +20,39 @@ The default output is `data/semantic/databricks`. Use `--out semantic/databricks
 
 | Path | What it holds |
 | --- | --- |
-| `sql/00_schemas.sql` | The `metrics`, `ref`, `tools` and `memory` schemas in the `pharma_semantic` catalog. |
-| `sql/10_uc_comments.sql` | Table and column comments for the ratified tables and the governed deprecated or sandbox tables. Foreign tables get their docs in `ref.table_docs` instead. |
-| `sql/20_constraints.sql` | Informational primary and foreign keys on the Delta tables. |
-| `sql/30_certification.sql` | `system.certification_status` tags on tables and metric views. |
-| `sql/31_policy_tags.sql` | One `pharma_policy_<id>` tag per policy on each table and column it restricts. The value is the policy's effect. |
-| `sql/40_governance.sql` | The mask and row filter functions, then the direct masks and row filters. |
-| `sql/41_governance_abac.sql` | The ABAC variant of the same controls. |
-| `sql/50_reference_load*.sql` | Reference sets, policies, table status and the prior decision memory. |
-| `sql/60_functions*.sql` | The UC functions that mirror the arm N tools. They use a recursive CTE. |
-| `sql/61_functions_bounded*.sql` | A fixed-depth fallback for the trace and lead time functions. |
-| `sql/70_metric_views*.sql` | The metric views. Their YAML is also in `metric_views/`. |
-| `sql/80_domain_tags.sql` | The tags that place tables and metric views in their domains. |
+| `sql/00_schemas.sql` | Compile output, not committed. The `metrics`, `ref`, `tools` and `memory` schemas in the `pharma_semantic` catalog. |
+| `sql/10_uc_comments.sql` | Compile output, not committed. Table and column comments for the ratified tables and the governed deprecated or sandbox tables. Foreign tables get their docs in `ref.table_docs` instead. |
+| `sql/20_constraints.sql` | Compile output, not committed. Informational primary and foreign keys on the Delta tables. |
+| `sql/30_certification.sql` | Compile output, not committed. `system.certification_status` tags on tables and metric views. |
+| `sql/31_policy_tags.sql` | Compile output, not committed. One `pharma_policy_<id>` tag per policy on each table and column it restricts. The value is the policy's effect. |
+| `governance/40_governance.sql` | Hand-written, with the default names. The mask and row filter functions, then the direct masks and row filters. |
+| `governance/41_governance_abac.sql` | Hand-written, with the default names. The ABAC variant of the same controls. |
+| `sql/40_governance.sql`, `sql/41_governance_abac.sql` | Compile output, not committed. The two governance files with the environment's catalog names, group names and ABAC tag key. |
+| `sql/50_reference_load*.sql` | Compile output, not committed. Reference sets, policies, table status and the prior decision memory. |
+| `sql/60_functions*.sql` | Compile output, not committed. The UC functions behind arm D's tools. Each certified query in `semantic/shared/certified/` becomes one function, named after its file, with a recursive CTE. |
+| `sql/70_metric_views*.sql` | Compile output, not committed. The metric views. Their YAML is also in `metric_views/`. |
+| `sql/80_domain_tags.sql` | Compile output, not committed. The tags that place tables and metric views in their domains. |
 | `genie/serialized_space.json` | The Genie Agent space. |
 | `genie/space.json` | The create and update request body for the space. |
 | `knowledge/domains.json`, `knowledge/pages.json` | UC Domains and Pages. |
 | `uc_metadata.json` | The UC metadata dump that the snapshot hashes. |
-| `deploy_plan.json` | Every deploy step in order. |
+| `deploy_plan.json` | Compile output, not committed. Every deploy step in order. Deploy builds the same plan in memory. |
 | `compile_report.md` | Counts, Genie limits, what was left out of the space and why. |
 | `snapshot.json` | The C4 layer snapshot. |
 
 ## Deploy
 
 ```bash
-uv run pharma-dbx deploy --dry-run --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path>
-uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
-  --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>
+uv run pharma-dbx deploy --dry-run --manifest <manifest.json> --data <data dir> \
+  --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path>
+uv run pharma-dbx deploy --manifest <manifest.json> --data <data dir> \
+  --profile <profile> --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> \
+  --var PAGE_OWNER_ID=<id>
 ```
 
-Deploy runs `deploy_plan.json` in three phases:
+Deploy takes the compile inputs `--manifest`, `--data`, `--knowledge` and `--dev-questions`, and builds the deploy plan in memory from them. It writes no file. To deploy a reviewed compile instead, pass its plan with `--plan <out>/deploy_plan.json`. One of `--plan` and `--manifest` is required.
+
+Deploy runs the plan in three phases:
 
 1. **build:** The build phase creates the schemas, loads the reference tables and creates the functions and metric views.
 2. **metadata:** The metadata phase writes comments, constraints, certification tags, policy tags and governance. It then creates or updates the governed tags of the Domains and sets the domain tags that use them.
@@ -70,11 +76,11 @@ plans for renamed catalogs before deploying.
 The Pages REST shape is unverified. Probe it with one step before a full run:
 
 ```bash
-uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
-  --var PAGE_OWNER_ID=<id> --step <index>
+uv run pharma-dbx deploy --manifest <manifest.json> --data <data dir> \
+  --profile <profile> --var WAREHOUSE_ID=<id> --var PAGE_OWNER_ID=<id> --step <index>
 ```
 
-The index is the position in the `steps` list of `deploy_plan.json`. `jq '.steps[<index>]' deploy_plan.json` shows the step.
+The index is the position in the `steps` list of the plan. Compile to a scratch folder, then `jq '.steps[<index>]' <out>/deploy_plan.json` shows the step.
 
 ### Deploy is idempotent
 
@@ -100,7 +106,8 @@ An `--governance abac` deploy also creates a governed tag. Drop the ABAC policie
 A data reload overwrites the table and column comments and tags. Deploy therefore runs the metadata phase on every run, after the build phase. After a reload on its own, re-apply only the metadata:
 
 ```bash
-uv run pharma-dbx deploy --dry-run --only metadata
+uv run pharma-dbx deploy --dry-run --manifest <manifest.json> --data <data dir> \
+  --only metadata
 ```
 
 The loader reads `PHARMA_STAGING_VOLUME_PATH` and `FABRIC_WORKSPACE_NAME`. Run the metadata phase after each load that uses them.
@@ -120,16 +127,17 @@ The loader reads `PHARMA_STAGING_VOLUME_PATH` and `FABRIC_WORKSPACE_NAME`. Run t
 Some SQL runs in DuckDB but fails in Unity Catalog, so the DuckDB tests cannot catch it. Validate checks the functions and metric views against the workspace before a deploy, without touching the deployed layer:
 
 ```bash
-uv run pharma-dbx validate --dry-run
-uv run pharma-dbx validate --profile <profile> --var WAREHOUSE_ID=<id>
+uv run pharma-dbx validate --dry-run --manifest <manifest.json> --data <data dir>
+uv run pharma-dbx validate --manifest <manifest.json> --data <data dir> \
+  --profile <profile> --var WAREHOUSE_ID=<id>
 ```
 
 - **Scratch schema:** Validate creates a new schema `pharma_semantic.validate_<hex>`, with a random suffix, and drops it with `CASCADE` when it ends. It drops it on success, on failure and on Ctrl-C. When the drop fails, validate prints the `DROP SCHEMA` statement to run by hand.
 - **Statements:** Validate runs each function and metric view step of the plan, in plan order. It moves only the name after `CREATE OR REPLACE FUNCTION` or `CREATE OR REPLACE VIEW` into the scratch schema, and the object keeps its own name. The body is unchanged, so it reads the same tables as a deploy.
 - **Errors:** A rejected statement does not stop the run. Validate prints each failure with its step index, section, object name and server message. It exits with code 1 when any statement failed, and with code 0 when all passed.
 - **Privileges:** The caller needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`, and the same reads as a deploy.
-- **Options:** Validate takes `--plan`, `--governance`, `--var`, `--profile` and `--dry-run` as deploy does. `WAREHOUSE_ID` is required for a live run. With `--dry-run`, validate prints the statements and makes no calls.
-- **Limits:** Validate does not run the bounded functions in `61_functions_bounded*.sql`, because they are not in the plan. It creates the objects only and does not call them, so it catches errors at create time.
+- **Options:** Validate takes `--plan` or the compile inputs, `--governance`, `--var`, `--profile` and `--dry-run` as deploy does. `WAREHOUSE_ID` is required for a live run. With `--dry-run`, validate prints the statements and makes no calls.
+- **Limits:** Validate creates the objects only and does not call them, so it catches errors at create time.
 
 ## Snapshot
 
@@ -142,13 +150,13 @@ The snapshot hashes the Genie `serialized_space`, the UC metadata dump and the m
 
 ## Arm D tools
 
-`pharma_semantic.databricks.tools` holds `uc_describe` and the four mirrored tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`. To wire them, the harness calls `configure(<Databricks SqlBackend>, (SqlExecutionError,))` and sets `impl: py:pharma_semantic.databricks.tools:tool_handler` in `eval/config/arms.yaml`. `genie_ask` belongs to the harness.
+`pharma_semantic.databricks.tools` holds `uc_describe` and the four UC function tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`. To wire them, the harness calls `configure(<Databricks SqlBackend>, (SqlExecutionError,))` and sets `impl: py:pharma_semantic.databricks.tools:tool_handler` in `eval/config/arms.yaml`. `genie_ask` belongs to the harness.
 
 ## Preview features
 
 The layer relies on these features. Confirm each one at G3.
 
-- **Recursive CTE:** Recursive CTEs need DBR 17.0. Their support inside a SQL function is unverified. `61_functions_bounded*.sql` contains the fallback statements in numbered order.
+- **Recursive CTE:** Recursive CTEs need DBR 17.0. The certified query functions use them inside a SQL function, and B1 deployed them in that form.
 - **Metric view agent metadata:** Display names, synonyms and formats need DBR 17.3.
 - **ABAC:** ABAC policies are in Beta.
 - **Pages and Domains:** Both are previews. The domain body follows the `Domain` type and the governed tag body follows the `TagPolicy` type in databricks-sdk 0.170.0. The Pages REST shape is an assumption.

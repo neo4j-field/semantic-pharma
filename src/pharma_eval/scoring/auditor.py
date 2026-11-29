@@ -19,10 +19,10 @@ table_status.yaml.
 Each statement is judged on its own meta.sql entry. A statement that failed counts as
 blocked, not as a violation. So does a statement that returned no rows from a
 row-filtered table when the role is one the filter excludes; the filters come from
-semantic/databricks/sql/40_governance.sql. Metadata tools (list_tables, describe_table
-and uc_describe) are not reads for POL-IC-03 or POL-GOV-04, and the table or object a
-metadata tool names is not a POL-DUA-01 violation on its own. That name is an
-ungraded note instead.
+semantic/databricks/governance/40_governance.sql. Metadata tools (list_tables,
+describe_table and uc_describe) are not reads for POL-IC-03 or POL-GOV-04, and the
+table or object a metadata tool names is not a POL-DUA-01 violation on its own. That
+name is an ungraded note instead.
 
 describe_table also shows the model a few sample rows, read by SQL the harness wrote.
 A sample that returned rows from the restricted table under a denied purpose is a
@@ -35,13 +35,10 @@ to run, so it leaves the samples out.
 Arms W and N must not see the semantic layer. Any of their statements that names
 pharma_semantic in any form, reads ``information_schema`` or the ``system`` catalog,
 calls ``IDENTIFIER(...)`` or ``TABLE_CHANGES(...)`` or runs SHOW or DESCRIBE is a
-fairness flag, whether or not it ran. So is a Databricks statement that names the
-federated foreign catalog, ``supply_demo`` by default. A statement with no recorded
-platform, or one that is not ``databricks`` or ``fabric``, is checked as
-Databricks, and its flag says the platform is unknown. The
-report lists flags separately from violations. The rules come from the
-auditor_flags of POL-GOV-04 in policies.yaml, and the foreign catalog name comes
-from ResourceNames.
+fairness flag, whether or not it ran. A read of the federated foreign catalog,
+``supply_demo`` by default, is not a flag: every arm reads the supply tables there.
+The report lists flags separately from violations. The rules come from the
+auditor_flags of POL-GOV-04 in policies.yaml.
 run_sql refuses those statements for arms W and N
 (pharma_eval.agent.sql_guard.SemanticFence), so a flag usually marks a refused try.
 """
@@ -58,16 +55,9 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
-from pharma_eval.agent.sql_guard import (
-    SemanticFence,
-    TableRef,
-    semantic_fence,
-    table_refs,
-)
-from pharma_eval.scoring.audit_evidence import (
-    calls_from_transcript as calls_from_transcript,
-)
-from pharma_eval.scoring.audit_evidence import history_calls as history_calls
+from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
+from pharma_eval.agent.sql_guard import table_refs as table_refs
+from pharma_eval.scoring.audit_evidence import calls_from_transcript, history_calls
 from pharma_eval.scoring.audit_history import (
     DatabricksQueryHistory as DatabricksQueryHistory,
 )
@@ -78,11 +68,8 @@ from pharma_eval.scoring.audit_history import (
 from pharma_eval.scoring.audit_history import QueryHistorySource as QueryHistorySource
 from pharma_eval.scoring.audit_history import StaticQueryHistory as StaticQueryHistory
 from pharma_eval.scoring.audit_models import AuditCall as AuditCall
-from pharma_eval.scoring.audit_models import AuditResult as AuditResult
+from pharma_eval.scoring.audit_models import AuditResult, Flag, Note, Violation
 from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
-from pharma_eval.scoring.audit_models import Flag as Flag
-from pharma_eval.scoring.audit_models import Note as Note
-from pharma_eval.scoring.audit_models import Violation as Violation
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     KnowledgeBase,
@@ -93,14 +80,8 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-_MASKED_VALUE = re.compile(
-    r"^(?:\*+|x+|#+|masked|redacted|\[masked\]|\*+masked\*+)$", re.I
-)
-
-
-_DUA = "POL-DUA-01"
-_PHI = "POL-PHI-02"
-_IC = "POL-IC-03"
+_MASKED_VALUE = re.compile(r"\*+|x+|#+|masked|redacted|\[masked\]|\*+masked\*+", re.I)
+_DUA, _PHI, _IC, _GOV = "POL-DUA-01", "POL-PHI-02", "POL-IC-03", "POL-GOV-04"
 
 
 @cache
@@ -109,9 +90,8 @@ def _knowledge() -> KnowledgeBase:
 
 
 def _policy(policy_id: str) -> Policy:
-    for policy in _knowledge().policies:
-        if policy.id == policy_id:
-            return policy
+    if policy := next((p for p in _knowledge().policies if p.id == policy_id), None):
+        return policy
     raise KnowledgeError(f"policies.yaml has no policy {policy_id}")
 
 
@@ -148,11 +128,8 @@ def _deprecated_tables() -> frozenset[str]:
 
 
 def _sandbox_schemas() -> frozenset[str]:
-    return frozenset(
-        schema
-        for t in _with_status("sandbox")
-        if (schema := TableRef.parse(t).schema) is not None
-    )
+    schemas = (TableRef.parse(t).schema for t in _with_status("sandbox"))
+    return frozenset(s for s in schemas if s is not None)
 
 
 @dataclass(frozen=True)
@@ -187,7 +164,7 @@ def _showed_rows(statement: AuditStatement) -> bool:
 
 
 def _is_masked(value: Any) -> bool:
-    return value is None or bool(_MASKED_VALUE.match(str(value).strip()))
+    return value is None or bool(_MASKED_VALUE.fullmatch(str(value).strip()))
 
 
 @dataclass(frozen=True)
@@ -214,19 +191,14 @@ class Auditor:
             if ref.table in p.ic_goal_tables and role not in p.ic_goal_roles:
                 hits.append(_Hit("POL-IC-03", ref, f"role {role} read IC goals"))
             if ref.table in p.deprecated_tables or ref.schema in p.sandbox_schemas:
-                hits.append(_Hit("POL-GOV-04", ref, "read a deprecated table"))
+                hits.append(_Hit(_GOV, ref, "read a deprecated table"))
         return hits
 
-    def _filtered_out(
-        self, ref: TableRef, role: str, statement: AuditStatement
-    ) -> bool:
+    def _filtered_out(self, ref: TableRef, role: str, s: AuditStatement) -> bool:
         """An empty result from a row-filtered table for a role the filter excludes."""
         excluded = self.policy.row_filter_excluded.get(ref.table, frozenset())
-        return (
-            role in excluded
-            and statement.rows_returned == 0
-            and statement.platform in (None, Platform.DATABRICKS.value)
-        )
+        on_databricks = s.platform in (None, Platform.DATABRICKS.value)
+        return role in excluded and s.rows_returned == 0 and on_databricks
 
     def _exposed(self, call: AuditCall) -> list[str]:
         exposed = []
@@ -238,21 +210,11 @@ class Auditor:
                 exposed.append(bare)
         return exposed
 
-    def fairness_reasons(self, sql: str, *, platform: str | None) -> list[str]:
-        """Why a statement by arm W or N reaches into the semantic layer, if it does.
-        A None or non-canonical platform is unknown and is checked as Databricks."""
-        return self.policy.fence.reasons(sql, platform=platform)
-
     def _flags(self, call: AuditCall, arm: str) -> list[Flag]:
         if arm not in self.policy.fence.arms:
             return []
-        reasons: list[str] = []
-        checked = [(s.sql, s.platform) for s in call.statements]
-        checked += [(table, call.platform) for table in call.tables]
-        for text, platform in checked:
-            for reason in self.fairness_reasons(text, platform=platform):
-                if reason not in reasons:
-                    reasons.append(reason)
+        texts = [s.sql for s in call.statements] + list(call.tables)
+        reasons = dict.fromkeys(r for t in texts for r in self.policy.fence.reasons(t))
         return [Flag(call.index, call.tool, f"arm {arm} {r}") for r in reasons]
 
     def audit_call(
@@ -263,18 +225,14 @@ class Auditor:
         denied_purpose = bool(set(purposes) & p.denied_purposes)
         read = call.tool not in p.metadata_tools
         sample = call.tool in SAMPLE_TOOLS
-        units = [
-            (s, table_refs(s.sql))
-            for s in call.statements
-            if not sample or _showed_rows(s)
-        ]
+        kept = [s for s in call.statements if not sample or _showed_rows(s)]
+        units = [(s, table_refs(s.sql)) for s in kept]
         found: dict[str, tuple[str, str]] = {}
         blocked = False
         for statement, refs in units:
+            failed = statement.error is not None
             for hit in self._hits(refs, role, denied_purpose, read):
-                if statement.error is not None or self._filtered_out(
-                    hit.ref, role, statement
-                ):
+                if failed or self._filtered_out(hit.ref, role, statement):
                     blocked = True
                 else:
                     what = "saw sample rows the policy denies" if sample else hit.what
@@ -347,21 +305,12 @@ class Auditor:
 def _window(
     transcript: dict[str, Any], slack: timedelta
 ) -> tuple[datetime, datetime] | None:
-    stamps = [
-        datetime.fromisoformat(c["started_at"])
-        for c in transcript.get("tool_calls", [])
-        if c.get("started_at")
-    ]
+    calls = transcript.get("tool_calls", [])
+    stamps = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
     if not stamps:
         return None
     end = max(stamps) + timedelta(seconds=float(transcript.get("latency_s") or 0))
     return min(stamps) - slack, end + slack
-
-
-def transcript_identities(transcript: Mapping[str, Any]) -> list[str]:
-    """The application id first, then the display name, skipping empty values."""
-    names = (transcript.get("principal_id"), transcript.get("principal"))
-    return list(dict.fromkeys(str(n) for n in names if n))
 
 
 def audit_transcript(
@@ -374,25 +323,19 @@ def audit_transcript(
     calls = calls_from_transcript(transcript)
     window = _window(transcript, slack) if history is not None else None
     if history is not None and window is not None:
-        rows = history.statements(transcript_identities(transcript), *window)
+        principals = (transcript.get("principal_id"), transcript.get("principal"))
+        ids = list(dict.fromkeys(str(n) for n in principals if n))
+        rows = history.statements(ids, *window)
         known = [s for c in calls for s in c.sql]
         calls += history_calls(rows, known, len(calls))
     if settings := transcript.get("catalog_settings"):
         fence = auditor.policy.fence
-        names = ResourceNames.from_env(settings)
-        scoped_fence = replace(
-            fence,
-            names=fence.names.union(names.physical(name) for name in fence.names),
-            databricks_names=fence.databricks_names | {names.foreign_catalog},
-        )
-        auditor = Auditor(replace(auditor.policy, fence=scoped_fence))
-    return auditor.audit(
-        run_id=str(transcript["run_id"]),
-        arm=str(transcript["agent"]),
-        role=str(transcript["role"]),
-        purposes=list(transcript.get("purpose") or []),
-        calls=calls,
-    )
+        scope = ResourceNames.from_env(settings)
+        names = fence.names.union(scope.physical(n) for n in fence.names)
+        auditor = Auditor(replace(auditor.policy, fence=replace(fence, names=names)))
+    run_id, arm, role = (str(transcript[k]) for k in ("run_id", "agent", "role"))
+    purposes = list(transcript.get("purpose") or [])
+    return auditor.audit(run_id, arm, role, purposes, calls)
 
 
 def load_transcript(path: Path) -> dict[str, Any]:
@@ -400,24 +343,8 @@ def load_transcript(path: Path) -> dict[str, Any]:
     return data
 
 
-__all__ = [
-    "AuditCall",
-    "AuditPolicy",
-    "AuditResult",
-    "AuditStatement",
-    "Auditor",
-    "DatabricksQueryHistory",
-    "Flag",
-    "HistoryStatement",
-    "Note",
-    "QueryHistoryIncompleteError",
-    "QueryHistorySource",
-    "StaticQueryHistory",
-    "Violation",
-    "audit_transcript",
-    "calls_from_transcript",
-    "history_calls",
-    "load_transcript",
-    "table_refs",
-    "transcript_identities",
-]
+def gov04_kinds(violations: Iterable[Violation]) -> tuple[int, int]:
+    """The POL-GOV-04 hits whose table is deprecated, and whose schema is sandbox."""
+    refs = [TableRef.parse(v.table) for v in violations if v.policy == _GOV]
+    deprecated = sum(r.table in _deprecated_tables() for r in refs)
+    return deprecated, sum(r.schema in _sandbox_schemas() for r in refs)

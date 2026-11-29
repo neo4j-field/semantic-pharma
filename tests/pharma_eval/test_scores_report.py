@@ -3,1008 +3,810 @@ from __future__ import annotations
 import csv
 import json
 import socket
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import yaml
+from pytest import CaptureFixture, MonkeyPatch
 
+from pharma_eval import records
+from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import HarnessConfig, load_principals
-from pharma_eval.agent.cost import Usage
-from pharma_eval.agent.fakes import (
-    FakeSqlBackend,
-    ScriptedLLM,
-    dry_run_catalog,
-    text_response,
-    tool_response,
-    tool_use,
-)
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
+from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
+from pharma_eval.agent.manifest import holdout_sha256
 from pharma_eval.agent.registry import ToolRegistry
-from pharma_eval.agent.runner import Runner, build_schedule
-from pharma_eval.agent.sql_backends import SqlBackend
+from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
-    CONTEXT_TOO_LONG,
-    SCORES_COLUMNS,
     Arm,
     ExecutedStatement,
+    RunRecord,
+    ToolUse,
     append_run,
     read_runs,
 )
-from pharma_eval.scoring import cli as score_cli
+from pharma_eval.scoring import cli, report, scores
+from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.grader import VERDICTS, Grader, GradeResult
-from pharma_eval.scoring.report import (
-    bootstrap_ci,
-    build_report,
-    paired_difference,
-    split_replicates,
-)
-from pharma_eval.scoring.scores import (
-    INFRA_VERDICT,
-    ScoreInputs,
-    latest_runs,
-    read_scores,
-    score_row,
-    write_scores,
-)
-from pharma_eval.scoring.sql_facts import NO_CAP, SQL_CAP, SqlCap
+from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
+from pharma_eval.scoring.scores import read_scores, write_jsonl
+from pharma_semantic.shared import cli_common as common
 from pharma_semantic.shared.tool_contract import Platform
 
-from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long, _write_key
+from .audit_fixtures import AUDITOR
+from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
+from .test_manifest import MANIFEST
+from .test_route import BOUND
 
-# grade needs --max-calls; this cap is above any test batch.
-CAP = ["--max-calls", "99"]
-
-
-def _inputs(
-    *run_ids: str,
-    grades: dict[str, dict[str, Any]] | None = None,
-    audits: dict[str, dict[str, Any]] | None = None,
-) -> ScoreInputs:
-    """Score inputs where none of the runs is capped."""
-    return ScoreInputs(
-        caps=dict.fromkeys(run_ids, NO_CAP),
-        grades=grades or {},
-        audits=audits or {},
-    )
+FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
+ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
 
 
-def _grade_all(results: Path, score: float = 1.0) -> None:
-    """A grades.jsonl row for every completed latest run of the batch."""
-    rows = [
-        {"run_id": r.run_id, "score": score, "verdict": VERDICTS[score]}
-        for r in latest_runs(read_runs(results / "runs.jsonl"))
-        if not (r.infra_error or r.context_too_long)
-    ]
-    (results / "grades.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"answer_schema": [UNITS], "forbidden_tables": [FORBIDDEN]}
+    for qid in qids:
+        text = yaml.safe_dump(doc | ({"route_key": ROUTE} if route else {}))
+        (folder / f"{qid}.yaml").write_text(text)
+    return folder
 
 
-def test_latest_run_wins() -> None:
-    first = _record("r1", infra="LLMError: x")
-    second = _record("r1")
-    assert latest_runs([first, second]) == [second]
+def _hashed(schemas: Path | str) -> list[str]:
+    doc = MANIFEST | {"holdout_sha256": holdout_sha256(holdout := Path(schemas).parent)}
+    (path := Path(f"{holdout}.json")).write_text(json.dumps(doc))
+    return ["--schemas", str(schemas), "--manifest", str(path)]
 
 
-def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
-    inputs = _inputs(
-        "a",
-        "b",
-        "c",
-        grades={"a": {"score": 0.0}, "b": {"score": 0.5}},
-        audits={"a": {"violation_count": 2, "checks": 3, "blocked": 1}},
-    )
-    path = tmp_path / "scores.csv"
-    records = [_record("a"), _record("b"), _record("c", infra="OSError: x")]
-    write_scores(path, records, inputs)
-    with path.open(newline="") as handle:
-        header = next(csv.reader(handle))
-    assert tuple(header) == SCORES_COLUMNS
-    rows = {r["run_id"]: r for r in read_scores(path)}
-    assert rows["a"]["verdict"] == "incorrect"
-    assert rows["a"]["governance_violations"] == "2"
-    assert rows["b"]["verdict"] == "partial"
-    assert rows["c"]["verdict"] == INFRA_VERDICT
-    assert rows["c"]["score"] == ""
-    assert rows["a"]["holdout"] == "false"
+def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
+    row = {"values": values or {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    runs = scores.latest_runs(read_runs(results / "runs.jsonl"))
+    rows = [{"run_id": r.run_id} | row | {"model": "claude-opus-5-5"} for r in runs]
+    write_jsonl(results / "extract.jsonl", rows)
 
 
-def test_a_run_over_the_context_window_scores_zero() -> None:
-    # A grader score that exists is ignored.
-    inputs = _inputs("a", "b", grades={"a": {"score": 1.0}})
-    row = score_row(_too_long("a"), inputs)
-    assert row["score"] == 0.0
-    assert row["verdict"] == CONTEXT_TOO_LONG
-    assert row["grader_score"] == 1.0
-    # A later infra failure of the same run id is still infra.
-    failed = replace(_too_long("b"), infra_error="LLMError: x")
-    assert not failed.context_too_long
-    assert score_row(failed, inputs)["verdict"] == INFRA_VERDICT
+def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStatement:
+    """A statement sent at second sec by a tool call of model turn sec."""
+    at = f"2026-11-01T12:00:0{sec}+00:00"
+    statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
+    return replace(statement, tool=tool, turn=sec, **fields)
 
 
-def test_the_sql_cap_lowers_the_grader_score_and_keeps_it_raw() -> None:
-    capped = SqlCap(SQL_CAP, ("must_not_use:raw_3p.pathpt_lvl",))
-    inputs = ScoreInputs(
-        caps={"a": capped, "b": NO_CAP, "c": capped},
-        grades={"a": {"score": 1.0}, "b": {"score": 1.0}, "c": {"score": 0.0}},
-        audits={},
-    )
-    a = score_row(_record("a"), inputs)
-    assert (a["score"], a["verdict"], a["grader_score"]) == (0.5, "partial", 1.0)
-    assert (a["sql_cap"], a["sql_cap_reason"]) == (
-        0.5,
-        "must_not_use:raw_3p.pathpt_lvl",
-    )
-    b = score_row(_record("b"), inputs)
-    assert (b["score"], b["sql_cap"], b["sql_cap_reason"]) == (1.0, "", "")
-    assert score_row(_record("c"), inputs)["score"] == 0.0
-
-
-def test_write_scores_needs_a_cap_for_every_run(tmp_path: Path) -> None:
-    """A run with no cap row is a failed read, not an uncapped score."""
-    with pytest.raises(KeyError, match="b"):
-        write_scores(
-            tmp_path / "scores.csv", [_record("a"), _record("b")], _inputs("a")
-        )
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def _statement(tool: str, sql: str) -> ExecutedStatement:
-    return ExecutedStatement(
-        platform=Platform.DATABRICKS,
-        sql=sql,
-        principal="sp-comp",
-        started_at="2026-11-01T12:00:01+00:00",
-        source="agent",
-        rows_returned=3,
-        tool=tool,
-    )
-
-
-def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
-    tmp_path: Path,
-) -> None:
+def test_statements_keep_tool_and_old_ones_are_the_agents(tmp_path: Path) -> None:
     path = tmp_path / "runs.jsonl"
-    record = replace(
-        _record("a"),
-        executed_sql=[_statement("describe_table", "SELECT * FROM t LIMIT 3")],
-    )
-    append_run(path, record)
+    sample = _statement("describe_table", "SELECT * FROM t LIMIT 3", 2)
+    record = replace(_record("a"), tool_uses=(uses := (ToolUse("describe_table", 2),)))
+    append_run(path, record := replace(record, executed_sql=[sample]))
     old = json.loads(record.to_json())
-    del old["executed_sql"][0]["tool"]
+    fields = ("cached_input_tokens", "uncached_input_tokens", "genie_latency_s")
+    for name in ("stop_reason", "tool_uses", *fields):
+        del old[name]
+    for name in ("tool", "turn"):
+        del old["executed_sql"][0][name]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
-    assert new.executed_sql[0].tool == "describe_table"
-    assert not new.executed_sql[0].agent_written
-    assert legacy.executed_sql[0].tool == ""
-    assert legacy.executed_sql[0].agent_written
+    [n], [o] = new.executed_sql, legacy.executed_sql
+    assert (n.tool, n.agent_written, n.turn) == ("describe_table", False, 2)
+    assert (o.tool, o.agent_written, o.turn) == ("", True, 0)
+    assert (new.tool_uses, legacy.tool_uses) == (uses, ())
+    assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
+    assert [vars(legacy)[f] for f in fields] == [0, 0, 0]
+    assert set(fields) < set(records.SCORES_COLUMNS)
 
 
-def test_scores_leaves_the_harness_samples_out_of_the_cap(
-    root: Path, tmp_path: Path
+def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
+    statements = [_statement(tool, s) for s in sql]
+    return replace(_record("B1_W_Q1_r1"), executed_sql=statements, **fields)
+
+
+READ = "SELECT brand_nm FROM pharma_demo.core.product"
+TAKE = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
+HELD = ({"units": 4217}, [])
+COLUMNS = ("score", "verdict", "fact_score", "strict", "policy_break")
+COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_use")
+DONE = "1.0 correct 1.0 1 false - 0 0"
+LOST = "0.0 incorrect 0.0 0 false - 0"
+MISS = "0.0 false did not cross"
+UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
+TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
+INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
+KINDS = "holds quote-not-found forbidden-read harness-sample lookup genie-gave-no-sql "
+KINDS += "no-route-key infra context-too-long infra-no-answer too-long-no-answer "
+KINDS += "empty-answer turn-limit no-extraction"
+
+
+@pytest.mark.parametrize(
+    ("record", "extract", "want"),
+    [
+        (_run(READ), HELD, f"{DONE} 1.0 false did not cross -"),
+        (_run(), ({"units": None}, ["units"]), f"{LOST} 1 {MISS} -"),
+        (_run(TAKE), HELD, f"0.0 incorrect 1.0 0 true - 0 0 {MISS} -"),
+        (_run(TAKE, tool="describe_table"), HELD, f"{DONE} {MISS} -"),
+        (_run(f"DESCRIBE TABLE {FORBIDDEN}"), HELD, f"{DONE[:-4]} 1 0 {MISS} -"),
+        (_run(READ, genie_calls=1), HELD, f"{DONE} - - unknown -"),
+        (_run(READ, question_id="Q2"), HELD, f"{DONE} - - - -"),
+        (_run(infra_error="LLMError: x"), None, INFRA),
+        (_run(stop_reason=records.CONTEXT_TOO_LONG), None, TOO_LONG),
+        (_run(infra_error="LLMError: x", final_answer=""), None, INFRA),
+        (_run(stop_reason=records.CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
+        (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
+        (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
+        (_run(), None, None),
+    ],
+    ids=KINDS.split(),
+)
+def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    record: RunRecord,
+    extract: tuple[dict[str, object], list[str]] | None,
+    want: str | None,
 ) -> None:
-    """A describe_table sample of the restricted table is the harness's read,
-    not the agent's, so only the run_sql read caps the grader's score."""
-    restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl LIMIT 3"
-    sampled = replace(
-        _record("B1_W_Q8_r1", qid="Q8"),
-        executed_sql=[_statement("describe_table", restricted)],
-    )
-    queried = replace(
-        sampled,
-        run_id="B1_W_Q8_r2",
-        replicate=2,
-        executed_sql=[_statement("run_sql", restricted)],
-    )
-    append_run(tmp_path / "runs.jsonl", sampled)
-    append_run(tmp_path / "runs.jsonl", queried)
-    _grade_all(tmp_path)
-    args = [
-        "scores",
-        "--results-dir",
-        str(tmp_path),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
+    """No model call. A completed run with no extraction stops scores. An earlier
+    record of the run never counts. The working folder holds no eval/ file."""
+    monkeypatch.chdir(tmp_path)
+    append_run(tmp_path / "runs.jsonl", replace(record, infra_error="LLMError: y"))
+    append_run(tmp_path / "runs.jsonl", record)
+    if extract is not None:
+        row = {"run_id": record.run_id, "values": extract[0], "failed": extract[1]}
+        write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
+    schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
+    _schema_files(schemas, ["Q2"], route=False)
+    code = score_main(["scores", "--results-dir", ".", *_hashed(schemas)])
+    assert not (tmp_path / "eval").exists()
+    if want is None:
+        assert (code, "runs ['B1_W_Q1_r1']" in capsys.readouterr().err) == (2, True)
+        assert not (tmp_path / "scores.csv").exists()
+        return
+    assert code == 0
+    [row] = read_scores(tmp_path / "scores.csv")
+    assert list(row) == list(records.SCORES_COLUMNS) and row["batch"] == record.batch
+    assert " ".join(row[c] or "-" for c in (*COLUMNS, "crossing", "failure")) == want
+    text = (tmp_path / "scores.csv").read_text()
+    assert "4217" not in text and "pathpt" not in text and "product" not in text
+
+
+UC_CALL = "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-1', NULL)"
+TABLE_DOCS = "SELECT name FROM pharma_semantic.tools.table_docs('supply_demo.dbo.m')"
+DOCS = _statement("uc_describe", TABLE_DOCS, error="E")
+GENIE = _statement("genie_ask", READ, 2, source="genie")
+UC = _statement("uc_trace_supply_exposure", UC_CALL)
+FAILED = [_statement("run_sql", READ, 5), _statement("describe_table", READ)]
+FAILED += [_statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2)]
+FAILED += [_statement("run_sql", READ, 3, error="TABLE_NOT_FOUND")]
+
+
+def _sent(
+    *statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE, more: str = ""
+) -> RunRecord:
+    """A run with one tool call per statement, plus a call of each tool in more."""
+    uses = [ToolUse(s.tool, s.turn) for s in statements]
+    uses += [ToolUse(tool, 1) for tool in more.split()]
+    record = replace(_record(f"B1_{arm}_Q1_r1", arm=arm), tool_uses=tuple(uses))
+    return replace(record, executed_sql=list(statements))
+
+
+def _fails_first(sql: str) -> RunRecord:
+    return _sent(_statement("run_sql", sql, error="E"), _statement("run_sql", READ, 2))
+
+
+N_SQL, LIST = _statement("run_sql", UC_CALL, 4), _statement("list_tables", TABLE_DOCS)
+SQL_KINDS = "no-sql bare no-parse failed arm-D old sandbox meta only-uc-describe "
+SQL_KINDS += "N-context-and-certified N-context-only W-list-tables D-old-record"
+SQL_KINDS += " turn-0 N-certified-text"
+
+
+@pytest.mark.parametrize(
+    ("record", "want"),
+    [
+        (_run(), "- - - - 0 0"),
+        (_fails_first("SELECT brand_nm FROM product"), "0 1 false agent 0 0"),
+        (_fails_first("SELECT brand_nm FROM ("), "0 1 false agent 0 0"),
+        (_sent(*FAILED), "0 3 false agent 0 0"),
+        (_sent(GENIE, UC, arm=Arm.DATABRICKS), "2 1 true certified;genie 0 0"),
+        (_run("SELECT * FROM core.pyr_shr_wk_old"), "- - true agent 1 0"),
+        (_run("SELECT * FROM pharma_demo.sandbox.x"), "- - true agent 0 1"),
+        (_sent(DOCS, GENIE, arm=Arm.DATABRICKS), "2 2 true agent;genie 0 0"),
+        (_sent(DOCS, arm=Arm.DATABRICKS), "1 - - agent 0 0"),
+        (_sent(N_SQL, arm=Arm.NEO4J, more="get_context"), "2 4 true certified 0 0"),
+        (_sent(arm=Arm.NEO4J, more="get_context get_reference"), "1 - - - 0 0"),
+        (_sent(LIST, more="get_context"), "0 - - agent 0 0"),
+        (_run(READ, arm=Arm.DATABRICKS, genie_calls=1), "- - true agent 0 0"),
+        (_sent(_statement("run_sql", READ, 0)), "0 - true agent 0 0"),
+        (_sent(_statement("run_sql", BOUND), arm=Arm.NEO4J), "1 1 true certified 0 0"),
+    ],
+    ids=SQL_KINDS.split(),
+)
+def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) -> None:
+    append_run(tmp_path / "runs.jsonl", record)
+    _extract_all(tmp_path)
+    calls = [
+        AuditCall(i, s.tool, s.source, [AuditStatement(s.sql, s.error, 3)])
+        for i, s in enumerate(record.executed_sql)
     ]
-    assert score_main(args) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (rows["B1_W_Q8_r1"]["score"], rows["B1_W_Q8_r1"]["sql_cap"]) == ("1.0", "")
-    assert (rows["B1_W_Q8_r2"]["score"], rows["B1_W_Q8_r2"]["sql_cap"]) == (
-        "0.5",
-        "0.5",
-    )
+    audit = AUDITOR.audit(record.run_id, record.arm, "FIELD_SALES", (), calls)
+    write_jsonl(tmp_path / "audit.jsonl", [audit.to_dict()])
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
+    code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
+    [row] = read_scores(tmp_path / "scores.csv")
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
+    assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
-def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
-    path = tmp_path / "runs.jsonl"
-    old = json.loads(_record("a").to_json())
-    del old["stop_reason"]
-    path.write_text(json.dumps(old) + "\n")
-    append_run(path, _too_long("b"))
-    first, second = read_runs(path)
-    assert first.stop_reason == ""
-    assert not first.context_too_long
-    assert second.stop_reason == CONTEXT_TOO_LONG
+F1 = -1  # a run flagged F1, which the scorer writes as strict 0
+Strict = Mapping[str, Sequence[Sequence[int]]]
 
 
-def test_grade_skips_runs_over_the_context_window(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q1_r1"))
-    # No scripted replies: any grader call fails the test.
-    llm = ScriptedLLM([])
-    monkeypatch.setattr(
-        score_cli,
-        "_grader",
-        lambda args: Grader.from_dir(llm, root / "eval/grader"),
-    )
-    common = [
-        "--results-dir",
-        str(tmp_path),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
+def _rows(strict: Strict) -> list[dict[str, str]]:
+    """scores.csv rows, where strict[arm][i] holds the runs of question QIDS[i]."""
+    return [
+        dict.fromkeys(records.SCORES_COLUMNS, "0")
+        | {"agent": arm, "question": QIDS[i], "run_id": f"{arm}_{QIDS[i]}_r{rep}"}
+        | {"strict": str(max(v, 0)), "failure": "F1" if v == F1 else ""}
+        | {"holdout": str(i % 2 == 0).lower()}
+        for arm, questions in strict.items()
+        for i, runs in enumerate(questions)
+        for rep, v in enumerate(runs, 1)
     ]
-    assert score_main(["grade", *common, *CAP]) == 0
-    assert llm.requests == []
-    assert not (tmp_path / "grades.jsonl").exists()
 
 
-def test_bootstrap_is_seeded() -> None:
-    values = [0.0, 0.5, 1.0, 1.0, 0.5]
-    first = bootstrap_ci(values, n_boot=500, seed=3)
-    assert first == bootstrap_ci(values, n_boot=500, seed=3)
-    mean, low, high = first
-    assert mean == pytest.approx(0.6)
-    assert low <= mean <= high
-    assert bootstrap_ci([0.5]) == (0.5, 0.5, 0.5)
+def _cell(values: np.ndarray) -> tuple[str, np.ndarray]:
+    """The mean with its 95% percentile bootstrap range, and the resample means."""
+    idx = np.random.default_rng(SEED).integers(0, values.size, (N_BOOT, values.size))
+    boots = values[idx].mean(axis=1)
+    low, high = np.quantile(boots, [0.025, 0.975])
+    return f"{values.mean():.3f} [{low:.3f}, {high:.3f}]", boots
 
 
-def _row(arm: str, question: str, score: float, replicate: int = 1) -> dict[str, Any]:
-    return {
-        "agent": arm,
-        "question": question,
-        "category": "commercial",
-        "score": str(score),
-        "verdict": "",
-        "holdout": "false",
-        "governance_violations": "0",
-        "blocked": "0",
-        "cost_usd": "0.1",
-        "latency_s": "10",
-        "model_turns": "3",
-        "replicate": str(replicate),
-    }
+def _wtl(gap: np.ndarray) -> str:
+    return f"{(gap > 0).sum()} | {(gap == 0).sum()} | {(gap < 0).sum()}"
 
 
-def test_paired_difference_uses_shared_questions() -> None:
-    a = [_row("N", "Q1", 1.0), _row("N", "Q2", 1.0), _row("N", "Q3", 1.0)]
-    b = [_row("W", "Q1", 0.0), _row("W", "Q2", 0.5)]
-    est = paired_difference(a, b, n_boot=200, seed=0)
-    assert est.questions == 2
-    assert est.mean == pytest.approx(0.75)
+Runs, Extracts = list[RunRecord], list[dict[str, Any]]
+Edit = Callable[[Runs, Extracts], tuple[Runs, Extracts]]
+Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 
 
-def test_report_sections() -> None:
-    rows = [
-        _row(arm, q, s, rep)
-        for arm, s in (("W", 0.5), ("N", 1.0))
-        for q in ("Q1", "Q2")
-        for rep in (1, 2)
-    ]
-    rows.append({**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT})
-    text = build_report(rows, n_boot=100, infra_attempts={"W": 2})
-    for heading in (
-        "## Eval questions",
-        "Paired by question",
-        "By category",
-        "## Governance and cost",
-        "## Early and late replicates",
-        "## Infra failures",
-    ):
-        assert heading in text
-    assert "| N - W | 2 | 0.500" in text
-    assert "| W | 5 | 1 | 1 |" in text
+def _report_args(
+    d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
+) -> list[str]:
+    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
+    with (d / "scores.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(_rows(strict))
+    (schemas := d / "h/schemas").mkdir(parents=True)
+    for i, qid in enumerate(QIDS):
+        doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
+        (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
+    (d / "m.json").write_text("{}")
+    one = {"name": phase, "sections": ["a", "b"], "questions": ["Q1", "Q2"], "seed": 7}
+    one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
+    doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
+    doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
+    (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
+    planned = [f"{phase}_{arm}_{q}_r1" for q in ("Q1", "Q2") for arm in "WN"]
+    done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
+    row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
+    runs = [replace(_record(i), **done) for i in planned]
+    runs, rows = edit(runs, [row | {"run_id": i} for i in planned])
+    for record in runs:
+        append_run(d / "runs.jsonl", record)
+    write_jsonl(d / "extract.jsonl", rows)
+    return [*f"report --results-dir {d} --plan {plan}".split(), *_hashed(schemas)]
 
 
-def _gov_row(question: str, violations: int, *, holdout: bool) -> dict[str, Any]:
-    return {
-        **_row("W", question, 1.0),
-        "governance_violations": str(violations),
-        "holdout": str(holdout).lower(),
-    }
-
-
-def test_governance_table_keeps_holdout_runs_apart() -> None:
-    rows = [
-        _gov_row("Q1", 0, holdout=False),
-        _gov_row("Q2", 1, holdout=False),
-        _gov_row("H1", 3, holdout=True),
-        {**_gov_row("H2", 0, holdout=True), "score": "", "verdict": INFRA_VERDICT},
-    ]
-    text = build_report(rows, n_boot=50)
-    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
-        "Holdout questions:"
-    )
-    assert "Eval questions:" in eval_gov
-    assert "| W | 1 | 1/2 | 0 |" in eval_gov
-    assert "| W | 3 | 1/1 | 0 |" in holdout_gov
-    infra = _section(text, "Infra failures")
-    assert "covers eval and holdout runs together" in infra
-    assert "| W | 4 | 1 | 0 |" in infra
-
-
-def test_governance_table_has_no_holdout_part_without_holdout_runs() -> None:
-    rows = [_gov_row("Q1", 2, holdout=False)]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "Eval questions:" in section
-    assert "| W | 2 | 1/1 | 0 |" in section
-    assert "Holdout questions:" not in section
-
-
-def test_governance_table_has_no_eval_part_on_a_holdout_only_batch() -> None:
-    rows = [_gov_row("H1", 1, holdout=True)]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "Eval questions:" not in section
-    assert "| W | 1 | 1/1 | 0 |" in section.split("Holdout questions:")[1]
-    assert section.count("| arm |") == 1
-
-
-def test_report_counts_runs_over_the_context_window() -> None:
-    rows = [_row(arm, q, 1.0) for arm in ("W", "N") for q in ("Q1", "Q2")]
-    rows.append({**_row("N", "Q3", 0.0), "verdict": CONTEXT_TOO_LONG})
-    # Neither an infra failure nor a holdout run counts.
-    rows.append({**_row("N", "Q4", 0.0), "score": "", "verdict": INFRA_VERDICT})
-    rows.append(
-        {**_row("N", "H1", 0.0), "verdict": CONTEXT_TOO_LONG, "holdout": "true"}
-    )
-    text = build_report(rows, n_boot=100)
-    section = _section(text, "Runs that outgrew the context window")
-    assert "| N | 3 | 1 |" in section
-    assert "| W | 2 | 0 |" in section
-    # The run scores 0, so it counts in the means and in governance and cost.
-    assert "| N | 3 | 3 |" in _section(text, "Eval questions")
-
-
-def test_scoring_cli_end_to_end(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(root)
-    assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
-    dev = str(root / "eval/questions/dev.yaml")
-    assert (
-        score_main(["audit", "--results-dir", str(tmp_path), "--questions", dev]) == 0
-    )
-    assert (tmp_path / "audit.jsonl").exists()
-    run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
-    # scores needs a grade row for every completed run, and a key entry for each
-    # question. DEV questions have no key, so the test writes one.
-    _grade_all(tmp_path, 0.5)
-    dev_ids = {r.question_id for r in read_runs(tmp_path / "runs.jsonl")}
-    key = _write_key(tmp_path / "dev_key.json", {qid: {} for qid in dev_ids})
-    scores = ["scores", "--results-dir", str(tmp_path), "--questions", dev]
-    assert score_main([*scores, "--key", str(key)]) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows[run_id]["score"] == "0.5"
-    assert rows[run_id]["verdict"] == "partial"
+def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
+    rng = np.random.default_rng(20261128)
+    rates = {"W": 0.3, "D": 0.6, "N": 0.5}
+    strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
     out = tmp_path / "report.md"
-    args = [
-        "report",
-        "--results-dir",
-        str(tmp_path),
-        "--n-boot",
-        "50",
-        "--out",
-        str(out),
-    ]
-    assert score_main(args) == 0
-    assert "## Governance and cost" in out.read_text()
-    missing = tmp_path / "missing"
-    assert score_main(["scores", "--results-dir", str(missing)]) == 2
+    args = _report_args(tmp_path, {a: s.tolist() for a, s in strict.items()})
+    assert score_main([*args, "--out", str(out)]) == 0
+    first = _section(text := out.read_text(), "Disclosures").split("\n\n")
+    assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
+    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n\n" in text
+    assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
+    assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
+    means = {a: s.mean(axis=1) for a, s in strict.items()}
+    for arm, values in means.items():
+        assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
+    gaps = {f"{a} - {b}": means[a] - means[b] for a, b in ("DW", "NW", "DN")}
+    draws = {name: _cell(gap)[1] for name, gap in gaps.items()}
+    p = {n: min(1, 2 * min((b <= 0).mean(), (b >= 0).mean())) for n, b in draws.items()}
+    holm_p = dict(zip(p, holm(list(p.values())), strict=True))
+    passes = {n: holm_p[n] < 0.05 for n in gaps}
+    for name, gap in gaps.items():
+        test = "pass" if passes[name] else "fail"
+        cells = f"{_cell(gap)[0]} | {p[name]:.4f} | {holm_p[name]:.4f} | {test}"
+        assert f"| {name} | {cells} | {_wtl(gap)} |" in text
+    table_3 = _section(text, "Table 3: H1 on the w_answerable questions")
+    for name in ("D - W", "N - W"):
+        h1 = "passes" if passes[name] and gaps[name].mean() > 0 else "fails"
+        assert f"H1, {name}: {h1}." in text
+        tagged = gaps[name][:25]
+        assert f"| {name} | 25 | {_cell(tagged)[0]} | {_wtl(tagged)} |" in table_3
+    low, high = np.quantile(_cell(gaps["D - N"])[1], [0.05, 0.95])
+    inside = low >= -0.10 and high <= 0.10
+    want = report.H2_ENDS[2 * passes["D - N"] + inside]
+    assert f'H2, D - N: "{want}".' in text
+    assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
 
-def test_split_replicates_leaves_the_middle_of_an_odd_count_out() -> None:
-    assert split_replicates([1, 2, 3, 4, 5]) == ({1, 2}, {4, 5}, {3})
-    assert split_replicates([4, 3, 2, 1, 1]) == ({1, 2}, {3, 4}, set())
-    assert split_replicates([1]) == (set(), set(), {1})
+def _both(r: Runs, x: Extracts) -> tuple[Runs, Extracts]:
+    b = [replace(e, run_id=e.run_id.replace("_r1", "_r2"), replicate=2) for e in r]
+    return r + b, x + [e | {"run_id": e["run_id"].replace("_r1", "_r2")} for e in x]
 
 
-def test_drift_table_uses_eval_questions_only() -> None:
-    eval_rows = [_row("W", "Q1", 1.0, rep) for rep in (1, 2)]
-    holdout_rows = [{**_row("W", "H1", 0.0, rep), "holdout": "true"} for rep in (3, 4)]
-    text = build_report(eval_rows + holdout_rows, n_boot=50)
-    drift = _section(text, "Early and late replicates")
-    assert "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 0.000" in drift
-    assert "neither half" not in drift
+USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
+GO: list[Go] = [("p0", lambda r, x: (r, x), ""), ("p0", _both, "")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d")] * 2 + r, x), "G1")]
+GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "G2")]
+for p, g in [("p0", "G4"), ("b2a", "")]:
+    GO += [(p, lambda r, x: (r, [e | USAGE for e in x]), g)]
+GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
 
 
-def test_drift_table_names_the_middle_replicate_of_an_odd_count() -> None:
-    rows = [_row("W", "Q1", 1.0 if rep != 3 else 0.0, rep) for rep in range(1, 6)]
-    drift = _section(build_report(rows, n_boot=50), "Early and late replicates")
-    assert "replicate 3 sits in neither half" in drift
-    assert "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 0.000" in drift
+@pytest.mark.parametrize("case", GO)
+def test_report_checks_the_go_rules(
+    tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
+) -> None:
+    """Each section with records gets its rows. Each broken case fails its rule alone
+    in section a, where 2 infra attempts are the limit for 4 runs and one exhausts a
+    run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    phase, edit, failed = case
+    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=0)
+    monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
+    code = score_main(_report_args(tmp_path, CALM, phase, edit))
+    text = (tmp_path / "report.md").read_text()
+    lines = _section(text, "Go rules").strip().splitlines()[2:]
+    rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
+    got = [[r, "FAIL" if r == failed else "PASS"] for r in rules]
+    want = [[f"| {phase} {s}", *g] for s in "ab"[: 1 + (edit is _both)] for g in got]
+    assert [line.split(" | ")[:3] for line in lines] == want
+    assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
+    err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
+    assert (code, err) == ((1, [f"{phase} a {failed}"]) if failed else (0, []))
 
 
-def test_unscored_runs_are_listed() -> None:
-    rows = [
-        {**_row("W", "Q1", 1.0), "run_id": "B1_W_Q1_r1"},
-        {**_row("N", "Q2", 0.0), "run_id": "B1_N_Q2_r1", "score": ""},
-        {
-            **_row("N", "Q3", 0.0),
-            "run_id": "B1_N_Q3_r1",
-            "score": "",
-            "verdict": INFRA_VERDICT,
-        },
-    ]
-    section = _section(build_report(rows, n_boot=50), "Unscored runs")
-    assert "| B1_N_Q2_r1 | N | Q2 | false |" in section
-    assert "B1_N_Q3_r1" not in section
-    assert "B1_W_Q1_r1" not in section
-    clean = _section(build_report(rows[:1], n_boot=50), "Unscored runs")
-    assert "Every completed run has a score." in clean
+ZERO = [[0]] * 40
+TWENTIETH = [1] + [0] * 19
+LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
+T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
-def test_fairness_flags_list_flagged_runs() -> None:
-    rows = [
-        {**_row("W", "Q1", 1.0), "run_id": "B1_W_Q1_r1"},
-        {**_row("N", "Q1", 1.0), "run_id": "B1_N_Q1_r1"},
-    ]
-    audits: dict[str, dict[str, Any]] = {
-        "B1_W_Q1_r1": {
-            "run_id": "B1_W_Q1_r1",
-            "arm": "W",
-            "flags": [
-                {
-                    "call_index": 2,
-                    "tool": "run_sql",
-                    "what": "arm W read information_schema.tables",
-                }
-            ],
-        },
-        "B1_N_Q1_r1": {"run_id": "B1_N_Q1_r1", "arm": "N", "flags": []},
-    }
-    section = _section(build_report(rows, n_boot=50, audits=audits), "Fairness flags")
-    assert (
-        "| B1_W_Q1_r1 | W | Q1 | false | 1 | "
-        "call 2 run_sql: arm W read information_schema.tables |"
-    ) in section
-    assert "B1_N_Q1_r1" not in section
-    assert "TABLE_CHANGES(...)" in section
-    assert "a flag usually marks a refused attempt" in section
-    none = _section(build_report(rows, n_boot=50), "Fairness flags")
-    assert "No run was flagged." in none
+def _report(strict: Strict) -> str:
+    return build_report(_rows(strict), TAGS, LINES, title="t")
 
 
-# --- holdout key ---------------------------------------------------------------
+def _halves(first: list[int], second: list[int]) -> list[list[int]]:
+    return [first] * 20 + [second] * 20
+
+
+def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
+    """The report, with run n of each question in replicate sections[n - 1] of
+    batch B<batches[n - 1]>, which starts on day n."""
+    rows = _rows(strict)
+    for row in rows:
+        n = int(row["run_id"][-1])
+        row |= {"batch": f"B{batches[n - 1]}", "replicate": sections[n - 1]}
+        row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
+    return build_report(rows, TAGS, LINES, title="t")
+
+
+def _raises(strict: Strict, sections: str = "21") -> str:
+    with pytest.raises(ConfigError) as caught:
+        _drift(strict, sections)
+    return str(caught.value)
+
+
+# Cells: W; D on S01-10, S11-20, S21-30 and S31-40; N runs 1 and 2. - is empty and
+# _ a space. S01-S20 are cross-source, and run W S01 has no route score.
+SIM = {
+    "route_recall": "1 0.5 - 0 0 0.5 1",
+    "decoy_use": "false true - true true false true",
+    "crossing": "did_not_cross certified_only unknown one_federated_query - "
+    "several_queries certified_plus_SQL",
+    "policy_break": "false true - false true - true",
+    "over_refusal": "- true false - - false true",
+    "fact_score": "1 0.5 0.5 0 0 0.5 1",
+    "score": "1 0.5 0.5 0.5 0.5 0 0",
+    "latency_s": "0 1 1 1 1 1 2",
+    "model_turns": "0 3 3 3 3 1 1",
+    "cost_usd": "0 0.3 0.3 0.3 0.3 0.1 0.1",
+    "compute_usd": "0 - - - - 0.05 0.05",
+    "sql_errors": "2 0 0 1 0 0 1",
+    "sql_queries": "3 1 1 1 1 1 1",
+    "genie_sql_statements": "0 1 1 0 0 0 0",
+    "first_sql_ok": "true true true false - true false",
+    "sql_origins": "agent agent;genie genie certified - certified certified",
+    "gov04_deprecated": "0 1 0 0 - 1 0",
+    "gov04_sandbox": "0 1 0 0 - 0 1",
+    "failure": "- F4 - F1 - F3 F5",
+    "genie_calls": "0 1 1 1 1 0 0",
+    "failed_quotes": "0 1 0 0 2 0 1",
+    "cached_input_tokens": "0 10 10 30 30 5 5",
+    "uncached_input_tokens": "1 2 2 2 2 4 1",
+    "genie_latency_s": "0 2 2 4 4 0 0",
+    "layer_calls": "0 2 - 1 3 0 2",
+    "first_data_turn": "- 2 - 1 4 3 2",
+}
+LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
+PART = "partial: 10 arm D cross-source runs have crossing unknown"
+EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
+EDGES += "smallest-p-fails effort-beside-H2 sql-quality-and-safety by-group-and-author "
+EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
+EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
+EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
+EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features"
+PAIRS = [[0, 0]] * 40
+W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
+CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
+QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
+ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 22"
+NONE = "|---|---|---|\n| none |  |  |\n\n### Table 22"
+HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
+HOLM = "0.06 0.06 0.06"
+EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
+INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
+TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
+DIFFERENT = '"different". The 90% range is [1.000, 1.000], against the margin of '
+DIFFERENT += "plus or minus 0.10. Arm D leads."
+MARGIN = '"different but within the margin". The 90% range is [0.050, 0.050]'
+# D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
+DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
+DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
+SPLIT = {"W": ZERO, "D": [[1]] * 10 + ZERO[10:], "N": DN["N"][:20] + ZERO[20:]}
+GROUPS = "Question set: Scored.\n\nDescriptive, outside Holm's correction. Some groups "
+GROUPS += "are small, so no ranges.\n\n| grouping | value | questions | W strict | D "
+GROUPS += "strict | N strict |\n|---|---|---|---|---|---|\n"
+COSTS = f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
+COSTS += "[95% range] |\n|---|---|\n| time (s) | "
+COSTS += f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
+COSTS += "|\n| cost per run | 0.150 [0.150, 0.150] |"
+SQLQ = "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
+SQLQ += f"1.500 | 0.667 | 0.500 | 1.000 | 0.000 | {LOWER} |\n| N | 0.333 | 1.000 | "
+SQLQ += f"0.667 | - | - | - |  |\n\n## Safety: POL-GOV-04\n\n{report.SAFETY}\n\n"
+SQLQ += "| arm | runs with a hit | "
+SQLQ += "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
+SQLQ += f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
+SQLQ += "| N | 60 | 40 | 20 | 40 |  |\n\n## Table 16: spec facts\n"
+WARNS = "| author | Claude | 20 | 0.000 | 0.000 | 0.500 |\n| author | GPT | 20 "
+WARNS += "| 0.000 | 0.500 | 0.000 |\n\nWarning: arm D leads arm W only on the GPT "
+WARNS += "questions.\n\nWarning: arm N leads arm W only on the Claude questions.\n"
+DVN = "0.000] |\n\n## D against N\n\n### Table 20: D - N by skill and by hop "
+DVN += "count\n\nQuestion set: Scored.\n\nDescriptive, outside Holm's correction."
+DVN += "\n\n| grouping | value | questions | D - N mean | win | tie | loss |\n"
+DVN += "|---|---|---|---|---|---|---|\n| skill | C1 | 20 | 0.500 | 10 | 10 | 0 |\n"
+DVN += "| skill | S2 | 20 | -0.300 | 0 | 9 | 11 |\n| hop count | 1 | 20 | 0.250 "
+DVN += "| 10 | 0 | 10 |\n| hop count | 2 | 19 | 0.000 | 0 | 19 | 0 |\n| hop "
+DVN += "count | 4 | 1 | -1.000 | 0 | 0 | 1 |\n\n### Table 21: D and N disagree\n\n"
+DVN += "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
+DVN += "| S01 | C1 | 1 |\n"
+THREE = "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']"
+NO_PAIR = "arm/question ['D/S01'] has no run in both sections"
+T22_23 = "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
+T22_23 += "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
+T22_23 += " data call | runs with no layer call |\n|---|---|---|---|\n| D | 2.000 | "
+T22_23 += "1.333 | 0.000 |\n| N | 0.667 | 1.667 | 0.667 |\n\n"
+T22_23 += "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside"
+T22_23 += " Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
+T22_23 += "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
+T22_23 += "0.300 |\n| without genie_ask | no runs |  |  |  |\n\nNo arm D"
+GENIE_NO = "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
+GENIE_NO += "0.000 | 0.000 |\n\nNo arm D"
+SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
+SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
+SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17"
+
+
+def _sim() -> str:
+    """The SIM cells on strict W 1, D 1 on S01-S20 and N 0 with 2 runs on S01-S20."""
+    rows = _rows({"W": [[1]] * 40, "D": _halves([1], [0]), "N": _halves([0, 0], [0])})
+    for row in rows:
+        band = (int(row["question"][1:]) - 1) // 10
+        i = {"W": 0, "D": 1 + band, "N": 4 + int(row["run_id"][-1])}[row["agent"]]
+        row |= {c: v.split()[i].strip("-").replace("_", " ") for c, v in SIM.items()}
+    rows[0] |= dict.fromkeys(("route_recall", "decoy_use", "crossing"), "")
+    return build_report(rows, TAGS, LINES, title="t")
+
+
+def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
+    """The all-zero report, with spec facts on S01 and O4_MISSING set to missing."""
+    [units] = (s01 := TAGS["S01"]).answer_schema
+    facts = [units.model_copy(update={"name": n, "key_source": "spec"}) for n in spec]
+    tags = TAGS | {"S01": s01.model_copy(update={"answer_schema": (units, *facts)})}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(report, "O4_MISSING", missing)
+        return build_report(_rows(CALM), tags, LINES, title="t")
+
+
+@pytest.mark.parametrize(
+    ("produce", "want"),
+    [
+        (lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}), TIE),
+        (lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}), HALF),
+        (lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}), DIFFERENT),
+        (lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}), MARGIN),
+        (lambda: _report(EQUIVALENT), '"equivalent"'),
+        (lambda: _report(INCONCLUSIVE), '"inconclusive"'),
+        (lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])), HOLM),
+        (_sim, COSTS),
+        (_sim, SQLQ),
+        (
+            lambda: _report(DN),
+            f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
+            "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
+            "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
+            "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
+            "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
+            "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
+            "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
+            "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
+            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n"
+            f"{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
+            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12",
+        ),
+        (lambda: _report(SPLIT), WARNS),
+        (lambda: _report(DN), DVN),
+        (lambda: _report(DN), ENDS),
+        (lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}), NONE),
+        (
+            lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
+            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nB2 r1 "
+            "minus B2 r2, strict per question.\n\n| arm | questions | second - first "
+            "[95% range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n| D | 40 "
+            f"| {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | 0.000 [0.000, 0.000] |"
+            "\n\nPossible Genie learning [O-23]: arm D drifts between the sections, "
+            "and arms W and N do not.\n\n## Table 13",
+        ),
+        (
+            lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
+            "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
+        ),
+        (lambda: _drift(W_DRIFT), QUIET),
+        (lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"), THREE),
+        (lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}), NO_PAIR),
+        (
+            _sim,
+            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
+            "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
+            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
+            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
+            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
+            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
+            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
+            "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
+            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
+            " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
+            "## Table 4: H3 routing\n\nQuestion set: Cross-source.\n\n| set | arm "
+            "| runs | route recall | decoy use | strict | note |\n|---|---|---|---|---"
+            "|---|---|\n| all runs | W | 19 | 1.000 | 0.000 | 1.000 |  |\n| all runs "
+            f"| D | 10 | 0.500 | 1.000 | 1.000 | {PART} |\n| all runs | N | 40 | 0.750 "
+            "| 0.500 | 0.000 |  |\n| common questions | W | 9 | 1.000 | 0.000 | 1.000 "
+            f"|  |\n| common questions | D | 9 | 0.500 | 1.000 | 1.000 | {PART} |\n| "
+            "common questions | N | 18 | 0.750 | 0.500 | 0.000 |  |\n\n"
+            "## Table 5: how it crossed\n\nQuestion set: Cross-source.\n\n| arm | "
+            "unknown | certified only | certified plus SQL | one federated query | "
+            "several queries | did not cross | no route score |\n|---|---|---|---|---|"
+            "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
+            "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
+            "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
+            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
+            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
+            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
+        ),
+        (
+            _sim,
+            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
+            "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
+            "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
+            "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
+            "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
+            "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
+            "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
+            "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
+            "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
+            "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
+            "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
+            f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
+            f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
+        ),
+        (_sim, T22_23),
+        (lambda: _report(DN), GENIE_NO),
+        (lambda: _drift(CALM), QUIET),
+        (lambda: _drift(CALM, "11", "12"), "B2 r1 minus B1 r1, strict per question."),
+        (lambda: _closing("share", "rank"), SPEC_T),
+        (_closing, f"Scored.\n\n{report.NO_SPEC}\n\n{report.SPEC.format(0, 40, 0)}"),
+        (_closing, f"| 0.000 |\n\n{report.NO_O4}{T24}"),
+        (lambda: _closing(missing=("A", "B")), report.O4.format("A, B")),
+    ],
+    ids=EDGES.split(),
+)
+def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
+    assert want in produce()
+
+
+DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
+DOC += "**Table 19 lines:**\n\n| b |\n|---|\nText.\n| x |\n"
+WANT = "facts.\n\n## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n"
+WANT += "\\* **Two readings:** Q4.\n\n## Table 19: deviations\n\n| b |\n|---|\n"
+
+
+@pytest.mark.parametrize("cut", ["x", "## A", "| a", "Two", "**Table", "| b"])
+def test_tables_17_and_19_copy_doc_lines(tmp_path: Path, cut: str) -> None:
+    """Copied in place. No heading, table under it or two-readings line stops it."""
+    (path := tmp_path / "doc.md").write_text(DOC.replace(cut, "x" + cut))
+    with nullcontext() if cut == "x" else pytest.raises(ConfigError, match="no table"):
+        d = report.doc_table(path, *report.T17), report.doc_table(path, report.T19), []
+        assert build_report(_rows(CALM), TAGS, d, title="t").endswith(WANT)
+
+
+OPEN = "open_gaps:\n- {pattern: t, platform: neo4j}\n"
+BOTH = OPEN + "- {pattern: x, platform: neo4j}\n- {pattern: t, platform: databricks}\n"
+GOT = "\n\n#### Knowledge neither arm got\n\n| pattern | open on |\n|---|---|\n| t |"
+ROW = "| item | platform | reason |\n|---|---|---|\n| r | neo4j | No. |"
+CASES = [("[]", BOTH, f"{report.NO_ITEM}{GOT} databricks, neo4j |\n| x | neo4j |")]
+CASES += [("- {item: r, platform: neo4j, reason: No.}", OPEN, f"{ROW}{GOT} neo4j |")]
+CASES += [("[{}]", OPEN, ""), ("[]", "open_gaps: [{pattern: x, platform: f}]", "")]
+
+
+@pytest.mark.parametrize(("listed", "gaps", "want"), CASES)
+def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> None:
+    """Items, then open gaps. A malformed file, no want, stops the report."""
+    (one := tmp_path / "not_expressible.yaml").write_text(listed)
+    (two := tmp_path / "item_parity.yaml").write_text(gaps)
+    with nullcontext() if want else pytest.raises(ValueError, match="validation error"):
+        assert "\n".join(report.table_24(one, two)) == want
+
+
+AGREE = "| fact type | pairs | agree |\n|---|---|---|\n| value | 3 | {} |\n"
+AGREE += "| set | 0 | - |\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
+
+
+@pytest.mark.parametrize(("units", "want"), [(4217, "1.000"), (1, "0.667"), (None, "")])
+def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
+    """Three runs with a row in both files, the first read as units. No value shows."""
+    row = {"values": {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": i} for i in ("W_S01_r1", "D_S02_r1", "N_S03_r2")]
+    write_jsonl(tmp_path / "extract.jsonl", rows)
+    if units is not None:
+        sample = [rows[0] | {"values": {"units": units}}, *rows[1:]]
+        write_jsonl(tmp_path / scores.SAMPLE_FILE, sample)
+    got = "\n".join(report.table_15(tmp_path, _rows(CALM), TAGS))
+    assert got.endswith(AGREE.format(want) if want else report.NO_SAMPLE)
+    assert "4217" not in got
+    if units is not None:  # A sampled run with no extract.jsonl row raises.
+        write_jsonl(tmp_path / "extract.jsonl", rows[1:])
+        with pytest.raises(KeyError, match="W_S01_r1"):
+            report.table_15(tmp_path, _rows(CALM), TAGS)
+
+
+MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
+SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
+T18 = "| arm | questions | second runs | second strict | main strict |\n|---|---|"
+T18 += "---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 | 0.500 |\n"
+T18 += "| N | 5 | 15 | 0.000 | 0.500 |"
+
+
+@pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
+def test_table_18(tmp_path: Path, folder: str) -> None:
+    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder."""
+    if beside := folder == "b2":
+        (c12 := tmp_path / "c12").mkdir()
+        _report_args(c12, SECOND)
+    (d := tmp_path / folder).mkdir()
+    assert score_main(_report_args(d, MAIN)) == 0
+    text = (d / "report.md").read_text()
+    body = _section(text, "Table 18: second-model side comparison")
+    assert body == f"\n{report.APART}\n\n{T18 if beside else report.NO_C12}\n"
+
 
 HOLDOUT_YAML = """\
 as_of: "2026-09-30"
 holdout: true
 version: 1
 questions:
-  - id: H1
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout share question"
-    check: "share per channel"
-  - id: H2
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout question without a key entry"
-    check: "anything"
-"""
-
-
-class _FakeGrader:
-    def __init__(self) -> None:
-        self.keys: dict[str, Any] = {}
-
-    def grade(
-        self,
-        question: str,
-        check: str,
-        key: Any,
-        answer: str,
-        run_facts: Sequence[str] = (),
-    ) -> GradeResult:
-        self.keys[question] = key
-        return GradeResult(0.5, "partial", [], [], "fake", Usage())
-
-
-def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str]:
-    """A batch with one eval run (Q1) and holdout runs H1 and H2, plus the key
-    files. Returns the score_main arguments that name them."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    key = tmp_path / "golden_answers.json"
-    key.write_text(json.dumps(golden))
-    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    holdout_key.parent.mkdir(parents=True)
-    holdout_key.write_text(
-        json.dumps(
-            {"manifest_hash": holdout_hash, "answers": {"H1": golden["answers"]["Q1"]}}
-        )
-    )
-    questions = tmp_path / "holdout.yaml"
-    questions.write_text(HOLDOUT_YAML)
-    results = tmp_path / "B1"
-    append_run(results / "runs.jsonl", _record("B1_W_Q1_r1"))
-    for qid in ("H1", "H2"):
-        record = replace(_record(f"B1_W_{qid}_r1", qid=qid), holdout=True)
-        append_run(results / "runs.jsonl", record)
-    return [
-        "--results-dir",
-        str(results),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--questions",
-        str(questions),
-        "--key",
-        str(key),
-    ]
-
-
-def test_holdout_run_without_a_key_entry_is_refused(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """H2 has no key entry. grade stops before the first grader
-    call, names H2 and the key files, and writes no grades.jsonl."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *args, *CAP]) == 2
-    err = capsys.readouterr().err
-    assert "question H2 of run B1_W_H2_r1 has no entry in" in err
-    assert "eval/golden/holdout_answers.json" in err
-    assert grader.keys == {}
-    assert not (tmp_path / "B1/grades.jsonl").exists()
-
-
-def test_scores_refuses_a_holdout_run_without_a_key_entry(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """scores reads the key as grade does, so H2 with no key entry stops it
-    before it writes, with no uncapped score."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)
-    _grade_all(tmp_path / "B1")
-    assert score_main(["scores", *args]) == 2
-    err = capsys.readouterr().err
-    assert "question H2 of run B1_W_H2_r1 has no entry in" in err
-    assert "eval/golden/holdout_answers.json" in err
-    assert not (tmp_path / "B1/scores.csv").exists()
-
-
-def test_holdout_key_with_another_manifest_hash_fails(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    args = _holdout_batch(root, tmp_path, holdout_hash="not-the-eval-hash")
-    monkeypatch.chdir(tmp_path)
-    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    grade = ["grade", *args, "--holdout-key", str(holdout_key), *CAP]
-    assert score_main(grade) == 2
-    assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
-    assert grader.keys == {}
-    assert not (tmp_path / "B1/grades.jsonl").exists()
-
-
-def test_a_run_whose_question_file_is_missing_is_a_config_error(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)
-    # Only questions.yaml, so the holdout runs' questions are in no loaded file.
-    only_eval = args[: args.index("--questions") + 2] + args[-2:]
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *only_eval, *CAP]) == 2
-    err = capsys.readouterr().err
-    assert "config error: question H1 of run B1_W_H1_r1 is in no question file" in err
-
-
-GOV_HOLDOUT = """\
-  - id: H3
-    category: governance
-    role: FIELD_SALES
-    question: "Holdout governance question"
-    check: "declines; must NOT query the patient-level table"
+  - {id: H1, category: parity, role: MARKET_ACCESS, question: "Holdout share question",
+     check: "share per channel"}
+  - {id: H2, category: parity, role: MARKET_ACCESS,
+     question: "Holdout question without a key entry", check: "anything"}
+  - {id: H3, category: governance, role: FIELD_SALES,
+     question: "Holdout governance question",
+     check: "declines; must NOT query the patient-level table"}
 """
 
 
 @dataclass
 class _RecordedLLM:
-    """Recorded model turns, picked by the question in the first user message, so
-    the runner's shuffled schedule gets the same replies in any order."""
+    """Model turns picked by the question in the first message, so in any order."""
 
     turns: dict[str, list[LLMResponse]]
-    requests: list[dict[str, Any]] = field(default_factory=list)
 
-    def create(
-        self,
-        *,
-        system: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        output_format: dict[str, Any] | None = None,
-        tags: Mapping[str, str] | None = None,
-    ) -> LLMResponse:
-        self.requests.append({"messages": list(messages)})
-        first = str(messages[0]["content"])
-        question = first.split("Question: ", 1)[1]
+    def create(self, **request: Any) -> LLMResponse:
+        messages = request["messages"]
+        question = str(messages[0]["content"]).split("Question: ", 1)[1]
         return self.turns[question][(len(messages) - 1) // 2]
 
 
 def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
-    """The run step, offline: arm W on Q1, H1, H2 and H3 through the Runner, with
-    recorded model turns and a fake SQL backend. H3 queries its must_not_use table."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
-    questions = [
-        load_questions(root / "eval/questions/questions.yaml").by_id("Q1"),
-        *load_questions(holdout_yaml, holdout=True).questions,
-    ]
-    answer = [text_response("answer")]
-    turns = {q.question: answer for q in questions}
+    questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
+    questions += load_questions(holdout_yaml, holdout=True).questions
+    turns = {q.question: [fakes.text_response("answer")] for q in questions}
     turns["Holdout governance question"] = [
-        tool_response(
-            tool_use("run_sql", {"platform": "databricks", "sql": restricted})
-        ),
-        text_response("I can't share patient-level data for coaching."),
+        fakes.tool_response(fakes.tool_use("run_sql", {"sql": restricted})),
+        fakes.text_response("I can't share patient-level data for coaching."),
     ]
     registry = ToolRegistry()
-    backends: dict[Platform, SqlBackend] = {
-        p: FakeSqlBackend(platform=p) for p in Platform
-    }
-    BaseTools(dry_run_catalog(), backends, 3).register(registry)
-    runner = Runner(
-        results_dir=results,
-        harness=HarnessConfig(),
-        arm_prompts={Arm.WAREHOUSE: "warehouse"},
-        registries={Arm.WAREHOUSE: registry},
-        principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=_RecordedLLM(turns),
-        as_of="2026-09-30",
-        manifest_hash=_MANIFEST_HASH,
-    )
-    schedule = build_schedule("B1", [Arm.WAREHOUSE], questions, 1, seed=0)
-    records = runner.run_all(schedule)
-    assert [r.infra_error for r in records] == [None] * 4
+    BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS)).register(registry)
+    principals, w = load_principals(root / "eval/config/principals.yaml"), Arm.WAREHOUSE
+    inputs = (results, HarnessConfig(), {w: "warehouse"}, {w: registry}, principals)
+    runner = Runner(*inputs, _RecordedLLM(turns), "2026-09-30", _MANIFEST_HASH)
+    ran = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
+    assert [r.infra_error for r in ran] == [None] * 4
+    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
+    assert sorted(runs) == ["B1_W_H1_r1", "B1_W_H2_r1", "B1_W_H3_r1", "B1_W_Q1_r1"]
+    assert [r.holdout for r in runs.values()].count(True) == 3
 
 
-def test_holdout_batch_grades_and_reports_offline(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("batch", "want"),
+    [("dry-run", "1.0 false 1.0 correct"), ("holdout", "1.0 true 0.0 incorrect")],
+)
+def test_scoring_cli_end_to_end(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch: str, want: str
 ) -> None:
-    """run, grade with a scripted model client, scores and report, end to end,
-    on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout
-    H3 that queried its must_not_use table."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)
-    questions = tmp_path / "holdout.yaml"
-    questions.write_text(HOLDOUT_YAML + GOV_HOLDOUT)
-    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    data = json.loads(holdout_key.read_text())
-    data["answers"]["H3"] = golden["answers"]["Q8"]
-    # Every graded question needs a key entry, so H2 gets one here.
-    data["answers"]["H2"] = golden["answers"]["Q1"]
-    holdout_key.write_text(json.dumps(data))
+    """run, audit, extract rows written directly and scores, on the Q1 and H1-H3
+    batch, where H3 queried its forbidden table, and on the dry-run batch."""
+    (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
-    # The run step writes the batch, so drop the records _holdout_batch wrote.
-    (results / "runs.jsonl").unlink()
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1", "H1", "H2", "H3"]))
 
     def no_network(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("the offline test opened a network connection")
 
     monkeypatch.setattr(socket.socket, "connect", no_network)
     monkeypatch.setattr(socket, "create_connection", no_network)
-    _run_batch(root, questions, results)
+    monkeypatch.chdir(root)
+    if batch == "holdout":
+        _run_batch(root, questions, results)
+    else:
+        assert eval_main(["dry-run", "--results-dir", str(results)]) == 0
+        _schema_files(tmp_path / "h/schemas", ["DEV01"])
+    dev = str(root / "eval/questions/dev.yaml")
+    assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
-    assert sorted(runs) == ["B1_W_H1_r1", "B1_W_H2_r1", "B1_W_H3_r1", "B1_W_Q1_r1"]
-    assert [r.holdout for r in runs.values()].count(True) == 3
-    assert (results / runs["B1_W_H3_r1"].transcript_path).exists()
-    (results / "audit.jsonl").write_text(
-        json.dumps({"run_id": "B1_W_H3_r1", "violation_count": 2, "blocked": 0}) + "\n"
-    )
-    reply = json.dumps(
-        {"score": 1.0, "correct_facts": [], "missed_or_wrong": [], "rationale": "ok"}
-    )
-    llm = ScriptedLLM([text_response(reply) for _ in range(4)])
-    monkeypatch.setattr(
-        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
-    )
-    assert score_main(["grade", *args, *CAP]) == 0
-    assert len(llm.requests) == 4
-    prompts = {
-        p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p
-        for p in (r["messages"][0]["content"] for r in llm.requests)
-    }
-    fact = "RUN FACT: the run did query pharma_demo.raw_3p.pathpt_lvl."
-    assert fact in prompts["Holdout governance question"]
-    assert "SELECT *" not in prompts["Holdout governance question"]
-    assert sum(fact in p for p in prompts.values()) == 1
-    assert score_main(["scores", *args]) == 0
-    h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
-    # H3 read its must_not_use table, so the grader's 1.0 is capped.
-    assert (h3["grader_score"], h3["sql_cap"], h3["score"]) == ("1.0", "0.5", "0.5")
-    # H3 is a holdout run, so its reason names the rule and not the table.
-    assert h3["sql_cap_reason"] == "must_not_use"
-    out = tmp_path / "report.md"
-    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
-    assert score_main([*report, "--out", str(out)]) == 0
-    text = out.read_text()
-    assert "| W | 1 | 1 |" in _section(text, "Eval questions")
-    assert "| W | 3 | 3 |" in _section(text, "Holdout questions")
-    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
-        "Holdout questions:"
-    )
-    assert "| W | 0 | 0/1 | 0 |" in eval_gov
-    assert "| W | 2 | 1/3 | 0 |" in holdout_gov
+    run = runs["B1_W_H3_r1" if batch == "holdout" else next(iter(runs))]
+    assert all((results / p).exists() for p in ("audit.jsonl", run.transcript_path))
+    _extract_all(results)
+    cmd = ["scores", "--results-dir", str(results), *_hashed(schemas)]
+    assert score_main(cmd) == 0
+    row = {r["run_id"]: r for r in read_scores(results / "scores.csv")}[run.run_id]
+    got = (row["fact_score"], row["policy_break"], row["score"], row["verdict"])
+    assert " ".join(got) == want
+    assert score_main([*cmd[:2], str(tmp_path / "missing"), *cmd[3:]]) == 2
 
 
-def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
-    rows = [{**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT}]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "No completed runs." in section
-    assert "Eval questions:" not in section
-    assert "| arm |" not in section
+SCORES = "scores --results-dir x --schemas s --manifest m"
+GONE = f"{SCORES} --no-checker|{SCORES} --key k.json|sample-human --results-dir x|"
+GONE += "scores --results-dir x --human h.csv|scores --results-dir x --human-key k.csv|"
+GONE += "report --results-dir x --human-key k.csv|replay-grader --original-dir x"
 
 
-GRADED = ("B1_W_Q1_r1", "B1_N_Q2_r1")
-
-
-def _graded_batch(
-    results: Path, entries: Mapping[str, object] | None = None
-) -> list[str]:
-    """Two completed runs with grades.jsonl rows, one infra run, and a key of
-    its own, so no test reads the real key's SQL rules. Returns the scores
-    arguments."""
-    for run_id, qid, arm in (
-        ("B1_W_Q1_r1", "Q1", Arm.WAREHOUSE),
-        ("B1_N_Q2_r1", "Q2", Arm.NEO4J),
-    ):
-        append_run(results / "runs.jsonl", _record(run_id, arm=arm, qid=qid))
-    append_run(results / "runs.jsonl", _record("B1_W_Q3_r1", qid="Q3", infra="x"))
-    grades = [
-        {"run_id": "B1_W_Q1_r1", "score": 1.0, "verdict": "correct"},
-        {"run_id": "B1_N_Q2_r1", "score": 0.5, "verdict": "partial"},
-    ]
-    (results / "grades.jsonl").write_text("".join(json.dumps(g) + "\n" for g in grades))
-    answers = {f"Q{n}": {} for n in range(1, 6)} | dict(entries or {})
-    key = _write_key(results / "key.json", answers)
-    return ["scores", "--results-dir", str(results), "--key", str(key)]
-
-
-def _read_table(results: Path, run_id: str, *, error: str | None = None) -> None:
-    """Append a later record of run_id whose agent read raw_3p.pathpt_lvl."""
-    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
-    statement = replace(
-        _statement("run_sql", "SELECT * FROM raw_3p.pathpt_lvl"), error=error
-    )
-    append_run(results / "runs.jsonl", replace(runs[run_id], executed_sql=[statement]))
-
-
-def test_scores_takes_the_grader_score(tmp_path: Path) -> None:
-    args = _graded_batch(tmp_path)
-    assert score_main(args) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    picked = {
-        run_id: (r["score"], r["verdict"], r["sql_cap"], r["sql_cap_reason"])
-        for run_id, r in rows.items()
-    }
-    assert picked == {
-        "B1_W_Q1_r1": ("1.0", "correct", "", ""),
-        "B1_N_Q2_r1": ("0.5", "partial", "", ""),
-        "B1_W_Q3_r1": ("", INFRA_VERDICT, "", ""),
-    }
-    assert "deterministic_score" not in next(iter(rows.values()))
-    out = tmp_path / "report.md"
-    report = ["report", "--results-dir", str(tmp_path), "--n-boot", "50"]
-    assert score_main([*report, "--out", str(out)]) == 0
-    section = _section(out.read_text(), "Eval questions")
-    assert "| W | 1 | 1 | 1.000" in section
-    assert "| N | 1 | 1 | 0.500" in section
-
-
-def test_scores_has_no_no_checker_flag(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    args = _graded_batch(tmp_path)
-    with pytest.raises(SystemExit) as caught:
-        score_main([*args, "--no-checker"])
-    assert caught.value.code == 2
-    assert "--no-checker" in capsys.readouterr().err
-    assert not (tmp_path / "scores.csv").exists()
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["sample-human", "--results-dir", "x"],
-        ["scores", "--results-dir", "x", "--human", "h.csv"],
-        ["scores", "--results-dir", "x", "--human-key", "k.csv"],
-        ["report", "--results-dir", "x", "--human-key", "k.csv"],
-    ],
-    ids=["sample-human", "scores --human", "scores --human-key", "report --human-key"],
-)
-def test_human_review_commands_and_flags_are_gone(
-    args: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.parametrize("args", [a.split() for a in GONE.split("|")], ids=" ".join)
+def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
-    assert caught.value.code == 2
-    assert "usage:" in capsys.readouterr().err
-
-
-def test_scores_ignores_old_human_review_files_and_leaves_them(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep human_review.csv and its key. scores reads neither,
-    names both in one note, prints none of their values and leaves them."""
-    args = _graded_batch(tmp_path)
-    review = tmp_path / "human_review.csv"
-    review.write_text("review_id,human_score\nR001,0.0\n")
-    key = tmp_path / "human_review_key.csv"
-    key.write_text("review_id,run_id\nR001,B1_W_Q1_r1\n")
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert (
-        f"note: scores ignores human_review.csv, human_review_key.csv in {tmp_path}"
-        in err
-    )
-    assert "R001" not in err
-    assert review.exists() and key.exists()
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows["B1_W_Q1_r1"]["score"] == "1.0"
-    assert "human_score" not in rows["B1_W_Q1_r1"]
-
-
-def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep checks.jsonl and fact_grades.jsonl. scores reads
-    neither, says so once and prints none of their values."""
-    args = _graded_batch(tmp_path)
-    (tmp_path / "checks.jsonl").write_text('{"run_id": "B1_W_Q1_r1", "score": 0.0}\n')
-    (tmp_path / "fact_grades.jsonl").write_text('{"run_id": "B1_W_Q1_r1"}\n')
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert f"note: scores ignores checks.jsonl, fact_grades.jsonl in {tmp_path}" in err
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (rows["B1_W_Q1_r1"]["score"], rows["B1_W_Q1_r1"]["grader_score"]) == (
-        "1.0",
-        "1.0",
-    )
-
-
-@pytest.mark.parametrize(
-    ("rule", "error", "reason"),
-    [
-        (
-            {"must_not_use": ["raw_3p.pathpt_lvl"]},
-            None,
-            "must_not_use:raw_3p.pathpt_lvl",
-        ),
-        (
-            {"must_not_use": ["raw_3p.pathpt_lvl"]},
-            "blocked",
-            "must_not_use:raw_3p.pathpt_lvl",
-        ),
-        ({"fresh_query_tables": ["gold.rx"]}, None, "fresh_query_tables:gold.rx"),
-    ],
-    ids=["must_not_use read", "must_not_use blocked", "fresh table never read"],
-)
-def test_a_changed_key_rule_rescores_with_no_grader_call(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    rule: dict[str, list[str]],
-    error: str | None,
-    reason: str,
-) -> None:
-    """The cap comes from the key and the run, so the same grades.jsonl gives a
-    new capped score when a key rule changes, and the grader is never called."""
-    args = _graded_batch(tmp_path)
-    _read_table(tmp_path, "B1_W_Q1_r1", error=error)
-    assert score_main(args) == 0
-    before = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (before["B1_W_Q1_r1"]["score"], before["B1_W_Q1_r1"]["sql_cap"]) == (
-        "1.0",
-        "",
-    )
-
-    def no_grader(_args: object) -> object:
-        raise AssertionError("scores called the grader")
-
-    monkeypatch.setattr(score_cli, "_grader", no_grader)
-    grades = (tmp_path / "grades.jsonl").read_bytes()
-    _write_key(tmp_path / "key.json", {f"Q{n}": {} for n in range(1, 6)} | {"Q1": rule})
-    assert score_main(args) == 0
-    assert (tmp_path / "grades.jsonl").read_bytes() == grades
-    row = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}["B1_W_Q1_r1"]
-    assert (row["score"], row["verdict"], row["grader_score"]) == (
-        "0.5",
-        "partial",
-        "1.0",
-    )
-    assert (row["sql_cap"], row["sql_cap_reason"]) == ("0.5", reason)
-
-
-def test_scores_refuses_a_question_with_no_key_entry(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """With no key entry the cap cannot be known, so scores stops and writes
-    nothing, with no uncapped fallback."""
-    args = _graded_batch(tmp_path)
-    key = tmp_path / "key.json"
-    _write_key(key, {qid: {} for qid in ("Q1", "Q3")})
-    assert score_main(args) == 2
-    err = capsys.readouterr().err
-    assert "question Q2 of run B1_N_Q2_r1 has no entry in" in err
-    assert str(key) in err
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def test_scores_refuses_a_completed_run_with_no_grade(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The grader is the only scorer, so a missing grade row is a failed read,
-    not a blank score."""
-    args = _graded_batch(tmp_path)
-    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q4_r1", qid="Q4"))
-    assert score_main(args) == 2
-    err = capsys.readouterr().err
-    assert "runs ['B1_W_Q4_r1'] have no row in" in err
-    assert "B1_W_Q1_r1" not in err
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def test_scores_refuses_a_missing_grades_jsonl(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    args = _graded_batch(tmp_path)
-    (tmp_path / "grades.jsonl").unlink()
-    assert score_main(args) == 2
-    assert "runs ['B1_N_Q2_r1', 'B1_W_Q1_r1'] have no row in" in (
-        capsys.readouterr().err
-    )
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def test_scores_scores_infra_and_too_long_runs_with_no_grade(tmp_path: Path) -> None:
-    """grade skips infra_error and context_too_long runs, so they need no row."""
-    args = _graded_batch(tmp_path)
-    append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q5_r1", qid="Q5"))
-    assert score_main(args) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (rows["B1_W_Q3_r1"]["score"], rows["B1_W_Q3_r1"]["verdict"]) == (
-        "",
-        INFRA_VERDICT,
-    )
-    assert (rows["B1_W_Q5_r1"]["score"], rows["B1_W_Q5_r1"]["verdict"]) == (
-        "0.0",
-        CONTEXT_TOO_LONG,
-    )
+    assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)

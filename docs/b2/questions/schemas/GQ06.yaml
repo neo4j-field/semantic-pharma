@@ -1,0 +1,46 @@
+id: GQ06
+set: eval
+skill: S5
+platforms:
+- fabric
+difficulty: medium
+hop_count: 0
+w_answerable: false
+w_answerable_note: The qualification rule comes from the supply metric definition.
+tool_shaped: null
+author: GPT
+role: SUPPLY_PLANNER
+purpose:
+- supplier risk
+question: How many qualified suppliers does raw material RM-221 have?
+reading: Count only qualified supplier-material relationships for RM-221.
+route_key:
+  tables_of_record:
+    databricks: []
+    fabric:
+    - supply_demo.dbo.supplier_material
+  decoy_tables: []
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+- name: qualified_sources
+  type: value
+  tolerance:
+    abs: 0
+  weight: main
+  key_source: sql
+  prompt: What supplier count does the answer give? Quote it.
+  key: 1
+  sql: sql/GQ06.ref.sql
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds:
+  ref: 0.001
+misreadings:
+- sql: sql/GQ06.mis-1.sql
+  fact: qualified_sources
+  reading: Counts unqualified suppliers.
+  output: 2
+trap_notes:
+- TN05

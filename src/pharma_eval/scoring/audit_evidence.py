@@ -30,55 +30,27 @@ def _result_tables(result: Any) -> tuple[list[str], list[list[Any]]]:
 
 def _statement(entry: Mapping[str, Any], envelope_error: str | None) -> AuditStatement:
     """A meta.sql entry. One without a row count did not finish when the call failed."""
-    error = entry.get("error")
-    rows = entry.get("rows_returned")
-    if error is None and rows is None and envelope_error is not None:
-        error = envelope_error
-    return AuditStatement(
-        sql=str(entry["sql"]),
-        error=None if error is None else str(error),
-        rows_returned=None if rows is None else int(rows),
-        platform=entry.get("platform"),
-    )
+    error, rows = entry.get("error"), entry.get("rows_returned")
+    error = envelope_error if error is None and rows is None else error
+    error = None if error is None else str(error)
+    count = None if rows is None else int(rows)
+    return AuditStatement(str(entry["sql"]), error, count, entry.get("platform"))
 
 
 def calls_from_transcript(transcript: dict[str, Any]) -> list[AuditCall]:
     """One AuditCall per tool call, with every SQL statement from its C3 envelope."""
     calls = []
     for index, call in enumerate(transcript.get("tool_calls", [])):
-        envelope = call.get("envelope") or {}
-        tool_input = call.get("input") or {}
-        error = envelope.get("error")
-        statements = [
-            _statement(s, error)
-            for s in (envelope.get("meta") or {}).get("sql") or []
-            if s.get("sql")
-        ]
+        envelope, tool_input = call.get("envelope") or {}, call.get("input") or {}
+        error, where = envelope.get("error"), tool_input.get("platform")
+        sql = (envelope.get("meta") or {}).get("sql") or []
+        statements = [_statement(s, error) for s in sql if s.get("sql")]
         if call.get("name") == "run_sql" and not statements and tool_input.get("sql"):
-            statements = [
-                AuditStatement(
-                    sql=str(tool_input["sql"]),
-                    error=error,
-                    platform=tool_input.get("platform"),
-                )
-            ]
-        tables = [
-            str(tool_input[key]) for key in ("table", "object") if tool_input.get(key)
-        ]
-        columns, rows = _result_tables(envelope.get("result"))
-        calls.append(
-            AuditCall(
-                index=index,
-                tool=str(call.get("name", "")),
-                source="genie" if call.get("name") == "genie_ask" else "agent",
-                statements=statements,
-                tables=tables,
-                error=error,
-                columns=columns,
-                rows=rows,
-                platform=tool_input.get("platform"),
-            )
-        )
+            statements = [AuditStatement(str(tool_input["sql"]), error, platform=where)]
+        tables = [str(tool_input[k]) for k in ("table", "object") if tool_input.get(k)]
+        source = "genie" if call.get("name") == "genie_ask" else "agent"
+        found = statements, tables, error, *_result_tables(envelope.get("result"))
+        calls.append(AuditCall(index, str(call.get("name", "")), source, *found, where))
     return calls
 
 
@@ -90,19 +62,8 @@ def history_calls(
     calls = []
     for offset, row in enumerate(h for h in history if _normal_sql(h.sql) not in seen):
         failed = row.status.upper() not in {"FINISHED", "SUCCEEDED", "SUCCESS"}
-        calls.append(
-            AuditCall(
-                index=start_index + offset,
-                tool="query_history",
-                source="history",
-                statements=[
-                    AuditStatement(
-                        sql=row.sql,
-                        error=row.status if failed else None,
-                        platform=Platform.DATABRICKS.value,
-                    )
-                ],
-                error=row.status if failed else None,
-            )
-        )
+        error = row.status if failed else None
+        one = AuditStatement(row.sql, error, platform=Platform.DATABRICKS.value)
+        index = start_index + offset
+        calls.append(AuditCall(index, "query_history", "history", [one], error=error))
     return calls

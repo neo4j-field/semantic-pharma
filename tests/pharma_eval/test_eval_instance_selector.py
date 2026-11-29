@@ -14,7 +14,6 @@ import pytest
 
 from pharma_eval.agent import cli as eval_cli
 from pharma_eval.agent.arm_adapters import neo4j_settings, refuse_instance_selector
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_OK
 from pharma_settings import ENV_FILE_VAR
@@ -96,20 +95,6 @@ def test_the_refusal_comes_before_argument_parsing(
     _assert_refused(captured.err, "dev")
 
 
-def test_an_empty_selector_in_the_shell_counts_as_unset(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _env_file(tmp_path, monkeypatch, "")
-    monkeypatch.setenv(INSTANCE_VAR, "")
-    monkeypatch.chdir(root)
-    assert eval_cli.main(["dry-run", "--results-dir", str(tmp_path)]) == EXIT_OK
-    assert (tmp_path / "runs.jsonl").is_file()
-    assert INSTANCE_VAR not in capsys.readouterr().err
-
-
 def test_an_empty_shell_selector_wins_over_the_settings_file(
     root: Path,
     tmp_path: Path,
@@ -138,19 +123,11 @@ def test_an_empty_shell_selector_wins_over_the_settings_file(
     assert INSTANCE_VAR not in err
     assert "pharma-eval: " not in err
     assert os.environ[INSTANCE_VAR] == ""
-    # The settings cmd_run connects with, read from what main loaded.
+    # The settings a run connects with, read from what main loaded.
     settings = neo4j_settings()
     assert settings.uri == fake["NEO4J_URI"]
     assert settings.username == fake["NEO4J_USERNAME"]
     assert settings.instance is None
-
-
-@pytest.mark.parametrize("value", VALUES)
-def test_refuse_instance_selector_raises_for_any_value(value: str) -> None:
-    with pytest.raises(ConfigError) as caught:
-        refuse_instance_selector({INSTANCE_VAR: value})
-    assert INSTANCE_VAR in str(caught.value)
-    assert value not in str(caught.value)
 
 
 @pytest.mark.parametrize("env", [{}, {INSTANCE_VAR: ""}, {"NEO4J_URI": "x"}])

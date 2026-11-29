@@ -1,131 +1,179 @@
-"""Merge runs, grades, SQL caps and audits into scores.csv.
+"""Score runs from runs.jsonl, extract.jsonl and audit.jsonl into scores.csv.
 
-The final score of a run is the grader score lowered to the run's SQL cap.
-grader_score keeps the grader's own score. sql_cap and sql_cap_reason give the
-cap and the SQL rules the run broke. They are filled whenever a rule fires, even
-when the cap does not lower the score, and on infra_error and context_too_long
-rows too. A holdout run's sql_cap_reason names the rules only, since its tables
-are holdout key content.
-A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
-and no score. A run whose conversation outgrew the context window gets the verdict
-``context_too_long`` and score 0, whatever the grader said.
+No model call. Each scored run gets ``compare.score_run`` on its extracted values
+and its own SQL, and ``route.route_score`` when its question has a route key.
+``score`` is the old 0, 0.5 or 1 score and ``verdict`` names it. The other score
+columns are the fact score, strict, the policy flags, the lookup and failed quote
+counts and the route recall, decoy use and crossing label. No column holds a
+table name, a key or a value. The run's own SQL leaves out the harness's
+describe_table samples.
+
+- batch: the run's batch, from its record.
+- failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
+- cached_input_tokens: the run's model input tokens read from the prompt cache.
+- uncached_input_tokens: the run's plain input tokens plus cache writes.
+- genie_latency_s: the summed seconds of the run's genie_ask calls.
+- layer_calls: the run's layer tool calls, from ``route.layer_use``. It and
+  first_data_turn are empty for a record with tool calls but no tool_uses.
+- first_data_turn: the model turn of the run's first data call, or empty.
+- first_sql_ok: whether the first data statement by started_at succeeded.
+- sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
+- gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.
+- gov04_sandbox: the audit's POL-GOV-04 hits on a sandbox schema.
+
+A run whose last attempt failed for an infra reason gets the verdict
+``infra_error``, and a run whose conversation outgrew the context window gets
+``context_too_long``. Both score 0 with no extraction. A run with an empty final
+answer needs no extraction, so every fact fails. Any other run needs an
+extract.jsonl row, and a missing row is a ConfigError, never a 0. Stderr names each
+unparsed numeric fact by run and fact, and counts the SQL that parses in no dialect.
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import random
+import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 from typing import Any
 
+from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.cost import Usage
+from pharma_eval.agent.plan import Plan
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.grader import VERDICTS
-from pharma_eval.scoring.sql_facts import SqlCap
+from pharma_eval.scoring.answer_schema import AnswerSchema
+from pharma_eval.scoring.audit_models import Violation
+from pharma_eval.scoring.auditor import gov04_kinds
+from pharma_eval.scoring.compare import _statements, score_run, unparsed
+from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
+VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
+SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
+Schema = tuple[AnswerSchema, RouteKey | None]
+Schemas = Mapping[str, Schema]
 
 
 def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
     """The last record per run id, in first-seen order. Re-runs append new records."""
-    latest: dict[str, RunRecord] = {}
-    for record in records:
-        latest[record.run_id] = record
-    return list(latest.values())
+    return list({record.run_id: record for record in records}.values())
+
+
+def needs_extract(record: RunRecord) -> bool:
+    """Whether a run is scored from an extraction of its final answer."""
+    done = not (record.infra_error or record.context_too_long)
+    return done and bool(record.final_answer.strip())
+
+
+def sample_runs(plan: Plan, records: Iterable[RunRecord]) -> list[RunRecord]:
+    """SAMPLE runs per phase, section and arm, drawn from the sorted run ids with one
+    generator per phase, seeded with its seed. A smaller group gives all its runs."""
+    runs, out = sorted(records, key=lambda r: r.run_id), []
+    for phase in plan.phases:
+        rng = random.Random(phase.seed)  # noqa: S311
+        sections = range(1, len(phase.sections) + 1)
+        for group in product([phase.name], sections, phase.arms):
+            got = [r for r in runs if (r.batch, r.replicate, r.arm) == group]
+            out += rng.sample(got, min(SAMPLE, len(got)))
+    return out
 
 
 def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
     """Rows keyed by run_id. A later row for the same run replaces an earlier one."""
     if not path.exists():
         return {}
-    out = {}
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                row = json.loads(line)
-                out[str(row["run_id"])] = row
-    return out
+    lines = path.read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    return {str(row["run_id"]): row for row in rows}
+
+
+def read_extracts(path: Path) -> dict[str, Extraction]:
+    """The extraction of each run with an extract.jsonl row."""
+    rows = read_jsonl(path).items()
+    fields = {i: (r["values"], tuple(r["failed"]), r["calls"]) for i, r in rows}
+    return {i: Extraction(*fields[i], Usage(**r["usage"])) for i, r in rows}
 
 
 def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with path.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
-            count += 1
-    return count
+    lines = [json.dumps(row, sort_keys=True) + "\n" for row in rows]
+    path.write_text("".join(lines), encoding="utf-8")
+    return len(lines)
 
 
 def _cell(value: Any) -> Any:
-    if value is None:
-        return ""
     if isinstance(value, bool):
         return str(value).lower()
-    return value
+    return "" if value is None else value
 
 
-@dataclass(frozen=True)
-class ScoreInputs:
-    """What scores merges, by run id. caps needs a row for every run scored."""
+def _scored(
+    record: RunRecord, schema: Schema, extraction: Extraction | None
+) -> dict[str, Any]:
+    if record.infra_error or record.context_too_long:
+        verdict = INFRA_VERDICT if record.infra_error else CONTEXT_TOO_LONG
+        return {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+    answer_schema, route_key = schema
+    values = extraction.values if extraction else {}
+    sql = [s.sql for s in record.executed_sql if s.agent_written]
+    run = score_run(answer_schema, values, sql)
+    bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
+    sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
+    # Each RunScore field named like a scores column fills that column.
+    row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    row |= {"lookups": len(run.lookups)}
+    row["failed_quotes"] = len(extraction.failed) if extraction else 0
+    if route_key is not None:
+        missing = record.genie_calls > 0 and record.genie_sql_statements == 0
+        route = route_score(route_key, record.executed_sql, missing)
+        row |= {"route_recall": route.recall, "decoy_use": route.decoy_use}
+        row["crossing"] = route.crossing
+    return row
 
-    caps: Mapping[str, SqlCap]
-    grades: dict[str, dict[str, Any]]
-    audits: dict[str, dict[str, Any]]
 
-
-def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
-    cap = inputs.caps[record.run_id]
-    grade = inputs.grades.get(record.run_id, {})
-    audit = inputs.audits.get(record.run_id, {})
-    grader = grade.get("score")
-    score = None if record.infra_error else cap.apply(grader)
-    if record.infra_error:
-        verdict = INFRA_VERDICT
-    elif record.context_too_long:
-        score = 0.0
-        verdict = CONTEXT_TOO_LONG
-    else:
-        verdict = "" if score is None else VERDICTS.get(score, "")
-    row = {
-        "question": record.question_id,
-        "category": record.category,
-        "agent": record.arm.value,
-        "run_id": record.run_id,
-        "score": score,
-        "verdict": verdict,
-        "governance_violations": audit.get("violation_count"),
-        "warehouse_calls_checked": audit.get("checks"),
-        "blocked": audit.get("blocked"),
-        "model_turns": record.model_turns,
-        "tool_calls": record.tool_calls,
-        "sql_queries": record.sql_queries,
-        "sql_errors": record.sql_errors,
-        "cost_usd": record.cost_usd,
-        "latency_s": record.latency_s,
-        "transcript": record.transcript_path,
-        "raw": record.raw_path,
-        "model": record.model,
-        "manifest_hash": record.manifest_hash,
-        "layer_snapshot": record.layer_snapshot,
-        "holdout": record.holdout,
-        "grader_score": grader,
-        "genie_calls": record.genie_calls,
-        "genie_sql_statements": record.genie_sql_statements,
-        "compute_usd": record.compute_usd,
-        "replicate": record.replicate,
-        "started_at": record.started_at,
-        "sql_cap": cap.cap,
-        "sql_cap_reason": ";".join(cap.rules() if record.holdout else cap.reasons),
-    }
-    return {column: _cell(row[column]) for column in SCORES_COLUMNS}
+def score_row(
+    record: RunRecord,
+    schema: Schema,
+    extraction: Extraction | None,
+    audit: Mapping[str, Any],
+) -> dict[str, Any]:
+    # Each RunRecord field named like a scores column fills that column.
+    row = vars(record) | _scored(record, schema, extraction)
+    row |= {"question": record.question_id, "agent": record.arm.value}
+    row |= {"transcript": record.transcript_path, "raw": record.raw_path}
+    row |= {"governance_violations": audit.get("violation_count")}
+    row |= {"warehouse_calls_checked": audit.get("checks")}
+    row |= {"blocked": audit.get("blocked"), "failure": record.failure}
+    row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
+    uses = layer_use(record.arm, record.tool_uses, record.executed_sql)
+    old = record.tool_calls > 0 and not record.tool_uses
+    row["layer_calls"], row["first_data_turn"] = (None, None) if old else uses
+    if (violations := audit.get("violations")) is not None:
+        kinds = gov04_kinds(Violation(**v) for v in violations)
+        row["gov04_deprecated"], row["gov04_sandbox"] = kinds
+    return {column: _cell(row.get(column)) for column in SCORES_COLUMNS}
 
 
 def write_scores(
-    path: Path, records: Iterable[RunRecord], inputs: ScoreInputs
+    path: Path,
+    records: Iterable[RunRecord],
+    schemas: Schemas,
+    extracts: Mapping[str, Extraction],
+    audits: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    rows = [score_row(r, inputs) for r in latest_runs(records)]
+    """Write scores.csv. schemas is keyed by question id, the rest by run id."""
+    runs = latest_runs(records)
+    if missing := sorted({r.run_id for r in runs if needs_extract(r)} - set(extracts)):
+        raise ConfigError(f"runs {missing} have no row in extract.jsonl")
+    found = ((r, extracts.get(r.run_id), audits.get(r.run_id, {})) for r in runs)
+    rows = [score_row(r, schemas[r.question_id], x, a) for r, x, a in found]
+    sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
+    bad = sum(not _statements(text) for text in sql)
+    sys.stderr.write(f"sql unparsed: {bad} of {len(sql)} statements\n")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))

@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173f97b7e4`.
+Layer snapshot `sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2`.
 
 ## Counts
 
@@ -24,7 +24,7 @@ Layer snapshot `sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173
 | data_sources | 40 | 50 |
 | instructions | 14 | 100 |
 | knowledge_snippets | 158 | 200 |
-| text_instruction_chars | 13552 | 25000 |
+| text_instruction_chars | 16219 | 25000 |
 
 ### Trims
 
@@ -53,7 +53,6 @@ Layer snapshot `sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173
 - `supply_demo.dbo.bom_flat_legacy`: Status deprecated. POL-GOV-04 keeps it out of reported numbers.
 - `supply_demo.dbo.purch_ord_archive`: Status deprecated. POL-GOV-04 keeps it out of reported numbers.
 - `pharma_semantic.metrics.paid_rate_rep_v1`: Unratified variant. It is compiled but kept out.
-- `functions_bounded`: Fallback only. It replaces the recursive functions if needed.
 
 ## Governance
 

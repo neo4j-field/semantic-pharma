@@ -1,19 +1,17 @@
-"""The graph model: node labels with their keys, relationship types and the load plan.
+"""The load plan: node and relationship rows, with the key of each node label.
 
-Every node label has one key property with a uniqueness constraint. Loads MERGE on
-that key only. Every relationship type is declared with its start and end labels,
-so each load statement binds both endpoints before it MERGEs the relationship.
-A few relationship types repeat between different label pairs; each pair is a
-separate spec and a separate count check.
+Every node label has one key property with a uniqueness constraint in
+``schema.cypher``. Loads MERGE on that key only. Each relationship row carries its
+start and end labels, so the load binds both endpoints by label and key before it
+MERGEs the relationship, and the checks can count it.
 
 Concepts and data products are keyed by their stable ``id`` from the shared
 knowledge, not by their name, so renaming one updates the node in place and keeps
 its relationships. The knowledge names them by name, so the plan builders turn
 each name into its id.
 
-The concept-to-concept relationships from ``domain.yaml`` are the one exception.
-Their types come from the knowledge source, so one statement loads them all with a
-dynamic relationship type.
+The concept-to-concept relationships from ``domain.yaml`` are kept apart. Their
+types come from the knowledge source, one per row.
 """
 
 from __future__ import annotations
@@ -22,191 +20,56 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-
-@dataclass(frozen=True)
-class NodeSpec:
-    label: str
-    key: str
-
-
-@dataclass(frozen=True)
-class RelSpec:
-    type: str
-    start: str
-    end: str
-    merge_prop: str | None = None
-    """A relationship property that is part of its identity, such as a BOM edge's
-    ``effFrom``. Two rows between the same nodes with different values stay apart."""
-
-    @property
-    def name(self) -> str:
-        return f"{self.type}:{self.start}->{self.end}"
-
-
-NODE_SPECS: tuple[NodeSpec, ...] = (
+NODE_KEYS: dict[str, str] = {
     # layer provenance
-    NodeSpec("Layer", "name"),
+    "Layer": "name",
     # catalog
-    NodeSpec("Database", "name"),
-    NodeSpec("Schema", "fqName"),
-    NodeSpec("Table", "fqName"),
-    NodeSpec("Column", "fqName"),
+    "Database": "name",
+    "Schema": "fqName",
+    "Table": "fqName",
+    "Column": "fqName",
     # semantics and governance
-    NodeSpec("Team", "name"),
-    NodeSpec("Role", "name"),
-    NodeSpec("Standard", "key"),
-    NodeSpec("StandardTerm", "id"),
-    NodeSpec("Concept", "id"),
-    NodeSpec("SemanticModel", "name"),
-    NodeSpec("Join", "id"),
-    NodeSpec("Metric", "name"),
-    NodeSpec("JoinPath", "name"),
-    NodeSpec("BusinessRule", "id"),
-    NodeSpec("Policy", "id"),
-    NodeSpec("DataProduct", "id"),
-    NodeSpec("Report", "name"),
+    "Team": "name",
+    "Role": "name",
+    "Standard": "key",
+    "StandardTerm": "id",
+    "Concept": "id",
+    "SemanticModel": "name",
+    "Join": "id",
+    "Metric": "name",
+    "JoinPath": "name",
+    "BusinessRule": "id",
+    "Policy": "id",
+    "DataProduct": "id",
+    "Report": "name",
+    "CertifiedQuery": "name",
     # reference data
-    NodeSpec("ReferenceSet", "name"),
-    NodeSpec("ReferenceRow", "id"),
-    NodeSpec("SupplyContract", "accountId"),
-    NodeSpec("State", "code"),
-    NodeSpec("LeadTime", "id"),
-    NodeSpec("DecisionTrace", "id"),
-    NodeSpec("SqlStep", "id"),
-    # supply network copy
-    NodeSpec("Material", "id"),
-    NodeSpec("Supplier", "id"),
-    NodeSpec("Plant", "id"),
-    NodeSpec("DistributionCenter", "id"),
-    NodeSpec("Wholesaler", "id"),
-    # commercial reference
-    NodeSpec("PackagedProduct", "ndc11"),
-    NodeSpec("MedicinalProduct", "name"),
-    NodeSpec("TherapeuticMarket", "name"),
-    NodeSpec("Channel", "code"),
-    NodeSpec("CoverageTier", "code"),
-    NodeSpec("RejectCode", "code"),
-    NodeSpec("RejectGroup", "name"),
-    NodeSpec("Territory", "id"),
-    NodeSpec("District", "id"),
-)
-
-REL_SPECS: tuple[RelSpec, ...] = (
-    # catalog
-    RelSpec("HAS_SCHEMA", "Database", "Schema"),
-    RelSpec("HAS_TABLE", "Schema", "Table"),
-    RelSpec("HAS_COLUMN", "Table", "Column"),
-    RelSpec("REPLACED_BY", "Table", "Table"),
-    # org
-    RelSpec("MEMBER_OF", "Role", "Team"),
-    # domain
-    RelSpec("IN_STANDARD", "StandardTerm", "Standard"),
-    RelSpec("ALIGNED_WITH", "Concept", "StandardTerm"),
-    RelSpec("MAPPED_TO", "Concept", "Table"),
-    RelSpec("MAPPED_TO", "Concept", "Column"),
-    # semantic models
-    RelSpec("HAS_DATASET", "SemanticModel", "Table", "name"),
-    RelSpec("HAS_JOIN", "SemanticModel", "Join"),
-    RelSpec("HAS_SOURCE_TABLE", "Join", "Table"),
-    RelSpec("HAS_TARGET_TABLE", "Join", "Table"),
-    RelSpec("HAS_METRIC", "SemanticModel", "Metric"),
-    RelSpec("MEASURES", "Metric", "Concept"),
-    RelSpec("RATIFIED_BY", "Metric", "Team"),
-    RelSpec("COMPUTED_FROM", "Metric", "Column"),
-    RelSpec("VARIANT_OF", "Metric", "Metric"),
-    # join paths
-    RelSpec("FROM_CONCEPT", "JoinPath", "Concept"),
-    RelSpec("TO_CONCEPT", "JoinPath", "Concept"),
-    RelSpec("USES_COLUMN", "JoinPath", "Column", "ordinal"),
-    # governance
-    RelSpec("OWNS_RULE", "Team", "BusinessRule"),
-    RelSpec("APPLIES_TO", "BusinessRule", "Concept"),
-    RelSpec("OWNS_POLICY", "Team", "Policy"),
-    RelSpec("RESTRICTS", "Policy", "Table"),
-    RelSpec("RESTRICTS", "Policy", "Column"),
-    RelSpec("APPLIES_TO", "Policy", "Role"),
-    RelSpec("PERMITS", "Policy", "Role"),
-    RelSpec("OWNS", "Team", "DataProduct"),
-    RelSpec("INCLUDES", "DataProduct", "Table"),
-    RelSpec("REALIZES", "DataProduct", "Concept"),
-    RelSpec("PUBLISHES", "Team", "Report"),
-    RelSpec("READS", "Report", "Table"),
-    RelSpec("HAS_METRIC", "Report", "Metric"),
-    # reference data
-    RelSpec("HAS_ROW", "ReferenceSet", "ReferenceRow"),
-    RelSpec("GOVERNED_BY", "ReferenceSet", "BusinessRule"),
-    RelSpec("SOURCED_FROM", "ReferenceSet", "Table"),
-    RelSpec("SERVES_STATE", "DistributionCenter", "State"),
-    RelSpec("HAS_LEAD_TIME", "Material", "LeadTime"),
-    RelSpec("APPROVED_SUBSTITUTE", "MedicinalProduct", "MedicinalProduct"),
-    RelSpec("MADE_BY", "DecisionTrace", "Role"),
-    RelSpec("HAS_STEP", "DecisionTrace", "SqlStep"),
-    RelSpec("USED", "DecisionTrace", "Table"),
-    RelSpec("USED", "DecisionTrace", "Concept"),
-    RelSpec("USED", "DecisionTrace", "DataProduct"),
-    RelSpec("USED", "DecisionTrace", "JoinPath"),
-    RelSpec("USED", "DecisionTrace", "Metric"),
-    # supply network copy
-    RelSpec("SUPPLIES", "Supplier", "Material"),
-    RelSpec("MAKES", "Plant", "Material"),
-    RelSpec("COMPONENT_OF", "Material", "Material", "effFrom"),
-    RelSpec("WAS_COMPONENT_OF", "Material", "Material", "effFrom"),
-    RelSpec("STOCKS", "DistributionCenter", "Material"),
-    RelSpec("SHIPS_TO", "DistributionCenter", "Wholesaler"),
-    RelSpec("IS_PACKAGED_AS", "Material", "PackagedProduct"),
-    # commercial reference
-    RelSpec("PACKAGES", "PackagedProduct", "MedicinalProduct"),
-    RelSpec("IN_MARKET", "PackagedProduct", "TherapeuticMarket", "effFrom"),
-    RelSpec("IN_GROUP", "RejectCode", "RejectGroup"),
-    RelSpec("IN_DISTRICT", "Territory", "District"),
-)
-
-INDEXES: tuple[tuple[str, str], ...] = (
-    ("Material", "type"),
-    ("LeadTime", "materialTyp"),
-    ("Table", "platform"),
-    ("ReferenceRow", "set"),
-)
-"""Range indexes on non-key properties that tool queries filter on."""
-
-UNIQUE_PROPS: tuple[tuple[str, str], ...] = (
-    ("Concept", "name"),
-    ("DataProduct", "name"),
-)
-"""Non-key properties that must be unique: the names of concepts and data
-products, which the knowledge and the tools use to find them."""
-
-SUPERSEDED_CONSTRAINTS: tuple[str, ...] = (
-    "concept_name_key",
-    "data_product_name_key",
-    "concept_id_unique",
-    "data_product_id_unique",
-)
-"""Constraint names that earlier schemas created and the current one replaces.
-
-Before commit 38e967b, Concept and DataProduct were keyed by ``name`` and their
-``id`` was a unique property. A database built then still holds these names, and
-``CREATE CONSTRAINT ... IF NOT EXISTS`` skips a new constraint when an equivalent
-one exists under another name. The schema step therefore drops each of these
-first. No current constraint may reuse one of these names."""
-
-NODE_KEYS: dict[str, str] = {s.label: s.key for s in NODE_SPECS}
-REL_BY_NAME: dict[str, RelSpec] = {s.name: s for s in REL_SPECS}
-CONCEPT_REL = "CONCEPT_RELATIONSHIP"
-"""Plan name for the concept-to-concept relationships loaded with a dynamic type."""
+    "ReferenceSet": "name",
+    "ReferenceRow": "id",
+    "SupplyContract": "accountId",
+    "State": "code",
+    "LeadTime": "id",
+    "DecisionTrace": "id",
+    "SqlStep": "id",
+    "MedicinalProduct": "name",
+}
+"""Each node label the layer manages, with its key property, in load order."""
 
 
 class PlanError(ValueError):
-    """A batch names an undeclared label or relationship, or a row has no key."""
+    """A row names an unknown label, has no key or mixes merge properties."""
 
 
 @dataclass
 class LoadPlan:
-    """Node and relationship rows grouped by spec, deduplicated by identity.
+    """Node and relationship rows grouped by label and type, deduplicated by identity.
 
     Node rows are ``{"key": value, "props": {...}}``. Adding the same key twice
-    merges the property maps. Relationship rows are
-    ``{"start": key, "end": key, "merge": value | None, "props": {...}}``.
+    merges the property maps. Relationship rows, grouped by ``"TYPE:Start->End"``,
+    are ``{"startLabel", "endLabel", "start", "end", "mergeProp", "merge",
+    "props"}``. ``mergeProp`` names a relationship property that is part of its
+    identity, such as a join path column's ``ordinal``, so two rows between the
+    same nodes with different values stay apart.
     """
 
     nodes: dict[str, dict[Any, dict[str, Any]]] = field(default_factory=dict)
@@ -234,20 +97,33 @@ class LoadPlan:
         end_label: str,
         end: Any,
         props: Mapping[str, Any] | None = None,
-        merge: Any = None,
+        merge: tuple[str, Any] | None = None,
     ) -> None:
+        """Add a relationship row. ``merge`` is ``(property, value)`` when a
+        relationship property is part of its identity."""
         name = f"{type_}:{start_label}->{end_label}"
-        spec = REL_BY_NAME.get(name)
-        if spec is None:
-            raise PlanError(f"undeclared relationship {name}")
+        for label in (start_label, end_label):
+            if label not in NODE_KEYS:
+                raise PlanError(f"{name}: undeclared node label {label}")
         if start is None or end is None:
             raise PlanError(f"{name}: empty endpoint key")
-        if (spec.merge_prop is None) != (merge is None):
-            raise PlanError(f"{name}: merge value must match the spec")
+        merge_prop, value = merge or (None, None)
         rows = self.rels.setdefault(name, {})
+        # Each added row is checked, so the first row speaks for the group.
+        first = next(iter(rows.values()), None)
+        if first is not None and first["mergeProp"] != merge_prop:
+            raise PlanError(f"{name}: rows differ in their merge property")
         row = rows.setdefault(
-            (start, end, merge),
-            {"start": start, "end": end, "merge": merge, "props": {}},
+            (start, end, value),
+            {
+                "startLabel": start_label,
+                "endLabel": end_label,
+                "start": start,
+                "end": end,
+                "mergeProp": merge_prop,
+                "merge": value,
+                "props": {},
+            },
         )
         row["props"].update(props or {})
 
@@ -273,22 +149,27 @@ class LoadPlan:
     def has_node(self, label: str, key: Any) -> bool:
         return key in self.nodes.get(label, {})
 
+    def _missing(self, row: Mapping[str, Any]) -> list[str]:
+        return [
+            f"{label} {key!r}"
+            for label, key in (
+                (row["startLabel"], row["start"]),
+                (row["endLabel"], row["end"]),
+            )
+            if not self.has_node(label, key)
+        ]
+
     def expected_counts(self) -> dict[str, int]:
-        """Distinct nodes per label and relationships per spec, as the plan holds them.
+        """Distinct nodes per label and relationships per type and label pair.
 
         Relationships whose endpoints the plan does not hold are left out, because
         the load cannot create them.
         """
         counts: dict[str, int] = {
-            s.label: len(self.nodes.get(s.label, {})) for s in NODE_SPECS
+            label: len(self.nodes.get(label, {})) for label in NODE_KEYS
         }
-        for spec in REL_SPECS:
-            counts[spec.name] = sum(
-                1
-                for row in self.rels.get(spec.name, {}).values()
-                if self.has_node(spec.start, row["start"])
-                and self.has_node(spec.end, row["end"])
-            )
+        for name, rows in self.rels.items():
+            counts[name] = sum(1 for row in rows.values() if not self._missing(row))
         for source, type_, target in self.concept_rels:
             if self.has_node("Concept", source) and self.has_node("Concept", target):
                 name = f"{type_}:Concept->Concept"
@@ -297,19 +178,12 @@ class LoadPlan:
 
     def dangling(self) -> list[str]:
         """Relationship rows whose endpoints are not in the plan, for the build log."""
-        out = []
-        for spec in REL_SPECS:
-            for row in self.rels.get(spec.name, {}).values():
-                missing = [
-                    f"{label} {key!r}"
-                    for label, key in (
-                        (spec.start, row["start"]),
-                        (spec.end, row["end"]),
-                    )
-                    if not self.has_node(label, key)
-                ]
-                if missing:
-                    out.append(f"{spec.name}: no {', '.join(missing)}")
+        out = [
+            f"{name}: no {', '.join(missing)}"
+            for name, rows in self.rels.items()
+            for row in rows.values()
+            if (missing := self._missing(row))
+        ]
         for source, type_, target in self.concept_rels:
             missing = [c for c in (source, target) if not self.has_node("Concept", c)]
             if missing:

@@ -1,0 +1,45 @@
+id: CQ01
+set: eval
+skill: S3
+platforms: [fabric]
+difficulty: easy
+hop_count: 0
+w_answerable: false
+w_answerable_note: "The ratified late-ship rate counts closed purchase orders only, a rule the business spec holds and the purchase order table does not state."
+tool_shaped: null
+author: Claude
+role: SUPPLY_PLANNER
+purpose: ["supplier risk"]
+question: "What is Meridian Emulsion Sciences' late-ship rate on its purchase orders?"
+reading: "Closed purchase orders in the current purchase order table for the supplier, with the share whose actual ship date is after the promised ship date, at full precision."
+route_key:
+  tables_of_record:
+    databricks: []
+    fabric: [supply_demo.dbo.purch_ord, supply_demo.dbo.supplier]
+  decoy_tables: [supply_demo.dbo.purch_ord_archive]
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+  - name: late_ship_rate
+    type: value
+    unit: fraction
+    tolerance: {abs: 0.0005}
+    weight: main
+    key_source: sql
+    sql: sql/CQ01.ref.sql
+    prompt: "What rate does the answer give for the supplier? Quote it."
+    key: 0.109375
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.015}
+misreadings:
+  - sql: sql/CQ01.mis-1.sql
+    fact: late_ship_rate
+    reading: "Counts open and closed purchase orders alike."
+    output: 0.1014
+  - sql: sql/CQ01.mis-2.sql
+    fact: late_ship_rate
+    reading: "Adds the archived purchase orders to the current ones."
+    output: 0.1194
+trap_notes: [TN09]

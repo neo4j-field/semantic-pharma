@@ -11,12 +11,12 @@ Every tool returns `ToolResult.to_dict()`:
   "result": "<tool specific JSON>",
   "error": "<string, present only on failure>",
   "meta": {
-    "platform": "databricks | fabric | null",
+    "platform": "databricks | null",
     "latency_s": 0.42,
     "rows_returned": 12,
     "truncated": false,
     "sql": [
-      {"platform": "fabric", "sql": "SELECT ...", "rows_returned": 12, "error": null,
+      {"platform": "databricks", "sql": "SELECT ...", "rows_returned": 12, "error": null,
        "principal": "sp-supply-planner", "started_at": "2026-11-23T14:05:12.341+00:00"}
     ]
   }
@@ -51,46 +51,45 @@ These limits apply to every SQL statement from every arm. That includes SQL that
 
 Platform dialect notes for the agent:
 
-- Databricks tables are named `pharma_demo.<schema>.<table>` in lower case. The dialect is Databricks SQL.
-- Fabric tables are named `SUPPLY_DEMO.dbo.<TABLE>` in upper case. The dialect is the read-only T-SQL of the SQL analytics endpoint. It has no recursive CTEs.
-- The Databricks layer reaches Fabric data through the federated view `supply_demo.dbo.<table>`. Only arm D tools use that name.
+- Every base tool runs on Databricks. The dialect is Databricks SQL.
+- The commercial tables are named `pharma_demo.<schema>.<table>` in lower case.
+- The Fabric supply tables are federated into Unity Catalog as `supply_demo.dbo.<table>`, in lower case. One query may join them with `pharma_demo` tables.
 
 ## Base tools
 
-Every arm gets these three tools. Their output shapes match the original experiment.
+Every arm gets these three tools. `list_tables` and `describe_table` return fully qualified table names, and the `run_sql` result has no `platform` key.
 
 ### list_tables
 
 Input:
 
 ```json
-{"platform": "databricks | fabric"}
+{}
 ```
 
-Result: one entry per table on that platform, in name order.
+Result: one entry per table of both catalogs, in name order.
 
 ```json
-[{"table_name": "core.account", "row_count": 4200, "comment": "Customer accounts ..."}]
+[{"table_name": "pharma_demo.core.account", "row_count": 4200, "comment": "Customer accounts ..."}]
 ```
 
-- Databricks names are `<schema>.<table>`. Fabric names are `<TABLE>`.
-- `row_count` comes from `contracts/tables.json` on both platforms. This is a deliberate improvement on the original, where Fabric returned `null`.
-- `comment` is the frozen table comment. It is `null` when the original had none.
-- Arm N is the exception. Its `comment` is the graph's text for the table: the curated description when there is one, else the warehouse comment. `get_context` and arm D's UC comments follow the same rule.
+- Names are fully qualified and lower case: `pharma_demo.<schema>.<table>` or `supply_demo.dbo.<table>`.
+- `row_count` comes from `contracts/tables.json` for every table. This is a deliberate improvement on the original, where Fabric returned `null`.
+- `comment` is the frozen table comment on every arm. It is `null` when the original had none.
 
 ### describe_table
 
 Input:
 
 ```json
-{"platform": "databricks | fabric", "table": "core.account"}
+{"table": "pharma_demo.core.account"}
 ```
 
 Result:
 
 ```json
 {
-  "table": "core.account",
+  "table": "pharma_demo.core.account",
   "columns": [
     {"column_name": "acct_id", "data_type": "string", "is_nullable": "NO", "comment": null}
   ],
@@ -98,7 +97,8 @@ Result:
 }
 ```
 
-- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot. Arm N's table comment follows the `list_tables` rule above.
+- The tool takes the names `list_tables` returns, for native and federated tables alike. A shorter name that matches one table works too.
+- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot, and every arm gets the same text.
 - Column comments are always `null`. The original served none.
 - `sample_rows` holds up to 3 rows from a live `SELECT`. That statement appears in `meta.sql`.
 - The tool never serves the `governance` block of `tables.json`, and it never serves the richer UC metadata that arm D writes.
@@ -108,27 +108,27 @@ Result:
 Input:
 
 ```json
-{"platform": "databricks | fabric", "sql": "SELECT ..."}
+{"sql": "SELECT ..."}
 ```
 
 Result on success:
 
 ```json
 {
-  "platform": "fabric",
   "columns": ["DC_ID", "ON_HAND_QTY"],
   "rows": [["DC-EAST", 1200]],
   "row_count": 1,
-  "truncated": false,
-  "elapsed_s": 0.84
+  "truncated": false
 }
 ```
 
 On failure, `result` is `null` and `error` holds the platform's message. A permission denial from UC is returned the same way.
 
+For arms W and N, run_sql refuses a statement that reaches the semantic layer. A read of `supply_demo` is never refused.
+
 ## Arm N tools
 
-Arm N adds five knowledge-layer tools. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
+Arm N adds three knowledge-layer tools. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
 
 ### get_context
 
@@ -142,52 +142,16 @@ Input:
 
 Result:
 
-- **concepts:** The list holds matched concepts, best first, at most 8. Each one has its definition, its `synonyms`, its `id_prefixes`, its business rules, its metrics and the tables and columns it maps to. `synonyms` and `id_prefixes` are the words and id prefixes a question may use for the concept, from `domain.yaml`. Every metric carries its `status`, so an unratified variant shows with `status: "unratified"`, its `variant_of` metrics and the reports it appears in (`reported_in`). A metric that is not ratified also carries `guidance`, the words the Genie text gives for it, such as "Refuse to report it. Use paid_rate instead." A ratified metric has `guidance: null`.
+- **concepts:** The list holds matched concepts, best first, at most 8. Each one has its definition, its `synonyms`, its `id_prefixes`, its business rules, its metrics and the tables and columns it maps to. `synonyms` and `id_prefixes` are the words and id prefixes a question may use for the concept, from `domain.yaml`. Every metric carries its `status`, so an unratified variant shows with `status: "unratified"`, its `variant_of` metrics and the reports it appears in (`reported_in`). A metric that is not ratified also carries `guidance`, the words the Genie text gives for it, such as "Refuse to report it. Use paid_rate instead." A ratified metric has `guidance: null`. Every metric also names its semantic model in `model` and carries that model's `instructions`. `join_paths` lists `{name, description, transform, steps, platforms, max_depth}` for each join path that starts or ends at the concept, ordered by name. `relationships` lists each `domain.yaml` relationship with the concept as its source or its target. Each one is a string `"<source> <TYPE> <target>"` with the concept names `domain.yaml` uses, such as `"Prescription WRITTEN_BY Prescriber"`. The strings are sorted. Both lists are empty when the concept has none.
 - **data_products:** The list holds the products that cover those concepts, with their owners and reports.
 - **tables:** The list holds the fully qualified tables to use, with any deprecated or sandbox status and the replacement table. Each table's `description` is its curated description, else its warehouse comment. Each table also has `columns`, a list of `{column, metrics, policies}`. A ratified table lists each column that a ratified metric is computed from or a policy restricts. `metrics` names those ratified metrics. `policies` lists `{id, effect}` for each of those policies, such as `{id: "POL-PHI-02", effect: "mask"}`. A table that is not ratified lists no columns.
-- **policies:** The list holds `{policy, name, effect, text, tables, columns, purposes, applies_to, applies_to_role, permits, source_agreement, alternative}` for each policy that restricts a context table, through the table, one of its columns or its status. `tables` names the context tables it restricts. `columns` lists the `{table, column}` pairs it restricts on those tables, such as the columns a mask policy masks. `applies_to` lists the roles the policy applies to. `applies_to_role` says whether the policy applies to the requester role. `permits` lists the roles an `allow_only` policy lets read the table, and is empty for other policies. A policy that names no table, column or table status, such as POL-AGT-05, holds for every question. It is always in the list, with empty `tables` and `columns`, even when the question matches no concept.
+- **policies:** The list holds `{policy, name, effect, text, tables, columns, status_tables, purposes, applies_to, applies_to_role, permits, source_agreement, alternative}` for each policy that restricts a context table, through the table, one of its columns or its status. `tables` names the context tables it restricts. `columns` lists the `{table, column}` pairs it restricts on those tables, such as the columns a mask policy masks. `applies_to` lists the roles the policy applies to. `applies_to_role` says whether the policy applies to the requester role. `permits` lists the roles an `allow_only` policy lets read the table, and is empty for other policies. A policy that names no table, column or table status, such as POL-AGT-05, holds for every question. It is always in the list, with empty `tables` and `columns`, even when the question matches no concept. A policy scoped by table status, such as POL-GOV-04, is also always in the list. Its `status_tables` lists `{table, status}` for every table that holds one of its statuses, ordered by table. Its `tables` and `columns` still name only the context tables it restricts. A policy with no table status has empty `status_tables`.
 - **prior_decisions:** The list holds at most 3 related prior decisions, `{id, question, answer, role, when, artifacts_used, shared_artifacts, sql}`. A decision is related when its question shares two terms with this question, or one term and an artifact it used with the context.
+- **certified_queries:** The list holds `{name, description, inputs, text}` for each certified query in `semantic/shared/certified/` that reads a context table, ordered by name. `name` is the file name. `text` keeps its `:<input>` markers, and `inputs` names them. The agent binds the inputs and runs the text with `run_sql`. The list is empty when the question matches no concept.
 
 The tool matches the question and `focus` against each concept's name and its `synonyms` in `domain.yaml`, by whole phrase or by the share of words in common. An id such as `RM-221` or `DC-EAST` matches the concept whose `id_prefixes` hold its prefix. The names of a concept's metrics, tables, data products and reports add to its score.
 
 Policy text names no arm's tool, because both arms return the same text. POL-GOV-04's alternative points to the ratified replacement table. `get_context` reports each table's status and its replacement.
-
-### trace_supply_exposure
-
-Input:
-
-```json
-{"supplier_id": "SUP-014", "material_id": "optional RM id"}
-```
-
-Result:
-
-- **supplier:** The field echoes the supplier id. **material_filter:** The field echoes the material id or `null`.
-- **starting_materials:** The list holds `{material, name, qualified, alternates[{supplier, qualified}], single_source}`.
-- **finished_goods:** The list holds `{finished_good, product, ndc_dashed, ndc11, in_commercial_db, via_material, depth, example_path[]}`.
-- **finished_good_count:** The field counts finished goods. **ndc11_in_commercial_db:** The field counts the ones whose NDC11 matches a commercial product.
-- **single_source_materials_downstream:** The list holds single-source materials on the traced paths.
-- **approved_substitute_check:** The list holds `{brand, substitute, condition, substitute_also_constrained, rule}` for each affected brand with an approved substitute. `rule` is `"BR-SUB-01"`. The list is empty when no substitute applies.
-- **expired_bom_edges_ignored_count:** The field counts BOM edges out of the traced materials that were skipped because their validity dates have passed.
-
-Each list holds at most 200 entries. `meta.truncated` is true when any list was cut. The counts cover every finished good. A `material_id` the supplier does not supply is an error, such as `S-104 does not supply RM-999`.
-
-### get_lead_times
-
-Input:
-
-```json
-{"material_id": "RM-221", "finished_good": "FG-1001"}
-```
-
-Result:
-
-- **from_material** and **to_finished_good:** The fields echo the inputs.
-- **stages:** The list holds `{material, name, type, transit_days, make_days, qc_days, note, source, stage_days, cumulative_days}`. `source` names the system of record, such as `MES standard times`.
-- **total_days_from_arrival_to_dc:** The field holds the sum along the path.
-- **rule:** The field is `"BR-LEAD-01"`.
-
-An unknown material is an error. So is a `finished_good` whose material type is not `FG`, such as `CMP-310 is not a finished good (type COMPONENT)`.
 
 ### get_reference
 
@@ -199,7 +163,11 @@ Input:
 
 The sets are `supply_contracts`, `dc_service_regions`, `list_prices`, `lead_times`, `approved_substitutes`, `prior_decisions`, `market_definition`, `reject_codes`, `channels`, `territories` and `ndc_crosswalk`.
 
-Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
+Result for an imported set (the first six): a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The values come from the generator's `data/knowledge/` files.
+
+Result for a warehouse set (the last five): `{source, key, fields, join}`, with no rows. `source` is the table to query, `key` lists the key field, `fields` maps each field to the column it reads, and `join` is the join to a second table, or `null`. The agent queries the table with `run_sql`.
+
+The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`.
 
 ### check_policy
 
@@ -260,6 +228,14 @@ Result: the UC metadata for a table, view, metric view or function. This include
 
 A table in the read-only foreign catalog cannot hold UC comments. For such a table, and for any table or column with no UC comment, the comments come from the layer's table docs, which hold the same text. The result has the same shape as for a commented managed table. A function reads the docs with its owner's rights, so the role needs no read grant on them.
 
-### Mirrored UC functions
+### UC function tools
 
-Arm D gets one tool per UC SQL function that mirrors an arm N tool: `uc_trace_supply_exposure`, `uc_get_lead_times`, `uc_get_reference` and `uc_check_policy`. Each mirrored tool takes the same input shape as its arm N counterpart. Its output is the function's result rows. `eval/config/arms.yaml` wires them.
+Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. The first two run the certified queries in `semantic/shared/certified/`, one function per file. `uc_shortest_bom_path` takes `{"material_id": "RM-221", "finished_good": "FG-1001"}` and returns one row per stage of the shortest current BOM path, with the step, the material, its name and its type. `uc_trace_supply_exposure` takes the `trace_supply_exposure` input below. Each other tool takes the same input shape as its arm N counterpart. Every tool's output is the function's result rows. `eval/config/arms.yaml` wires them.
+
+### trace_supply_exposure
+
+Arm N no longer has this tool. Its input schema stays in `tool_contract.py`, because `uc_trace_supply_exposure` mirrors it:
+
+```json
+{"supplier_id": "SUP-014", "material_id": "optional RM id"}
+```

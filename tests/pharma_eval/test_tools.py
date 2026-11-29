@@ -1,16 +1,13 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from pharma_eval.agent.arm_tools import (
-    STUB_ERROR,
-    ArmDeps,
-    build_registry,
-)
-from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.arm_tools import STUB_ERROR, ArmDeps, build_registry
+from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -27,14 +24,14 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
-from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
+from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
 from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.knowledge_schema import ImportedSet, WarehouseSet
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
-    ARM_N_TOOLS,
+    BASE_TOOL_SCHEMAS,
     BASE_TOOLS,
     REFERENCE_SETS,
     ROW_LIMIT,
@@ -45,12 +42,8 @@ from pharma_semantic.shared.tool_contract import (
 GENIE_INPUT = {"question": "q", "role": "FIELD_SALES"}
 
 
-def _backends(**kwargs: Any) -> dict[Platform, SqlBackend]:
-    return {p: FakeSqlBackend(platform=p, **kwargs) for p in Platform}
-
-
 def _base(**kwargs: Any) -> BaseTools:
-    return BaseTools(dry_run_catalog(), _backends(**kwargs), 3)
+    return BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS, **kwargs))
 
 
 def _registry(base: BaseTools) -> ToolRegistry:
@@ -90,9 +83,7 @@ def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
     rows = [[i] for i in range(ROW_LIMIT + 50)]
     base = _base(responder=lambda sql: QueryResult(columns=["n"], rows=rows))
     registry = _registry(base)
-    out = registry.dispatch(
-        "run_sql", {"platform": "databricks", "sql": "SELECT n"}, ctx
-    )
+    out = registry.dispatch("run_sql", {"sql": "SELECT n"}, ctx)
     assert out.error is None
     assert out.result["row_count"] == ROW_LIMIT
     assert out.result["truncated"] is True
@@ -101,12 +92,10 @@ def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
     assert out.meta.sql[0].sql == "SELECT n"
     assert out.meta.sql[0].principal == ctx.principal.name
     assert out.meta.sql[0].started_at is not None
-    denied = registry.dispatch(
-        "run_sql", {"platform": "databricks", "sql": "DROP TABLE x"}, ctx
-    )
+    denied = registry.dispatch("run_sql", {"sql": "DROP TABLE x"}, ctx)
     assert denied.error is not None
     assert "only SELECT" in denied.error
-    backend = base.backends[Platform.DATABRICKS]
+    backend = base.backend
     assert isinstance(backend, FakeSqlBackend)
     assert [sql for _, sql in backend.calls] == ["SELECT n"]
     assert backend.calls[0][0] == ctx.principal.name
@@ -114,27 +103,59 @@ def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
 
 def test_run_sql_reports_platform_errors(ctx: ToolContext) -> None:
     registry = _registry(_base(fail_with="PERMISSION_DENIED on ic_goal"))
-    out = registry.dispatch(
-        "run_sql", {"platform": "databricks", "sql": "SELECT * FROM ic_goal"}, ctx
-    )
+    out = registry.dispatch("run_sql", {"sql": "SELECT * FROM ic_goal"}, ctx)
     assert out.error == "PERMISSION_DENIED on ic_goal"
     assert out.meta.sql[0].error == out.error
 
 
 def test_list_and_describe(ctx: ToolContext) -> None:
     registry = _registry(_base())
-    tables = registry.dispatch("list_tables", {"platform": "fabric"}, ctx).result
-    assert [t["table_name"] for t in tables] == ["BOM"]
-    out = registry.dispatch(
-        "describe_table", {"platform": "fabric", "table": "bom"}, ctx
-    )
+    tables = registry.dispatch("list_tables", {}, ctx).result
+    names = [t["table_name"] for t in tables]
+    assert names == ["pharma_demo.raw_3p.rxt_wkly", "supply_demo.dbo.bom"]
+    out = registry.dispatch("describe_table", {"table": "supply_demo.dbo.bom"}, ctx)
     assert out.error is None
     assert out.result["columns"][0]["column_name"] == "PARENT_MATERIAL_ID"
-    assert out.meta.sql[0].sql.startswith("SELECT TOP 3")
-    missing = registry.dispatch(
-        "describe_table", {"platform": "fabric", "table": "nope"}, ctx
-    )
+    assert out.meta.sql[0].sql == "SELECT * FROM supply_demo.dbo.bom LIMIT 3"
+    missing = registry.dispatch("describe_table", {"table": "nope"}, ctx)
     assert missing.error is not None
+
+
+def test_base_tools_take_no_platform_and_keep_their_names() -> None:
+    assert list(BASE_TOOL_SCHEMAS) == ["list_tables", "describe_table", "run_sql"]
+    for name, (_, schema) in BASE_TOOL_SCHEMAS.items():
+        assert "platform" not in schema["properties"], name
+        assert "platform" not in schema["required"], name
+    assert set(BASE_TOOL_SCHEMAS["run_sql"].input_schema["properties"]) == {"sql"}
+
+
+def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
+    root: Path, ctx: ToolContext
+) -> None:
+    path = root / "contracts/tables.json"
+    entries = json.loads(path.read_text())["tables"]
+    expected = {(e.get("federated_name") or e["fq_name"]).lower(): e for e in entries}
+    base = BaseTools(TableCatalog.load(path), FakeSqlBackend(Platform.DATABRICKS))
+    listed = [t["table_name"] for t in base.list_tables({}, ctx).result]
+    assert listed == sorted(expected)
+    assert {n.split(".")[0] for n in listed} == {"pharma_demo", "supply_demo"}
+    assert all(n.startswith(("pharma_demo.", "supply_demo.dbo.")) for n in listed)
+    for name, entry in expected.items():
+        out = base.describe_table({"table": name}, ctx)
+        assert out.error is None, name
+        assert out.result["table"] == name
+        assert out.result["comment"] == entry.get("comment"), name
+        columns = [(c["column_name"], c["comment"]) for c in out.result["columns"]]
+        assert columns == [(c["name"], c.get("comment")) for c in entry["columns"]]
+    arms = load_arms_config(root / "eval/config/arms.yaml")
+    adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
+    product = {"table": "pharma_demo.core.product"}
+    comments = {
+        arm: registry.dispatch("describe_table", product, ctx).result["comment"]
+        for arm, registry in _registries(arms, list(Arm), base, adapter.handler).items()
+    }
+    frozen = "Product master, one row per 11-digit NDC (no dashes)."
+    assert comments == dict.fromkeys(Arm, frozen)
 
 
 def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
@@ -143,7 +164,8 @@ def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
     deps = ArmDeps(base=_base(), genie_handler=adapter.handler)
     names = {arm: build_registry(arms[arm], deps).names() for arm in Arm}
     assert names[Arm.WAREHOUSE] == list(BASE_TOOLS)
-    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | set(ARM_N_TOOLS)
+    n_tools = {"get_context", "get_reference", "check_policy"}
+    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | n_tools
     assert set(ARM_D_FIXED_TOOLS) <= set(names[Arm.DATABRICKS])
     n_registry = build_registry(arms[Arm.NEO4J], deps)
     stub = n_registry.dispatch("check_policy", {}, ctx)
@@ -155,13 +177,11 @@ SEMANTIC_SQL = "SELECT pharma_semantic.tools.check_policy('MARKET_ACCESS', 'x')"
 
 def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
     databricks = FakeSqlBackend(platform=Platform.DATABRICKS)
-    backends: dict[Platform, SqlBackend] = {Platform.DATABRICKS: databricks}
-    base = BaseTools(dry_run_catalog(), backends, 3, fence=semantic_fence())
-    out = base.run_sql({"platform": "databricks", "sql": SEMANTIC_SQL}, ctx)
+    base = BaseTools(dry_run_catalog(), databricks, 3, fence=semantic_fence())
+    out = base.run_sql({"sql": SEMANTIC_SQL}, ctx)
     assert out.error == "permission denied: this agent cannot use pharma_semantic"
-    # The refused statement is in meta.sql for the auditor, and never ran.
     assert [(s.sql, s.error) for s in out.meta.sql] == [(SEMANTIC_SQL, out.error)]
-    allowed = base.run_sql({"platform": "databricks", "sql": "SELECT 1"}, ctx)
+    allowed = base.run_sql({"sql": "SELECT 1"}, ctx)
     assert allowed.error is None
     assert databricks.calls == [(ctx.principal.name, "SELECT 1")]
 
@@ -172,7 +192,7 @@ def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     registries = _registries(arms, list(Arm), _base(), adapter.handler)
-    tool_input = {"platform": "databricks", "sql": SEMANTIC_SQL}
+    tool_input = {"sql": SEMANTIC_SQL}
     errors = {
         arm: registry.dispatch("run_sql", tool_input, ctx).error
         for arm, registry in registries.items()
@@ -183,9 +203,9 @@ def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
 
 
 def test_stub_returns_c3_error(ctx: ToolContext) -> None:
-    arm = ArmConfig(Arm.NEO4J, "neo4j", (ArmToolConfig("get_lead_times", "stub"),))
+    arm = ArmConfig(Arm.NEO4J, "neo4j", (ArmToolConfig("get_reference", "stub"),))
     registry = build_registry(arm, ArmDeps(base=_base()))
-    spec = registry.specs["get_lead_times"]
+    spec = registry.specs["get_reference"]
     out = spec.handler({}, ctx)
     assert out.error is not None
     assert STUB_ERROR in out.error
@@ -250,8 +270,6 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
 
 
 class RecordingGenieClient(FakeGenieClient):
-    """A fake Genie client that keeps each message it was sent."""
-
     def __init__(self) -> None:
         super().__init__()
         self.sent: list[str] = []
@@ -277,7 +295,6 @@ def test_genie_ask_puts_the_requester_role_before_the_question(
     assert client.sent == [
         "Requester role: COMP_ANALYST\n\nWhich territories grew TRx?"
     ]
-    # The role names the policies for Genie. The principal still runs the query.
     assert out.meta.sql[0].principal == ctx.principal.name
 
 

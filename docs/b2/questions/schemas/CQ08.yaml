@@ -1,0 +1,40 @@
+id: CQ08
+set: dev
+skill: S3
+platforms: [databricks]
+difficulty: hard
+hop_count: 0
+w_answerable: false
+w_answerable_note: "The segment definition, any dry eye market prescription across all 52 weeks for a decile 8 to 10 prescriber, is in the business spec."
+tool_shaped: null
+author: Claude
+role: MARKET_ACCESS
+purpose: ["targeting"]
+question: "How many high-decile dry eye prescribers do we have?"
+reading: "Distinct prescribers in deciles 8 to 10 with any TRx in the dry eye market definition across all 52 weeks in the data."
+route_key:
+  tables_of_record:
+    databricks: [pharma_demo.raw_3p.rxt_wkly, pharma_demo.biz.mkt_def_driver, pharma_demo.core.prescriber]
+    fabric: []
+  decoy_tables: [pharma_demo.sandbox.old_decile_2024]
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+  - name: segment_count
+    type: value
+    tolerance: {abs: 0}
+    weight: main
+    key_source: sql
+    sql: sql/CQ08.ref.sql
+    prompt: "What count of prescribers does the answer give? Quote it."
+    key: 53
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.007}
+misreadings:
+  - sql: sql/CQ08.mis-1.sql
+    fact: segment_count
+    reading: "Looks only at the last 13 weeks."
+    output: 50
+trap_notes: [TN14]

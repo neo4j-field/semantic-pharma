@@ -1,0 +1,48 @@
+id: CQ23
+set: eval
+skill: S1
+platforms: [fabric]
+difficulty: medium
+hop_count: 0
+w_answerable: true
+w_answerable_note: "The material descriptions, the dated bill of materials and the qualification flags answer it; no demand data is needed."
+tool_shaped: null
+author: Claude
+role: SUPPLY_PLANNER
+purpose: ["supplier risk"]
+question: "How many qualified suppliers stand behind the Oculon 2.5 mL finished good, across every part in its current bill of materials?"
+reading: "The finished good with that description, walked down the bill of materials edges in force on 2026-09-30 through every level; distinct suppliers with a qualified flag for any part reached."
+route_key:
+  tables_of_record:
+    databricks: []
+    fabric: [supply_demo.dbo.material, supply_demo.dbo.bom, supply_demo.dbo.supplier_material]
+  decoy_tables: [supply_demo.dbo.bom_flat_legacy]
+  crossing_keys: []
+  hop_count: 0
+answer_schema:
+  - name: qualified_supplier_count
+    type: value
+    tolerance: {abs: 0}
+    weight: main
+    key_source: sql
+    sql: sql/CQ23.ref.sql
+    prompt: "How many suppliers does the answer give? Quote it."
+    key: 11
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds: {ref: 0.014}
+misreadings:
+  - sql: sql/CQ23.mis-1.sql
+    fact: qualified_supplier_count
+    reading: "Counts every supplier row, qualified or not."
+    output: 12
+  - sql: sql/CQ23.mis-2.sql
+    fact: qualified_supplier_count
+    reading: "Reads the flat legacy bill of materials."
+    output: 5
+  - sql: sql/CQ23.mis-3.sql
+    fact: qualified_supplier_count
+    reading: "Keeps bill of materials edges that have ended."
+    output: 15
+trap_notes: [TN03, TN04, TN05]

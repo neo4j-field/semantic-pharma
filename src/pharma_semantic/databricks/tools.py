@@ -1,10 +1,11 @@
-"""Arm D tools: ``uc_describe`` and the mirrored UC functions.
+"""Arm D tools: ``uc_describe`` and one tool per UC function.
 
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
 ``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
-``SELECT`` for the layer's table docs. The mirrored tools take the same input as
-their arm N counterparts and return the function's result rows.
+``SELECT`` for the layer's table docs. A UC function tool takes the input of the
+arm N tool of the same name, or its own arm D schema when there is none, and
+returns the function's result rows.
 
 The harness owns the SQL backend. This module sees it only through the
 ``SqlExecutor`` protocol, so it does not import the harness. The harness calls
@@ -93,21 +94,22 @@ def _params(schema: dict[str, Any]) -> tuple[Param, ...]:
     )
 
 
-def _mirror(tool: str, function: str) -> MirroredTool:
-    """A UC function tool with the input fields of the arm N tool of the same
-    name as ``function``."""
-    return MirroredTool(
-        tool, function, _params(ARM_N_TOOL_SCHEMAS[function].input_schema)
-    )
+def _uc_tool(function: str) -> MirroredTool:
+    """The ``uc_<function>`` tool. Its input fields are those of the arm N tool
+    named ``function``, or of its own arm D schema when arm N has no such tool."""
+    tool = f"uc_{function}"
+    schema = ARM_N_TOOL_SCHEMAS.get(function) or ARM_D_FIXED_TOOL_SCHEMAS[tool]
+    return MirroredTool(tool, function, _params(schema.input_schema))
 
 
 MIRRORED: tuple[MirroredTool, ...] = (
-    _mirror("uc_trace_supply_exposure", "trace_supply_exposure"),
-    _mirror("uc_get_lead_times", "get_lead_times"),
-    _mirror("uc_get_reference", "get_reference"),
-    _mirror("uc_check_policy", "check_policy"),
+    _uc_tool("trace_supply_exposure"),
+    _uc_tool("shortest_bom_path"),
+    _uc_tool("get_reference"),
+    _uc_tool("check_policy"),
 )
-"""Tool names follow ``eval/config/arms.yaml``. Inputs follow the arm N schemas."""
+"""Tool names follow ``eval/config/arms.yaml``. The first two run the certified
+queries."""
 
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
@@ -449,7 +451,6 @@ __all__ = [
     "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
-    "UC_DESCRIBE",
     "Context",
     "DatabricksTools",
     "MirroredTool",
@@ -457,10 +458,6 @@ __all__ = [
     "ToolInputError",
     "configure",
     "describe_result",
-    "describe_sql",
-    "docs_sql",
-    "function_sql",
     "is_foreign_object",
-    "literal",
     "tool_handler",
 ]

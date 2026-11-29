@@ -1,39 +1,24 @@
-"""The load plan: knowledge coverage, BOM validity and the parquet source."""
+"""The load plan: knowledge coverage and metadata only."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
-import re
-from datetime import date
-from decimal import Decimal
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, build_plan
+from pharma_semantic.neo4j.build import BuildInputs, build_plan, load, with_labels
 from pharma_semantic.neo4j.catalog import table_aliases
-from pharma_semantic.neo4j.model import LoadPlan, PlanError
+from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
-from pharma_semantic.neo4j.sources import MemorySource, ParquetSource, SourceError
-from pharma_semantic.neo4j.supply import SUPPLY_TABLES, compile_supply
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
-from pharma_semantic.shared.manifest import Catalog, Manifest
+from pharma_semantic.shared.manifest import Manifest
 
-from .conftest import make_inputs, rename_concept
-
-SUPPLY_LABELS = {
-    "Material",
-    "Supplier",
-    "Plant",
-    "DistributionCenter",
-    "Wholesaler",
-    "PackagedProduct",
-}
+from .conftest import FakeGraph, make_inputs, rename_concept
 
 
 def keys(plan: LoadPlan, label: str) -> set[object]:
@@ -90,18 +75,16 @@ def test_schema_keys_concepts_and_data_products_by_id() -> None:
 
 
 @pytest.mark.parametrize("label", ["Concept", "DataProduct"])
-def test_load_merges_matches_and_prunes_by_id(label: str) -> None:
-    statements = cypher.load_file(cypher.LOAD_FILE)
-    assert f"MERGE (n:{label} {{id: row.key}})" in statements[f"node_{label}"]
-    assert "NOT n.id IN $keys" in statements[f"prune_{label}"]
-    bound = re.compile(rf":{label} \{{(\w+):")
-    matched = [
-        (name, prop)
-        for name, text in statements.items()
-        for prop in bound.findall(text)
-    ]
-    assert matched
-    assert {prop for _, prop in matched} == {"id"}, matched
+def test_load_merges_matches_and_prunes_by_id(label: str, plan: LoadPlan) -> None:
+    graph = FakeGraph()
+    load(graph, plan)
+    bound = set()
+    for name, params in graph.calls:
+        # A load statement's name gives its start key, then its end key.
+        keys = name.split("_")[1:]
+        ends = (params.get("label", params.get("start")), params.get("end"))
+        bound |= {key for key, end in zip(keys, ends, strict=False) if end == label}
+    assert bound == {"id"}
 
 
 def test_a_renamed_concept_keeps_its_key_and_links(
@@ -154,9 +137,6 @@ def test_knowledge_relationships_resolve(inputs: BuildInputs, plan: LoadPlan) ->
     assert counts["APPLIES_TO:Policy->Role"] == sum(
         len(p.applies_to_roles) for p in kb.policies
     )
-    # Only supply-network endpoints the fixture rows do not hold may be missing.
-    for line in plan.dangling():
-        assert any(f"no {label} " in line for label in SUPPLY_LABELS), line
 
 
 def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> None:
@@ -190,126 +170,67 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
     assert plan.has_node("LeadTime", "type:FILL")
 
 
+def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) -> None:
+    reads: set[tuple[str, str]] = set()
+    for q in load_certified():
+        want = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
+        assert plan.nodes["CertifiedQuery"][q.name]["props"] == want, q.name
+        reads |= {(q.name, t) for t in q.tables}
+    rows = plan.rel_rows("READS:CertifiedQuery->Table")
+    ends = {(r["start"], r["end"]) for r in rows}
+    # Each end is a Table key: a Fabric table's fqName, found from its federated name.
+    assert all(plan.has_node("Table", e) for _, e in ends)
+    assert {(s, e.lower()) for s, e in ends} == reads
+
+
+def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:
+    gone = {"Material", "Supplier", "Plant", "DistributionCenter", "Wholesaler",
+            "PackagedProduct", "TherapeuticMarket", "Channel", "CoverageTier",
+            "RejectCode", "RejectGroup", "Territory", "District"}  # fmt: skip
+    assert not gone & (set(NODE_KEYS) | set(plan.nodes))
+    subs = inputs.imported["approved_substitutes"]
+    names = {r[k] for r in subs for k in ("brand", "substitute") if r.get(k)}
+    assert keys(plan, "MedicinalProduct") == names
+    assert plan.dangling() == []
+
+
 def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
-    empty = BuildInputs(
-        manifest=inputs.manifest,
-        kb=inputs.kb,
-        catalog=inputs.catalog,
-        source=inputs.source,
-        imported={},
-    )
     with pytest.raises(ReferenceDataError, match="import-reference"):
-        build_plan(empty)
+        build_plan(dataclasses.replace(inputs, imported={}))
 
 
-def test_bom_edges_split_on_validity(plan: LoadPlan) -> None:
-    current = {
-        (r["start"], r["end"]) for r in plan.rel_rows("COMPONENT_OF:Material->Material")
-    }
-    expired = plan.rel_rows("WAS_COMPONENT_OF:Material->Material")
-    assert [(r["start"], r["end"]) for r in expired] == [("RM-221", "FG-2001")]
-    assert expired[0]["props"]["effTo"] == date(2025, 12, 31)
-    # A future edge is loaded as current; the tools filter on effFrom.
-    assert ("RM-221", "FG-2002") in current
-    assert ("RM-221", "FG-2001") not in current
-
-
-def test_bom_edge_on_as_of_date_is_current() -> None:
-    plan = LoadPlan()
-    bom = {
-        "CHILD_MATERIAL_ID": "A",
-        "PARENT_MATERIAL_ID": "B",
-        "QTY_PER": 1,
-        "EFF_FROM": "2024-01-01",
-        "EFF_TO": "2026-09-30",
-    }
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: [bom]}), date(2026, 9, 30))
-    assert len(plan.rel_rows("COMPONENT_OF:Material->Material")) == 1
-    plan = LoadPlan()
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: [bom]}), date(2026, 10, 1))
-    assert len(plan.rel_rows("WAS_COMPONENT_OF:Material->Material")) == 1
-
-
-def test_same_edge_with_two_validity_windows_stays_two_edges() -> None:
-    plan = LoadPlan()
-    rows: list[dict[str, Any]] = [
-        {
-            "CHILD_MATERIAL_ID": "A",
-            "PARENT_MATERIAL_ID": "B",
-            "EFF_FROM": "2020-01-01",
-            "EFF_TO": "2022-12-31",
-        },
-        {
-            "CHILD_MATERIAL_ID": "A",
-            "PARENT_MATERIAL_ID": "B",
-            "EFF_FROM": "2023-01-01",
-            "EFF_TO": None,
-        },
-    ]
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: rows}), date(2026, 9, 30))
-    assert len(plan.rel_rows("WAS_COMPONENT_OF:Material->Material")) == 1
-    assert len(plan.rel_rows("COMPONENT_OF:Material->Material")) == 1
-
-
-def test_parquet_source_reads_bom(manifest: Manifest, tmp_path: Path) -> None:
-    entry = Catalog(manifest).table(SUPPLY_TABLES["bom"])
-    assert entry is not None
-    path = tmp_path / entry.path
-    path.parent.mkdir(parents=True)
-    pq.write_table(
-        pa.table(
-            {
-                "CHILD_MATERIAL_ID": ["RM-1", "RM-1"],
-                "PARENT_MATERIAL_ID": ["FG-1", "FG-2"],
-                "QTY_PER": pa.array(
-                    [Decimal("1.5"), Decimal("2.0")], type=pa.decimal128(9, 3)
-                ),
-                "EFF_FROM": [date(2024, 1, 1), date(2020, 1, 1)],
-                "EFF_TO": [None, date(2021, 1, 1)],
-            }
+@pytest.mark.parametrize(
+    ("add", "match"),
+    [
+        (lambda p: p.node("Nope", "x"), "undeclared node label Nope"),
+        (lambda p: p.node("Policy", ""), "Policy: empty key"),
+        (lambda p: p.rel("SUPPLIES", "Material", "a", "Team", "b"), "label Material"),
+        (lambda p: p.rel("READS", "Report", "r", "Table", None), "empty endpoint"),
+        (lambda _: with_labels("(n:$($label))", {"label": "N)"}), "label 'N\\)'"),
+        (
+            lambda p: [
+                p.rel("USES_COLUMN", "JoinPath", "a", "Column", "b", merge=merge)
+                for merge in (("ordinal", 1), None)
+            ],
+            "merge property",
         ),
-        path,
-    )
-    source = ParquetSource(manifest, tmp_path)
-    rows = source.rows(SUPPLY_TABLES["bom"])
-    assert rows[0]["QTY_PER"] == 1.5
-    assert rows[0]["EFF_TO"] is None
-    assert rows[1]["EFF_TO"] == date(2021, 1, 1)
-    # The other supply tables have no parquet file here, so plan from the BOM rows.
-    plan = LoadPlan()
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: rows}), date(2026, 9, 30))
-    assert [r["end"] for r in plan.rel_rows("COMPONENT_OF:Material->Material")] == [
-        "FG-1"
-    ]
-    assert [r["end"] for r in plan.rel_rows("WAS_COMPONENT_OF:Material->Material")] == [
-        "FG-2"
-    ]
-    with pytest.raises(SourceError, match="does not exist"):
-        source.rows(SUPPLY_TABLES["material"])
-    with pytest.raises(SourceError, match="not in the manifest"):
-        source.rows("nope.nope")
-
-
-def test_plan_rejects_undeclared_shapes() -> None:
-    plan = LoadPlan()
-    with pytest.raises(PlanError):
-        plan.node("Nope", "x")
-    with pytest.raises(PlanError):
-        plan.rel("SUPPLIES", "Material", "a", "Supplier", "b")
-    with pytest.raises(PlanError):
-        plan.rel("COMPONENT_OF", "Material", "a", "Material", "b")
+    ],
+)
+def test_plan_rejects_undeclared_shapes(
+    add: Callable[[LoadPlan], object], match: str
+) -> None:
+    with pytest.raises(PlanError, match=match):
+        add(LoadPlan())
 
 
 def test_table_aliases(manifest: Manifest) -> None:
     by_name = {t.fq_name: t for t in manifest.tables}
     dbx = table_aliases(by_name["pharma_demo.raw_3p.pathpt_lvl"], True)
-    assert "raw_3p.pathpt_lvl" in dbx
-    assert "pathpt_lvl" in dbx
+    assert {"raw_3p.pathpt_lvl", "pathpt_lvl"} <= set(dbx)
     fabric = table_aliases(by_name["SUPPLY_DEMO.dbo.SUPPLIER"], True)
     assert "supplier" in fabric
     shared = table_aliases(by_name["pharma_demo.core.account"], False)
-    assert "account" not in shared
-    assert "core.account" in shared
+    assert "account" not in shared and "core.account" in shared
 
 
 def test_bare_names_alias_only_unique_tables(plan: LoadPlan) -> None:

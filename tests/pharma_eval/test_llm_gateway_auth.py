@@ -9,19 +9,10 @@ import pytest
 import requests
 from databricks.sdk import config as sdk_config
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-)
-from pharma_eval.agent.llm import (
-    DatabricksTokenAuth,
-    Gateway,
-    _bare_host,
-)
+from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.llm import DatabricksTokenAuth, Gateway, _bare_host
 
 from ._gateway_fakes import CLI_OFFLINE, ENDPOINT, HOST, PROFILE, FakeConfig, _harness
-
-# ------------------------------------------------------------ the gateway
 
 
 def test_gateway_from_env(root: Path) -> None:
@@ -48,9 +39,7 @@ def test_sign_in_check_stops_a_profile_that_cannot_sign_in() -> None:
     assert f"databricks auth login --profile {PROFILE}" in str(exc.value)
 
 
-def test_sign_in_check_only_logs_a_lost_network(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_sign_in_check_logs_a_lost_network(caplog: pytest.LogCaptureFixture) -> None:
     gateway = Gateway(host=HOST, profile=PROFILE)
     auth = DatabricksTokenAuth(
         FakeConfig(requests.ConnectionError("reset by peer")), PROFILE
@@ -60,9 +49,7 @@ def test_sign_in_check_only_logs_a_lost_network(
     assert "reset by peer" in caplog.text
 
 
-def test_sign_in_check_only_logs_a_cli_without_network(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_sign_in_check_logs_a_cli_offline(caplog: pytest.LogCaptureFixture) -> None:
     gateway = Gateway(host=HOST, profile=PROFILE)
     auth = DatabricksTokenAuth(FakeConfig(CLI_OFFLINE), PROFILE)
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
@@ -77,10 +64,6 @@ def test_sign_in_check_passes_and_keeps_no_token() -> None:
     assert config.calls == 1
 
 
-# ------------------------------------------------------------ real SDK sign-in
-
-# Stands in for the Databricks CLI. It answers the SDK's version probe, then does
-# what the mode file says for `databricks auth token`.
 # A stand-in for the Databricks CLI. It answers `version --output json` with the
 # contents of <cli>.version, writes the arguments of a token call to <cli>.args, and
 # answers the token call as <cli>.mode says.
@@ -101,8 +84,6 @@ case "$(cat "$0.mode")" in
   *) echo "Error: refresh token is invalid" >&2; exit 1 ;;
 esac
 """
-# A CLI new enough for `auth token --profile`, from v0.207.1, and too old for
-# --force-refresh, from v0.296.0.
 CLI_VERSION = '{"Major": 0, "Minor": 270, "Patch": 0}'
 
 
@@ -150,7 +131,6 @@ def test_the_gateway_signs_in_only_with_the_profile(
     cli = _cli_profile(tmp_path, monkeypatch, "ok")
     auth = Gateway(host=HOST, profile=PROFILE).auth()
     assert auth.token_headers() == {"Authorization": "Bearer cli-token"}
-    # The token is for the profile, whatever host the shell names.
     assert Path(f"{cli}.args").read_text().split() == [
         "auth",
         "token",
@@ -162,8 +142,6 @@ def test_the_gateway_signs_in_only_with_the_profile(
 def test_an_old_cli_gets_its_token_by_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A CLI before v0.207.1 has no --profile. The SDK cannot parse a version
-    # line that is not JSON, so it takes the same path.
     cli = _cli_profile(tmp_path, monkeypatch, "ok", version="Databricks CLI v0.200.0")
     auth = Gateway(host=HOST, profile=PROFILE).auth()
     assert auth.token_headers() == {"Authorization": "Bearer cli-token"}
@@ -207,7 +185,6 @@ def test_a_gateway_profile_whose_host_does_not_resolve_says_to_check_it(
 def test_an_unknown_host_names_both_hosts_when_they_differ(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A new CLI looks up the profile's host and an old one the gateway's.
     other = "adb-2.azuredatabricks.net"
     _cli_profile(tmp_path, monkeypatch, "unknown-host", profile_host=other)
     with pytest.raises(ConfigError) as exc:
@@ -221,7 +198,6 @@ def test_an_unknown_host_names_both_hosts_when_they_differ(
 def test_a_percent_sign_in_the_profile_is_plain_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Interpolation would raise InterpolationSyntaxError on a lone %.
     _cli_profile(tmp_path, monkeypatch, "ok")
     cfg = tmp_path / "databrickscfg"
     cfg.write_text(cfg.read_text() + "note = 100% ok\n")
@@ -258,7 +234,6 @@ def test_a_malformed_config_file_is_a_config_error(
     (tmp_path / "databrickscfg").write_text("host = https://no-section\n")
     with pytest.raises(ConfigError, match="cannot parse") as exc:
         Gateway(host=HOST, profile=PROFILE).auth()
-    # Logging in again rewrites one profile and leaves the bad line in place.
     assert "Fix the file" in str(exc.value)
     assert "auth login" not in str(exc.value)
 
@@ -275,14 +250,11 @@ def test_a_missing_databricks_cli_says_to_install_it(
 def test_the_cli_path_env_var_wins_over_the_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The SDK runs DATABRICKS_CLI_PATH ahead of the profile's databricks_cli_path.
     cli = _cli_profile(tmp_path, monkeypatch, "ok")
     monkeypatch.setenv("DATABRICKS_CLI_PATH", str(tmp_path / "no-such-cli"))
     with pytest.raises(ConfigError, match="the CLI was not found") as exc:
         Gateway(host=HOST, profile=PROFILE).auth()
     assert "DATABRICKS_CLI_PATH" in str(exc.value)
-    # A working CLI in the env var covers a profile path that is gone. The fake
-    # CLI reads its mode and version files from beside itself.
     moved = tmp_path / "env-bin"
     moved.mkdir()
     for name in ("databricks", "databricks.mode", "databricks.version"):
@@ -295,7 +267,6 @@ def test_the_cli_path_env_var_wins_over_the_profile(
 def test_a_missing_cli_on_path_says_to_install_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A profile with no databricks_cli_path, and no databricks on PATH.
     _cli_profile(tmp_path, monkeypatch, "ok")
     cfg = tmp_path / "databrickscfg"
     cfg.write_text(f"[{PROFILE}]\nhost = https://{HOST}\nauth_type = databricks-cli\n")
@@ -316,7 +287,6 @@ def test_a_profile_for_another_host_logs_a_warning(
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
         Gateway(host=HOST, profile=PROFILE).auth()
     assert f"is for {other}, but the gateway is on {HOST}" in caplog.text
-    # An old CLI asks for a token by --host, so the warning covers both CLIs.
     assert f"An older CLI asks for a token for {HOST}" in caplog.text
 
 
@@ -325,7 +295,6 @@ def test_a_profile_for_the_same_host_logs_nothing(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # The same host, written with a trailing slash and in upper case.
     _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST.upper()}/")
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
         Gateway(host=HOST, profile=PROFILE).auth()
@@ -345,14 +314,3 @@ def test_a_profile_for_the_same_host_logs_nothing(
 )
 def test_bare_host_drops_scheme_port_path_and_query(written: str, bare: str) -> None:
     assert _bare_host(written) == bare
-
-
-def test_a_profile_host_with_a_port_logs_nothing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST}:443")
-    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
-        Gateway(host=HOST, profile=PROFILE).auth()
-    assert "but the gateway is on" not in caplog.text

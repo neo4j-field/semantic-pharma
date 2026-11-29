@@ -170,7 +170,7 @@ class FakeOneLakeHttp:
         return Reply(
             202,
             {
-                "Location": f"https://api.fabric.microsoft.com/v1/operations/{operation}",
+                "x-ms-operation-id": operation,
                 "Retry-After": "2",
             },
         )
@@ -181,7 +181,7 @@ class FakeOneLakeHttp:
         return Reply(
             202,
             {
-                "Location": f"https://api.fabric.microsoft.com/v1/operations/{operation}",
+                "x-ms-operation-id": operation,
                 "Retry-After": "2",
             },
         )

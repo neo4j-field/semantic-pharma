@@ -14,17 +14,10 @@ from pharma_eval.agent.config import (
     Principal,
     load_principals,
 )
-from pharma_eval.agent.fakes import (
-    FakeSqlBackend,
-    ScriptedLLM,
-    tool_response,
-    tool_use,
-)
+from pharma_eval.agent.fakes import FakeSqlBackend, ScriptedLLM, tool_response, tool_use
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
-from pharma_eval.agent.sql_backends import (
-    SqlExecutionError,
-)
+from pharma_eval.agent.sql_backends import SqlExecutionError
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm
 from pharma_semantic.databricks import tools as dbx_tools
@@ -62,16 +55,8 @@ def test_guarded_executor_unwraps_a_uc_function_error(
     out = dbx_tools.tool_handler("uc_check_policy")(
         {"tables": [], "role": "NOT_A_ROLE", "purpose": "rank reps by bonus"}, ctx
     )
-    plain = unknown_role_error(
-        "NOT_A_ROLE",
-        [
-            "SUPPLY_PLANNER",
-            "COMMERCIAL_ANALYST",
-            "FIELD_SALES",
-            "MARKET_ACCESS",
-            "COMP_ANALYST",
-        ],
-    )
+    roles = "SUPPLY_PLANNER COMMERCIAL_ANALYST FIELD_SALES MARKET_ACCESS COMP_ANALYST"
+    plain = unknown_role_error("NOT_A_ROLE", roles.split())
     assert out.error == plain
     assert [s.error for s in out.meta.sql] == [plain]
 
@@ -117,9 +102,6 @@ def test_neo4j_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ".env.sample" in str(exc.value)
 
 
-# ------------------------------------------------------------ runner safety net
-
-
 def test_runner_safety_net_records_unmapped_errors(root: Path, tmp_path: Path) -> None:
     def broken(tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
         raise KeyError("driver bug")
@@ -139,4 +121,3 @@ def test_runner_safety_net_records_unmapped_errors(root: Path, tmp_path: Path) -
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     [record] = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, question, 1)])
     assert record.infra_error == "KeyError: 'driver bug'"
-    assert runner.failed_ids() == {record.run_id}

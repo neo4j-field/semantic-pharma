@@ -12,8 +12,10 @@ from databricks.sdk.service.dashboards import GenieSpace
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
+from ..conftest import DEV_QUESTIONS, FIXTURES
 from .conftest import (
     WH,
     FakeWorkspace,
@@ -146,6 +148,66 @@ def test_cli_genie_uses_configured_space_id(
     assert [call["space_id"] for call in fake_workspace.genie.updated] == [
         override or "configured-space"
     ]
+
+
+def test_live_genie_section_writes_only_the_configured_space(
+    fake_workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail("the genie section listed or created a space")
+
+    monkeypatch.setattr(fake_workspace.genie, "list_spaces", refuse)
+    monkeypatch.setattr(fake_workspace.genie, "create_space", refuse)
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
+    monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
+    inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
+    inputs += ["--knowledge", str(DEFAULT_KNOWLEDGE_DIR)]
+    inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    assert main(["deploy", *inputs, "--section", "genie"]) == 0
+    assert fake_workspace.genie.listed == []
+    assert [c["space_id"] for c in fake_workspace.genie.updated] == ["configured-space"]
+    assert fake_workspace.call_count() == 1
+
+
+@pytest.mark.parametrize(
+    ("env", "flag", "owner"),
+    [
+        ("owner-123", None, "owner-123"),
+        ("owner-123", "owner-456", "owner-456"),
+        (None, None, None),
+    ],
+)
+def test_cli_pages_owner_from_env_or_flag(
+    compiled: Path,
+    fake_workspace: FakeWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    env: str | None,
+    flag: str | None,
+    owner: str | None,
+) -> None:
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
+    if env:
+        monkeypatch.setenv("PHARMA_PAGE_OWNER_ID", env)
+    else:
+        monkeypatch.delenv("PHARMA_PAGE_OWNER_ID", raising=False)
+    plan_path = str(compiled / "deploy_plan.json")
+    args = ["deploy", "--plan", plan_path, "--section", "pages"]
+    if flag:
+        args.extend(["--var", f"PAGE_OWNER_ID={flag}"])
+
+    code = main(args)
+
+    if owner is None:
+        assert code == 2
+        assert "live deploy needs --var PAGE_OWNER_ID=..." in capsys.readouterr().err
+        assert fake_workspace.call_count() == 0
+    else:
+        assert code == 0
+        posts = [b for m, _, b in fake_workspace.api_client.calls if m == "POST"]
+        assert posts
+        assert {tuple(b["owner_ids"]) for b in posts if b} == {(owner,)}
 
 
 def _renamed_genie_plan(

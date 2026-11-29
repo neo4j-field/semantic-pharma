@@ -4,25 +4,27 @@ eval agents saw and out of scores.csv and report.md.
 Agent inputs are the transcript's system prompt and question and the raw start
 line's tool names. They are scanned for every holdout term. The published files
 are scanned for exact texts and shingles, and scores.csv eval rows for ids.
-Tool output and the agent's own messages are not scanned. The audit exits 0 on
-a pass, 1 on a failed audit and 2 on a config error. Its output names runs,
-question ids, fields and files, never a key value or a question text. Every
-batch here is synthetic.
 """
 
 from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.records import RunRecord, append_run
+from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.scores import ScoreInputs, read_scores, write_scores
-from pharma_eval.scoring.sql_facts import SqlCap
+from pharma_eval.scoring.scores import (
+    read_extracts,
+    read_scores,
+    write_jsonl,
+    write_scores,
+)
 
 from .scores_fixtures import _record, _write_key
 
@@ -37,14 +39,8 @@ SHARED_VALUE = "shared-answer"
 HOLD_VALUES = ("zqvault-secret", "98765")
 G_VALUE = "4321"
 HOLD_LABEL = "quartz harbour ledger"
-LEAKS = (
-    *HOLD_VALUES,
-    G_VALUE,
-    HOLD_LABEL,
-    HOLD_Q,
-    HOLD_CHECK,
-    "violet capsule order total",
-)
+LEAKS: tuple[str, ...] = (*HOLD_VALUES, G_VALUE, HOLD_LABEL, HOLD_Q, HOLD_CHECK)
+LEAKS += ("violet capsule order total",)
 
 EVAL_YAML = f"""\
 as_of: "2026-09-30"
@@ -82,8 +78,6 @@ UNSCANNED = f"{HOLD_Q} {HOLD_LABEL} {HOLD_VALUES[0]} {G_VALUE} H1"
 
 @dataclass(frozen=True)
 class Inputs:
-    """One run's recorded fields: what the agent saw, and its messages."""
-
     system: str = SYSTEM
     question: str = PUBLIC_Q
     tools: tuple[str, ...] = TOOLS
@@ -94,12 +88,8 @@ CLEAN = Inputs()
 
 
 def _files(results: Path, record: RunRecord, inputs: Inputs) -> None:
-    """The transcript and raw log a run record points at."""
-    transcript = {
-        "system": inputs.system,
-        "question": inputs.question,
-        "messages": [inputs.messages],
-    }
+    transcript: dict[str, object] = {"system": inputs.system}
+    transcript |= {"question": inputs.question, "messages": [inputs.messages]}
     start = {"type": "start", "run_id": record.run_id, "tools": list(inputs.tools)}
     tool_result = {"type": "tool_result", "output": inputs.messages}
     for rel, text in (
@@ -116,18 +106,9 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
     (tmp_path / "eval.yaml").write_text(EVAL_YAML)
     (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     key = _write_key(tmp_path / "eval_key.json", {"Q1": {"value": SHARED_VALUE}})
-    hold_key = _write_key(
-        tmp_path / "holdout_key.json",
-        {
-            "H1": {
-                "value": HOLD_VALUES[0],
-                "total": 98765,
-                "price": 4321.0,
-                "label": HOLD_LABEL,
-                "same": SHARED_VALUE,
-            }
-        },
-    )
+    hold: dict[str, object] = {"value": HOLD_VALUES[0], "total": 98765, "price": 4321.0}
+    hold |= {"label": HOLD_LABEL, "same": SHARED_VALUE}
+    hold_key = _write_key(tmp_path / "holdout_key.json", {"H1": hold})
     results = tmp_path / "B1"
     q1 = _record(EVAL_ID, qid="Q1")
     h1 = replace(_record(HOLD_ID, qid="H1"), holdout=True)
@@ -135,46 +116,31 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
         append_run(results / "runs.jsonl", record)
     _files(results, q1, inputs)
     _files(results, h1, Inputs(question=HOLD_Q, messages=UNSCANNED))
-    score_inputs = ScoreInputs(
-        caps={EVAL_ID: SqlCap(None), HOLD_ID: SqlCap(None)},
-        grades={EVAL_ID: {"score": 1.0}, HOLD_ID: {"score": 1.0}},
-        audits={},
-    )
-    write_scores(results / "scores.csv", [q1, h1], score_inputs)
+    fact = {"name": "n", "type": "boolean", "tolerance": "exact", "key": True}
+    fact |= {"weight": "main", "key_source": "spec", "prompt": "Holds?"}
+    data = {"answer_schema": [fact], "forbidden_tables": []}
+    schema = AnswerSchema.model_validate(data)
+    row = {"values": {"n": True}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": run_id} for run_id in (EVAL_ID, HOLD_ID)]
+    write_jsonl(results / "extract.jsonl", rows)
+    extracts = read_extracts(results / "extract.jsonl")
+    schemas = {"Q1": (schema, None), "H1": (schema, None)}
+    write_scores(results / "scores.csv", [q1, h1], schemas, extracts, {})
     (results / "report.md").write_text(f"# Report\n\nHoldout run {HOLD_ID} of H1.\n")
-    return [
-        "holdout-audit",
-        "--results-dir",
-        str(results),
-        "--questions",
-        str(tmp_path / "eval.yaml"),
-        "--questions",
-        str(tmp_path / "holdout.yaml"),
-        "--key",
-        str(key),
-        "--holdout-key",
-        str(hold_key),
-    ]
+    flags = ["--results-dir", results, "--questions", tmp_path / "eval.yaml"]
+    flags += ["--questions", tmp_path / "holdout.yaml", "--key", key]
+    return ["holdout-audit", *map(str, [*flags, "--holdout-key", hold_key])]
 
 
 def _run(
     args: list[str], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> tuple[int, str, str]:
-    """The exit code, stdout and stderr. No stream ever holds holdout content."""
     monkeypatch.chdir(Path(args[2]).parent)
     code = score_main(args)
     out = capsys.readouterr()
     for leak in LEAKS:
         assert leak not in out.out + out.err
     return code, out.out, out.err
-
-
-def _audit(
-    args: list[str], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> tuple[int, str]:
-    """The exit code and stdout."""
-    code, out, _ = _run(args, capsys, monkeypatch)
-    return code, out
 
 
 def _edit_scores(results: Path, run_id: str, column: str, value: str) -> None:
@@ -202,9 +168,9 @@ def test_a_clean_batch_passes(
     question: str,
 ) -> None:
     # A shared key value and the public question's shingles are not holdout-only.
-    code, out = _audit(_batch(tmp_path, Inputs(question=question)), capsys, monkeypatch)
-    assert code == 0
-    assert out.splitlines()[-1] == "PASS"
+    args = _batch(tmp_path, Inputs(question=question))
+    code, out = _run(args, capsys, monkeypatch)[:2]
+    assert (code, out.splitlines()[-1]) == (0, "PASS")
 
 
 def test_tool_output_and_agent_messages_are_not_scanned(
@@ -214,12 +180,10 @@ def test_tool_output_and_agent_messages_are_not_scanned(
     # in a query result or an answer is shared data.
     args = _batch(tmp_path, Inputs(messages=UNSCANNED))
     leaky = replace(_record(EVAL_ID, qid="Q1"), final_answer=UNSCANNED)
-    _rewrite_runs(
-        tmp_path / "B1", leaky, replace(_record(HOLD_ID, qid="H1"), holdout=True)
-    )
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 0
-    assert out.splitlines()[-1] == "PASS"
+    held = replace(_record(HOLD_ID, qid="H1"), holdout=True)
+    _rewrite_runs(tmp_path / "B1", leaky, held)
+    code, out = _run(args, capsys, monkeypatch)[:2]
+    assert (code, out.splitlines()[-1]) == (0, "PASS")
 
 
 def test_report_md_is_required_without_before_report(
@@ -227,8 +191,8 @@ def test_report_md_is_required_without_before_report(
 ) -> None:
     args = _batch(tmp_path)
     (tmp_path / "B1" / "report.md").unlink()
-    assert _audit(args, capsys, monkeypatch)[0] == 2
-    code, out = _audit([*args, "--before-report"], capsys, monkeypatch)
+    assert _run(args, capsys, monkeypatch)[0] == 2
+    code, out = _run([*args, "--before-report"], capsys, monkeypatch)[:2]
     assert code == 0
     assert "report.md: skipped (--before-report)" in out
 
@@ -238,137 +202,97 @@ def test_before_report_still_scans_an_existing_report_md(
 ) -> None:
     args = _batch(tmp_path)
     (tmp_path / "B1" / "report.md").write_text(f"Leak: {HOLD_Q}\n")
-    code, out = _audit([*args, "--before-report"], capsys, monkeypatch)
+    code, out = _run([*args, "--before-report"], capsys, monkeypatch)[:2]
     assert code == 1
     assert "report.md: exact texts 1, shingles" in out
     assert "skipped" not in out
 
 
-@pytest.mark.parametrize("name", ["scores.csv", "runs.jsonl"])
-def test_scores_csv_and_runs_jsonl_are_always_required(
+Setup = Callable[[Path, list[str]], object]  # edits a batch's files or its args
+T, R = f"B1/transcripts/{EVAL_ID}.json", f"B1/raw/{EVAL_ID}.jsonl"
+
+
+def _put(rel: str, text: str = "") -> Setup:
+    return lambda t, _: (t / rel).write_text(text) if text else (t / rel).unlink()
+
+
+B1 = {"eval.yaml": "questions/questions.yaml", "holdout.yaml": "questions/holdout.yaml"}
+B1["holdout_key.json"] = "golden/holdout_answers.json"
+
+
+def _unflagged(drop: slice) -> Setup:
+
+    def setup(t: Path, args: list[str]) -> None:
+        for name, rel in B1.items():
+            (t / "eval" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (t / "eval" / rel).write_bytes((t / name).read_bytes())
+        del args[drop]
+
+    return setup
+
+
+H2_KEY = {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}}
+IDS = "only in the holdout questions {}, only in the holdout key {}"
+BAD_INPUTS: list[tuple[Setup, str]] = [
+    (_put(T, json.dumps({"question": HOLD_Q, "messages": []})), T[3:]),
+    (_put(R, json.dumps({"type": "message", "tools": ["run_sql"]}) + "\n"), R[3:]),
+    (_put(R, json.dumps({"type": "start", "question": HOLD_Q}) + "\n"), R[3:]),
+    (_put(T), T[3:]),
+    (_put(R), R[3:]),
+    (_put("B1/scores.csv"), "scores.csv does not exist"),
+    (_put("B1/runs.jsonl"), "runs.jsonl does not exist"),
+    (_put("holdout.yaml"), "holdout.yaml does not exist"),
+    (_unflagged(slice(9, 11)), "needs the holdout key"),
+    (_unflagged(slice(3, 7)), "no --questions file has holdout: true"),
+    (_put("holdout.yaml", HOLDOUT_YAML + H2_YAML), IDS.format(["H2"], [])),
+    (lambda t, _: _write_key(t / "holdout_key.json", H2_KEY), IDS.format([], ["H2"])),
+]
+
+
+def _cell(run_id: str, column: str, value: str) -> Setup:
+    return lambda t, _: _edit_scores(t / "B1", run_id, column, value)
+
+
+def _flags(flag: bool, why: str) -> tuple[Setup, str]:
+    q, h = (replace(_record(i, qid=i[5:7]), holdout=flag) for i in (EVAL_ID, HOLD_ID))
+    why = f"runs.jsonl: runs ['{EVAL_ID if flag else HOLD_ID}']: {why}"
+    return lambda t, _: _rewrite_runs(t / "B1", q, h), why
+
+
+EXACT, ROWS = "scores.csv: exact texts 1, shingles", "scores.csv eval rows: ids 1"
+COLUMN = f"scores.csv: run {HOLD_ID}: holdout column does not match"
+FINDINGS = [_flags(True, "run flagged holdout, id not in the holdout")]
+FINDINGS += [_flags(False, "holdout question id, run not flagged holdout")]
+FINDINGS += [(_cell(HOLD_ID, "holdout", "false"), COLUMN)]
+FINDINGS += [(_cell(EVAL_ID, "crossing", t), EXACT) for t in (HOLD_Q, HOLD_LABEL)]
+FINDINGS += [(_cell(EVAL_ID, "crossing", "must_not_use:H1"), ROWS)]
+CASES = [(s, 2, t) for s, t in BAD_INPUTS] + [(s, 1, t) for s, t in FINDINGS]
+
+
+@pytest.mark.parametrize(("setup", "want", "text"), CASES)
+def test_a_bad_input_or_a_holdout_finding_fails(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    name: str,
+    setup: Setup,
+    want: int,
+    text: str,
 ) -> None:
+    """Even with --before-report, exit 2 names a bad input or other holdout ids, and
+    exit 1 a flag mismatch or holdout text or ids in scores.csv, never key text."""
     args = _batch(tmp_path)
-    (tmp_path / "B1" / name).unlink()
-    assert _audit([*args, "--before-report"], capsys, monkeypatch)[0] == 2
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        ("transcripts", json.dumps({"question": HOLD_Q, "messages": []})),
-        ("raw", json.dumps({"type": "message", "tools": ["run_sql"]}) + "\n"),
-        ("raw", json.dumps({"type": "start", "question": HOLD_Q}) + "\n"),
-        ("transcripts", None),
-        ("raw", None),
-    ],
-)
-def test_an_eval_transcript_or_raw_log_without_its_input_fields_is_a_config_error(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    case: tuple[str, str | None],
-) -> None:
-    folder, text = case
-    args = _batch(tmp_path)
-    suffix = "json" if folder == "transcripts" else "jsonl"
-    path = tmp_path / "B1" / folder / f"{EVAL_ID}.{suffix}"
-    if text is None:
-        path.unlink()
-    else:
-        path.write_text(text)
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert f"{folder}/{EVAL_ID}.{suffix}" in err
-
-
-@pytest.mark.parametrize("drop", ["--holdout-key", "holdout.yaml"])
-def test_a_missing_key_or_holdout_questions_file_is_a_config_error(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    drop: str,
-) -> None:
-    args = _batch(tmp_path)
-    if drop == "--holdout-key":
-        args = args[:-2]
-    else:
-        (tmp_path / "holdout.yaml").unlink()
-    assert _audit(args, capsys, monkeypatch)[0] == 2
-
-
-def test_a_holdout_question_with_no_key_entry_is_a_config_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML + H2_YAML)
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert "only in the holdout questions ['H2'], only in the holdout key []" in err
-    assert "depot" not in err
-
-
-def test_a_holdout_key_entry_with_no_question_is_a_config_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _write_key(
-        tmp_path / "holdout_key.json",
-        {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}},
-    )
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert "only in the holdout questions [], only in the holdout key ['H2']" in err
-    assert "other-holdout-value" not in err
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        (False, False, HOLD_ID, "holdout question id, run not flagged holdout"),
-        (True, True, EVAL_ID, "run flagged holdout, id not in the holdout"),
-    ],
-)
-def test_a_holdout_flag_mismatch_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    case: tuple[bool, bool, str, str],
-) -> None:
-    q1_holdout, h1_holdout, run_id, direction = case
-    args = _batch(tmp_path)
-    results = tmp_path / "B1"
-    _rewrite_runs(
-        results,
-        replace(_record(EVAL_ID, qid="Q1"), holdout=q1_holdout),
-        replace(_record(HOLD_ID, qid="H1"), holdout=h1_holdout),
-    )
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"runs.jsonl: runs ['{run_id}']: {direction}" in out
-
-
-def test_a_scores_csv_holdout_column_that_does_not_match_the_run_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", HOLD_ID, "holdout", "false")
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"scores.csv: run {HOLD_ID}: holdout column does not match" in out
+    setup(tmp_path, args)
+    code, out, err = _run([*args, "--before-report"], capsys, monkeypatch)
+    assert (code, text in (err if want == 2 else out)) == (want, True), out + err
+    assert "depot" not in err and "other-holdout-value" not in err
 
 
 def _input(field: str, text: str) -> Inputs:
-    """The eval run's input fields with text in one of them."""
-    match field:
-        case "system":
-            return Inputs(system=f"{SYSTEM} {text}")
-        case "question":
-            return Inputs(question=f"{PUBLIC_Q} {text}")
-    return Inputs(tools=(*TOOLS, text))
+    if field == "tools":
+        return Inputs(tools=(*TOOLS, text))
+    if field == "system":
+        return Inputs(system=f"{SYSTEM} {text}")
+    return Inputs(question=f"{PUBLIC_Q} {text}")
 
 
 def _label(field: str) -> str:
@@ -377,83 +301,35 @@ def _label(field: str) -> str:
 
 
 FIELDS = ["system", "question", "tools"]
+SHINGLE = "the violet capsule order total for each pharmacy"
 
 
 @pytest.mark.parametrize("field", FIELDS)
-@pytest.mark.parametrize("value", [*HOLD_VALUES, G_VALUE])
-def test_a_holdout_only_value_in_an_agent_input_fails(
+@pytest.mark.parametrize(
+    ("value", "counts"),
+    [
+        *[(v, "values 1, exact texts 0,") for v in (*HOLD_VALUES, G_VALUE)],
+        (HOLD_LABEL, "values 1, exact texts 1,"),
+        (SHINGLE, "values 0, exact texts 0, shingles 2, ids 0"),
+        ("H1", "values 0, exact texts 0, shingles 0, ids 1"),
+    ],
+)
+def test_holdout_content_in_an_agent_input_fails(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     field: str,
     value: str,
+    counts: str,
 ) -> None:
     # G_VALUE matches only the f"{x:g}" form of the float 4321.0.
     args = _batch(tmp_path, _input(field, value))
-    code, out = _audit(args, capsys, monkeypatch)
+    code, out = _run(args, capsys, monkeypatch)[:2]
     assert code == 1
-    assert f"{_label(field)}: holdout-only values 1, exact texts 0," in out
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_multi_word_key_text_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    args = _batch(tmp_path, _input(field, HOLD_LABEL))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"{_label(field)}: holdout-only values 1, exact texts 1," in out
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_holdout_shingle_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    text = "the violet capsule order total for each pharmacy"
-    args = _batch(tmp_path, _input(field, text))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert (
-        f"{_label(field)}: holdout-only values 0, exact texts 0, shingles 2, ids 0"
-        in out
-    )
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_holdout_id_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    args = _batch(tmp_path, _input(field, "H1"))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"{_label(field)}: holdout-only values 0, exact texts 0, " in out
-    assert "shingles 0, ids 1" in out
+    assert f"{_label(field)}: holdout-only {counts}" in out
     # scores.csv and report.md name H1 in holdout rows and sections by design.
     assert "scores.csv" not in out
     assert "report.md:" not in out
-
-
-@pytest.mark.parametrize("text", [HOLD_Q, HOLD_LABEL])
-def test_an_exact_text_in_scores_csv_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    text: str,
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", text)
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert "scores.csv: exact texts 1, shingles" in out
 
 
 @pytest.mark.parametrize("value", [*HOLD_VALUES, G_VALUE])
@@ -465,32 +341,17 @@ def test_a_single_value_in_a_published_file_is_not_a_finding(
 ) -> None:
     # A short number in a score or a count matches by chance.
     args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", value)
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", value)
     (tmp_path / "B1" / "report.md").write_text(f"# Report\n\n{value} runs.\n")
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 0
-    assert out.splitlines()[-1] == "PASS"
+    code, out = _run(args, capsys, monkeypatch)[:2]
+    assert (code, out.splitlines()[-1]) == (0, "PASS")
 
 
-def test_a_holdout_id_in_a_scores_csv_eval_row_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", "must_not_use:H1")
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert "scores.csv eval rows: ids 1" in out
+# "quarter" is in the public question, "count" in the public check text.
+LEAVES = [("quarter", False), ("count", False), ("harbourmaster", True)]
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        # "quarter" is in the public question, "count" in the public check text.
-        ("quarter", False),
-        ("count", False),
-        ("harbourmaster", True),
-    ],
-)
+@pytest.mark.parametrize("case", LEAVES)
 def test_a_key_value_in_a_public_question_or_check_text_is_not_holdout_only(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -499,22 +360,15 @@ def test_a_key_value_in_a_public_question_or_check_text_is_not_holdout_only(
 ) -> None:
     leaf, flagged = case
     args = _batch(tmp_path, Inputs(question=f"{PUBLIC_Q} {leaf}"))
-    _write_key(
-        tmp_path / "holdout_key.json",
-        {"H1": {"value": HOLD_VALUES[0], "extra": [leaf]}},
-    )
-    code, out = _audit(args, capsys, monkeypatch)
+    hold = {"H1": {"value": HOLD_VALUES[0], "extra": [leaf]}}
+    _write_key(tmp_path / "holdout_key.json", hold)
+    code, out = _run(args, capsys, monkeypatch)[:2]
     dropped = 0 if flagged else 1
-    assert (
-        f"holdout-only key values {2 - dropped} ({dropped} dropped as public "
-        "question or check text)"
-    ) in out
-    if flagged:
-        assert code == 1
-        assert f"{_label('question')}: holdout-only values 1," in out
-    else:
-        assert code == 0
-        assert out.splitlines()[-1] == "PASS"
+    kept = f"holdout-only key values {2 - dropped} ({dropped} dropped as public "
+    assert kept + "question or check text)" in out
+    assert code == flagged
+    assert (f"{_label('question')}: holdout-only values 1," in out) is flagged
+    assert (out.splitlines()[-1] == "PASS") is not flagged
 
 
 # A table name of 7 words once split on dots and underscores, so it has two 6-word
@@ -529,23 +383,18 @@ def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
     monkeypatch: pytest.MonkeyPatch,
     in_public_key: bool,
 ) -> None:
-    # An eval run's sql_cap_reason names its own key's tables. A holdout check
+    # An eval row's cell names its own key's tables. A holdout check
     # text that names the same public table does not make that text holdout-only.
     args = _batch(tmp_path)
-    (tmp_path / "holdout.yaml").write_text(
-        HOLDOUT_YAML.replace(HOLD_CHECK, f"{HOLD_CHECK} from {TABLE}")
-    )
-    entry: dict[str, object] = {"value": SHARED_VALUE}
+    check = f"{HOLD_CHECK} from {TABLE}"
+    (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML.replace(HOLD_CHECK, check))
+    public = {"must_not_use": [TABLE]} if in_public_key else {}
+    _write_key(tmp_path / "eval_key.json", {"Q1": {"value": SHARED_VALUE, **public}})
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", f"must_not_use:{TABLE}")
+    code, out = _run(args, capsys, monkeypatch)[:2]
+    assert code == (not in_public_key)
     if in_public_key:
-        entry["must_not_use"] = [TABLE]
-    _write_key(tmp_path / "eval_key.json", {"Q1": entry})
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", f"must_not_use:{TABLE}")
-    code, out = _audit(args, capsys, monkeypatch)
-    if in_public_key:
-        assert code == 0
-        # A finding line is printed only when a scan finds something.
         assert not any(line.startswith("scores.csv") for line in out.splitlines())
         assert out.splitlines()[-1] == "PASS"
     else:
-        assert code == 1
         assert "scores.csv: exact texts 0, shingles 2" in out

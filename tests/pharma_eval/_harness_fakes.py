@@ -12,7 +12,6 @@ import pytest
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
     NEO4J_KEYS,
-    FabricAuth,
     HarnessConfig,
     Principal,
     Service,
@@ -83,7 +82,6 @@ ENDPOINT_NAMES = (
     "DATABRICKS_HTTP_PATH",
     "DATABRICKS_WAREHOUSE_ID",
     "PHARMA_GENIE_SPACE_ID",
-    "FABRIC_SQL_ENDPOINT",
     "DATABRICKS_CONFIG_PROFILE",
 )
 ENDPOINTS = {name: f"value-of-{name}" for name in ENDPOINT_NAMES}
@@ -98,39 +96,21 @@ def _keys_of(message: str) -> set[str]:
     return set(listed.split(", "))
 
 
-def _with_auth(harness: HarnessConfig, auth: FabricAuth) -> HarnessConfig:
-    return replace(harness, fabric={**harness.fabric, "auth": auth.value})
+def _harness(root: Path) -> HarnessConfig:
+    return load_harness_config(root / "eval/config/harness.yaml")
 
 
-def _harness(
-    root: Path, auth: FabricAuth = FabricAuth.SERVICE_PRINCIPAL
-) -> HarnessConfig:
-    """harness.yaml in one Fabric sign-in mode. The credential tests below check
-    service_principal mode, whatever the committed file sets."""
-    return _with_auth(load_harness_config(root / "eval/config/harness.yaml"), auth)
+QUESTIONS = Path(__file__).resolve().parents[2] / "eval/questions/questions.yaml"
+PHASE: dict[str, object] = {"name": "P0", "sections": ["a"], "questions": ["Q1"]}
+PHASE |= {"arms": ["W"], "seed": 7, "workers": 1, "cap_usd": 9}
 
 
-class _PassedCheckError(Exception):
-    """Raised where cmd_run would build its first backend."""
-
-
-def _run_args(root: Path, tmp_path: Path, *extra: str) -> Any:
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(json.dumps({"layer_snapshot": "abc"}), encoding="utf-8")
-    return cli.build_parser().parse_args(
-        [
-            "run",
-            "--batch",
-            "B1",
-            "--questions",
-            str(root / "eval/questions/questions.yaml"),
-            "--dbx-snapshot",
-            str(snapshot),
-            "--layer-snapshot",
-            "D=abc",
-            *extra,
-        ]
-    )
+def _plan(tmp_path: Path, **changes: Any) -> Path:
+    plan: dict[str, object] = {"manifest": str(tmp_path / "m.json")}
+    plan |= {"holdout_dir": str(tmp_path), "questions": [str(QUESTIONS)]}
+    plan |= {"holdout_questions": [], "phases": [PHASE]} | changes
+    (tmp_path / "plan.yaml").write_text(json.dumps(plan), encoding="utf-8")
+    return tmp_path / "plan.yaml"
 
 
 @pytest.fixture
@@ -148,13 +128,11 @@ def no_credentials(
     monkeypatch: pytest.MonkeyPatch,
     prepared_harness: HarnessConfig,
 ) -> dict[Role, Principal]:
-    """cmd_run up to its environment check: frozen inputs pass, and no endpoint
-    setting or key is set."""
+    """cmd_run up to its environment check: no endpoint setting or key is set."""
     principals = load_principals(root / "eval/config/principals.yaml")
     for key in {k for p in principals.values() for k in p.credential_keys}:
         monkeypatch.delenv(key, raising=False)
     for key in (*NEO4J_KEYS, *ENDPOINT_NAMES):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(cli, "frozen_manifest_hash", lambda manifest, golden: "h1")
     monkeypatch.setattr(cli, "load_harness_config", lambda path: prepared_harness)
     return principals

@@ -1,7 +1,8 @@
 """SQL backends for the base tools. Each one runs a statement as a role principal.
 
-Tests use fakes that satisfy SqlBackend. The real backends import their drivers lazily,
-so importing this module never opens a connection.
+The base tools run on Databricks only. The Fabric supply tables reach them through
+the federated foreign catalog. Tests use fakes that satisfy SqlBackend. The real
+backend imports its driver lazily, so importing this module never opens a connection.
 """
 
 from __future__ import annotations
@@ -12,38 +13,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    DatabricksEndpoint,
-    FabricAuth,
-    Principal,
-)
-from pharma_eval.agent.infra import (
-    InfraError,
-    error_text,
-    fabric_capacity_paused,
-    infra_error,
-    is_infra_failure,
-)
+from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
+from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
-from pharma_semantic.shared.tool_contract import TIMEOUT_S, Platform, trim_rows
-
-FABRIC_SCOPE = "https://database.windows.net/.default"
-FABRIC_CHECK_SQL = "SELECT 1"
-OPENSSL_MISSING = "OpenSSL library could not be loaded"
-"""The text mssql-python's bundled ODBC driver gives when it finds no OpenSSL it
-can load. It loads only OpenSSL 1.0, 1.1 or 3."""
-OPENSSL_HINT = (
-    "the Fabric SQL driver could not load OpenSSL. mssql-python's bundled ODBC "
-    "driver loads only OpenSSL 1.0, 1.1 or 3, and Homebrew's openssl now points "
-    "to 4. Start the run with `direnv exec . uv run pharma-eval ...`: .envrc points "
-    "DYLD_LIBRARY_PATH at openssl@3. Install it with `brew install openssl@3` if "
-    "it is missing."
-)
-CAPACITY_PAUSED_HINT = (
-    "the Fabric capacity is paused, so every Fabric query would fail. Run "
-    "`uv run pharma-infra fabric capacity resume`, then start the run again."
-)
+from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 log = logging.getLogger(__name__)
 
@@ -121,19 +94,17 @@ class DbApiBackend:
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
         if principal.name not in self._connections:
             try:
-                conn = self.connect(principal, timeout_s)
+                self._connections[principal.name] = self.connect(principal, timeout_s)
             except (*self.connect_errors, *self.driver_errors) as exc:
                 if is_infra_failure(exc):
                     raise infra_error(f"{self.platform} connect", exc) from exc
                 raise SqlExecutionError(
                     f"could not connect as {principal.name}: {error_text(exc)}"
                 ) from exc
-            self._connections[principal.name] = conn
         return self._connections[principal.name]
 
     def _drop(self, principal: Principal) -> None:
-        conn = self._connections.pop(principal.name, None)
-        if conn is None:
+        if (conn := self._connections.pop(principal.name, None)) is None:
             return
         try:
             conn.close()
@@ -148,8 +119,7 @@ class DbApiBackend:
         """
         if is_infra_failure(exc):
             return infra_error(str(self.platform), exc)
-        message = str(exc)
-        if any(marker in message.lower() for marker in self.timeout_markers):
+        if any(marker in str(exc).lower() for marker in self.timeout_markers):
             return SqlTimeoutError(f"query timed out after {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
@@ -193,8 +163,7 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     from databricks.sdk.errors import DatabricksError
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
-        profile = principal.databricks
-        if profile is None:
+        if (profile := principal.databricks) is None:
             raise ConfigError(
                 f"principal {principal.name} has no Databricks credentials"
             )
@@ -221,106 +190,6 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
         connect_errors=(ConfigError, DatabricksError),
         connection_errors=(dbsql.exc.InterfaceError, dbsql.exc.OperationalError),
     )
-
-
-def fabric_backend(
-    server: str,
-    database: str,
-    auth: FabricAuth = FabricAuth.SERVICE_PRINCIPAL,
-) -> DbApiBackend:
-    """Fabric Lakehouse SQL analytics endpoint via mssql-python and azure-identity.
-
-    In service_principal mode each principal signs in with its role's Entra app
-    registration. In azure_cli mode every principal signs in as the operator's
-    az login. The backend still keeps one connection per principal name.
-    """
-    import mssql_python
-    from azure.core.exceptions import ClientAuthenticationError
-    from azure.identity import AzureCliCredential, ClientSecretCredential
-
-    cli_credential = AzureCliCredential() if auth is FabricAuth.AZURE_CLI else None
-
-    def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
-        credential: AzureCliCredential | ClientSecretCredential
-        if cli_credential is not None:
-            credential = cli_credential
-        else:
-            creds = principal.fabric
-            if creds is None:
-                raise ConfigError(
-                    f"principal {principal.name} has no Fabric credentials"
-                )
-            tenant_id, client_id, client_secret = creds.values()
-            credential = ClientSecretCredential(
-                tenant_id=tenant_id, client_id=client_id, client_secret=client_secret
-            )
-        conn = mssql_python.connect(
-            f"Server={server},1433;Database={database};Encrypt=yes;",
-            autocommit=True,
-            token_provider=credential,
-        )
-        conn.timeout = timeout_s
-        return conn
-
-    return DbApiBackend(
-        platform=Platform.FABRIC,
-        connect=connect,
-        driver_errors=(mssql_python.Error,),
-        connect_errors=(ConfigError, ClientAuthenticationError),
-        connection_errors=(mssql_python.InterfaceError, mssql_python.OperationalError),
-    )
-
-
-class TokenCredential(Protocol):
-    def get_token(self, *scopes: str) -> Any: ...
-
-
-def probe_azure_cli_token(credential: TokenCredential | None = None) -> None:
-    """Get one Fabric token from the operator's az login, or raise ConfigError.
-
-    The token is dropped at once. The error never holds a token or the CLI output,
-    only the azure-identity error type.
-    """
-    from azure.core.exceptions import ClientAuthenticationError
-    from azure.identity import AzureCliCredential, CredentialUnavailableError
-
-    probe = AzureCliCredential() if credential is None else credential
-    try:
-        probe.get_token(FABRIC_SCOPE)
-    except (CredentialUnavailableError, ClientAuthenticationError) as exc:
-        raise ConfigError(
-            "fabric.auth is azure_cli, but the Azure CLI gave no token for "
-            f"{FABRIC_SCOPE} ({type(exc).__name__}). Run `az login`, then start "
-            "the run again."
-        ) from exc
-
-
-def _openssl_missing(exc: BaseException) -> bool:
-    """True when exc, or an error it was raised from, is the OpenSSL load failure."""
-    current: BaseException | None = exc
-    while current is not None:
-        if OPENSSL_MISSING in str(current):
-            return True
-        current = current.__cause__
-    return False
-
-
-def check_fabric_connection(backend: SqlBackend, principal: Principal) -> None:
-    """Open the first Fabric connection before any run.
-
-    When the driver cannot load OpenSSL, or the capacity is paused, every Fabric
-    query in the batch would fail. Then this raises ConfigError and the run stops
-    before it calls the model. Any other failure is only logged. The runs meet it
-    as before, and the batch goes on.
-    """
-    try:
-        backend.execute(FABRIC_CHECK_SQL, principal, 1, TIMEOUT_S)
-    except (InfraError, SqlExecutionError) as exc:
-        if _openssl_missing(exc):
-            raise ConfigError(OPENSSL_HINT) from exc
-        if fabric_capacity_paused(exc):
-            raise ConfigError(CAPACITY_PAUSED_HINT) from exc
-        log.warning("the Fabric start-up connection failed: %s", exc)
 
 
 @contextlib.contextmanager

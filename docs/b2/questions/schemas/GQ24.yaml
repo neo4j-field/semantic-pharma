@@ -1,0 +1,78 @@
+id: GQ24
+set: eval
+skill: C4
+platforms:
+- databricks
+- fabric
+difficulty: medium
+hop_count: 2
+w_answerable: true
+w_answerable_note: The relevant table comments, keys and values are available in the warehouse.
+tool_shaped: null
+author: GPT
+role: SUPPLY_PLANNER
+purpose:
+- demand planning
+question: What is the difference between shipments in the last 28 days and prescriptions filled in the last 13 weeks for Oculon
+  finished goods?
+reading: Map Oculon packs to materials and compare 28-day shipment units with 13-week TRx.
+route_key:
+  tables_of_record:
+    databricks:
+    - pharma_demo.core.product
+    - pharma_demo.raw_3p.rxt_wkly
+    fabric:
+    - supply_demo.dbo.dc_inv
+    - supply_demo.dbo.material_ndc_xref
+    - supply_demo.dbo.whslr_ship
+  decoy_tables: []
+  crossing_keys:
+  - from: supply_demo.dbo.material_ndc_xref.ndc
+    to: pharma_demo.core.product.prod_ndc11
+  - from: pharma_demo.core.product.prod_ndc11
+    to: supply_demo.dbo.material_ndc_xref.ndc
+  hop_count: 2
+answer_schema:
+- name: unit_difference
+  type: value
+  tolerance:
+    abs: 0
+  weight: main
+  key_source: sql
+  prompt: What difference does the answer give? Quote it.
+  key: -3301
+  sql: sql/GQ24.ref.sql
+- name: product_codes_hop_1
+  type: set
+  tolerance: exact
+  weight: supporting
+  key_source: sql
+  prompt: Which product codes does the answer list? Quote them.
+  key:
+  - '99101030325'
+  - '99101030350'
+  sql: sql/GQ24.hop-1.sql
+- name: materials_hop_2
+  type: set
+  tolerance: exact
+  weight: supporting
+  key_source: sql
+  prompt: Which finished materials does the answer list? Quote them.
+  key:
+  - FG-2001
+  - FG-2002
+  sql: sql/GQ24.hop-2.sql
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds:
+  ref: 0.004
+  hop-1: 0.004
+  hop-2: 0.005
+misreadings:
+- sql: sql/GQ24.mis-1.sql
+  fact: unit_difference
+  reading: Uses new prescriptions instead of total prescriptions.
+  output: -3
+trap_notes:
+- TN04

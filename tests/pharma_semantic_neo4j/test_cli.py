@@ -6,16 +6,15 @@ import io
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import pytest
 from neo4j.exceptions import AuthError, ServiceUnavailable
 
-from pharma_semantic.neo4j import cli, cypher
+from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.cli import main, serve
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 
-from .conftest import FIXTURES, FakeGraph
+from .conftest import FakeGraph
 
 
 def test_settings_from_env() -> None:
@@ -36,8 +35,8 @@ def test_settings_from_env() -> None:
 def test_serve_answers_json_lines() -> None:
     graph = FakeGraph(
         {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
         }
     )
     lines = io.StringIO(
@@ -69,8 +68,8 @@ def test_serve_answers_json_lines() -> None:
 def test_serve_survives_a_non_string_tool_name() -> None:
     graph = FakeGraph(
         {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
         }
     )
     lines = io.StringIO(
@@ -118,16 +117,6 @@ def test_connection_errors_exit_cleanly(
     assert capsys.readouterr().err.startswith("pharma-neo: ")
 
 
-def test_render_writes_structured_query_files(tmp_path: Path) -> None:
-    assert main(["render", "--out", str(tmp_path)]) == 0
-    assert {path.name for path in tmp_path.iterdir()} == {
-        cypher.SCHEMA_FILE,
-        *cypher.LOAD_PARTS,
-    }
-    for name in (cypher.SCHEMA_FILE, cypher.LOAD_FILE):
-        assert cypher.load_file(name, tmp_path) == cypher.load_file(name)
-
-
 def test_commands_without_connection_settings_exit_2(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -135,12 +124,3 @@ def test_commands_without_connection_settings_exit_2(
         monkeypatch.delenv(name, raising=False)
     assert main(["snapshot", "--out", "unused.cypher"]) == 2
     assert "NEO4J_URI" in capsys.readouterr().err
-
-
-def test_build_with_missing_data_exits_2(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code = main(["build", "--dry-run", "--data", str(tmp_path),
-                 "--manifest", str(FIXTURES / "manifest.json")])  # fmt: skip
-    assert code == 2
-    assert capsys.readouterr().err.startswith("pharma-neo: ")

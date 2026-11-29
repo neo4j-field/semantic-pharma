@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +14,12 @@ import pytest
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError, slug
-from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.compile import METADATA_SECTIONS, build_plan
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.governance import ABAC_TAG_KEY, controls
 from pharma_semantic.databricks.pages import DOMAIN_TAG_PREFIX, TAG_POLICY_PATH
+
+from .conftest import DEV_QUESTIONS, FIXTURES
 
 
 def _dry_run(plan: dict[str, Any], **kwargs: Any) -> deploy.DryRunClient:
@@ -40,7 +44,6 @@ def test_metadata_runs_after_build_on_every_deploy(plan: dict[str, Any]) -> None
 def test_only_metadata_reapplies_comments_and_tags(plan: dict[str, Any]) -> None:
     client = _dry_run(plan, only="metadata")
     sql = _sql(client)
-    assert client.steps
     api = [s for s in client.steps if s["kind"] == "api"]
     assert api
     assert all(s["path"] == TAG_POLICY_PATH for s in api)
@@ -157,21 +160,14 @@ def test_every_governed_tag_exists_before_a_set_tag_uses_it(
         assert created[key] < used[key], f"{key} is set before its tag policy"
 
 
-def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
-    direct = {s["section"] for s in _dry_run(plan, governance="direct").steps}
-    abac = {s["section"] for s in _dry_run(plan, governance="abac").steps}
-    assert "governance_direct" in direct and "governance_abac" not in direct
-    assert "governance_abac" in abac and "governance_direct" not in abac
-
-
 def test_abac_section_creates_its_governed_tag_first(
     plan: dict[str, Any], ctx: BuildContext
 ) -> None:
     steps = deploy.select_steps(plan, governance="abac")
+    assert "governance_direct" not in {s["section"] for _, s in steps}
     abac = [(i, s) for i, s in steps if s["section"] == "governance_abac"]
     first_index, first = abac[0]
-    assert first["kind"] == "api"
-    assert first["phase"] == "metadata"
+    assert (first["kind"], first["phase"]) == ("api", "metadata")
     assert deploy.tag_policy_request(first["body"]).tag_key == ABAC_TAG_KEY
     assert all(s["kind"] == "sql" for _, s in abac[1:])
     tagged = [
@@ -194,15 +190,14 @@ def test_abac_section_creates_its_governed_tag_first(
     matched = {
         m for sql in uses for m in re.findall(r"has_tag_value\('\w+', '(\w+)'\)", sql)
     }
-    assert set_values and set_values == matched
-    # Every value used is allowed, and every allowed value is used.
-    assert set_values <= allowed
-    assert allowed <= set_values
+    # Every value used is matched and allowed, and every allowed value is used.
+    assert set_values and set_values == matched == allowed
 
 
 def test_direct_governance_skips_the_abac_tag(plan: dict[str, Any]) -> None:
     client = _dry_run(plan, governance="direct")
-    assert all(s["section"] != "governance_abac" for s in client.steps)
+    sections = {s["section"] for s in client.steps}
+    assert "governance_direct" in sections and "governance_abac" not in sections
     assert all(
         s["body"].get("tag_key") != ABAC_TAG_KEY
         for s in client.steps
@@ -247,6 +242,25 @@ def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None
     api = [line for line in out.splitlines() if "/api/" in line]
     assert api
     assert all(line.startswith("# [tag_policies] POST /api/2.1/") for line in api)
+
+
+@pytest.mark.parametrize("command", ["deploy", "validate"])
+def test_cli_builds_the_compiled_plan_in_memory(
+    command: str,
+    ctx: BuildContext,
+    compiled: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = compiled / "deploy_plan.json"
+    assert build_plan(ctx, DEV_QUESTIONS) == json.loads(written.read_text())
+    monkeypatch.setattr(secrets, "token_hex", lambda _: "0a1b2c3d")
+    inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
+    inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    assert main([command, "--dry-run", *inputs]) == 0
+    in_memory = capsys.readouterr()
+    assert main([command, "--dry-run", "--plan", str(written)]) == 0
+    assert capsys.readouterr() == in_memory
 
 
 def test_cli_snapshot_matches_compile(

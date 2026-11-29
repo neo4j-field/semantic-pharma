@@ -1,9 +1,9 @@
-"""Count checks: the loaded graph against the load plan and the source tables.
+"""Count checks: the loaded graph against the load plan and the catalog.
 
-Plan checks compare every node label and relationship spec with what the plan
-holds. Source checks compare the instance-level nodes and relationships with the
-row counts of the tables they come from, so a key collision or a dropped row in
-the plan shows up as a mismatch too.
+Plan checks compare every node label and every relationship type and label pair
+with what the plan holds. Source checks compare the table and column nodes with
+the catalog, so a key collision or a dropped table in the plan shows up as a
+mismatch too.
 """
 
 from __future__ import annotations
@@ -14,36 +14,10 @@ from dataclasses import dataclass
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.catalog import CatalogReader
 from pharma_semantic.neo4j.graph import Graph
-from pharma_semantic.neo4j.model import REL_BY_NAME, LoadPlan
-from pharma_semantic.neo4j.sources import TableSource
-from pharma_semantic.neo4j.supply import COMMERCIAL_TABLES, SUPPLY_TABLES
+from pharma_semantic.neo4j.model import LoadPlan
 
 PLAN = "plan"
 SOURCE = "source"
-
-NODE_SOURCES = {
-    "Material": SUPPLY_TABLES["material"],
-    "Supplier": SUPPLY_TABLES["supplier"],
-    "Plant": SUPPLY_TABLES["plant"],
-    "DistributionCenter": SUPPLY_TABLES["dc"],
-    "Wholesaler": SUPPLY_TABLES["wholesaler"],
-    "PackagedProduct": COMMERCIAL_TABLES["product"],
-    "RejectCode": COMMERCIAL_TABLES["reject_code"],
-    "Channel": COMMERCIAL_TABLES["channel"],
-    "CoverageTier": COMMERCIAL_TABLES["coverage_tier"],
-    "Territory": COMMERCIAL_TABLES["territory"],
-}
-"""Node labels with one node per row of a source table."""
-
-REL_SOURCES: dict[tuple[str, ...], str] = {
-    ("SUPPLIES:Supplier->Material",): SUPPLY_TABLES["supplier_material"],
-    ("MAKES:Plant->Material",): SUPPLY_TABLES["plant_material"],
-    (
-        "COMPONENT_OF:Material->Material",
-        "WAS_COMPONENT_OF:Material->Material",
-    ): SUPPLY_TABLES["bom"],
-}
-"""Relationship specs whose counts add up to the rows of a source table."""
 
 
 @dataclass(frozen=True)
@@ -64,7 +38,8 @@ def count_label(graph: Graph, label: str) -> int:
 
 
 def count_relationship(graph: Graph, name: str) -> int:
-    """Count one ``TYPE:Start->End`` spec, including concept-to-concept types."""
+    """Count one ``TYPE:Start->End`` relationship type and label pair, including
+    concept-to-concept types."""
     type_, ends = name.split(":", 1)
     start, end = ends.split("->", 1)
     rows = graph.read(
@@ -87,11 +62,9 @@ def plan_checks(graph: Graph, plan: LoadPlan) -> list[CountCheck]:
     ]
 
 
-def source_checks(
-    graph: Graph, source: TableSource, catalog: CatalogReader
-) -> list[CountCheck]:
+def source_checks(graph: Graph, catalog: CatalogReader) -> list[CountCheck]:
     tables = catalog.tables()
-    out = [
+    return [
         CountCheck("Table", SOURCE, len(tables), count_label(graph, "Table")),
         CountCheck(
             "Column",
@@ -100,23 +73,6 @@ def source_checks(
             count_label(graph, "Column"),
         ),
     ]
-    for label, table in NODE_SOURCES.items():
-        out.append(
-            CountCheck(
-                label, SOURCE, len(source.rows(table)), count_label(graph, label)
-            )
-        )
-    for names, table in REL_SOURCES.items():
-        assert all(n in REL_BY_NAME for n in names)
-        out.append(
-            CountCheck(
-                " + ".join(names),
-                SOURCE,
-                len(source.rows(table)),
-                sum(count_relationship(graph, n) for n in names),
-            )
-        )
-    return out
 
 
 def mismatches(checks: Sequence[CountCheck]) -> list[CountCheck]:

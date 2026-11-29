@@ -82,6 +82,4 @@ class AuditResult:
         return len(self.violations)
 
     def to_dict(self) -> dict[str, Any]:
-        out = asdict(self)
-        out["violation_count"] = self.violation_count
-        return out
+        return asdict(self) | {"violation_count": self.violation_count}

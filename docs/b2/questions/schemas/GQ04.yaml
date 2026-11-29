@@ -1,0 +1,63 @@
+id: GQ04
+set: eval
+skill: C1
+platforms:
+- databricks
+- fabric
+difficulty: hard
+hop_count: 1
+w_answerable: true
+w_answerable_note: The relevant table comments, keys and values are available in the warehouse.
+tool_shaped: null
+author: GPT
+role: SUPPLY_PLANNER
+purpose:
+- shortage planning
+question: How many new prescriptions did the packs with finished goods below safety stock fill in the last 13 weeks?
+reading: The latest stock shortfall is translated through finished-good product codes to 13-week NRx.
+route_key:
+  tables_of_record:
+    databricks:
+    - pharma_demo.core.product
+    - pharma_demo.raw_3p.rxt_wkly
+    fabric:
+    - supply_demo.dbo.dc_inv
+    - supply_demo.dbo.material_ndc_xref
+  decoy_tables: []
+  crossing_keys:
+  - from: supply_demo.dbo.material_ndc_xref.ndc
+    to: pharma_demo.core.product.prod_ndc11
+  hop_count: 1
+answer_schema:
+- name: new_prescriptions
+  type: value
+  tolerance:
+    abs: 0
+  weight: main
+  key_source: sql
+  prompt: What new-prescription total does the answer give? Quote it.
+  key: 3648
+  sql: sql/GQ04.ref.sql
+- name: product_codes_hop_1
+  type: set
+  tolerance: exact
+  weight: supporting
+  key_source: sql
+  prompt: Which product codes does the answer list? Quote them.
+  key:
+  - '99101010105'
+  - '99101010110'
+  sql: sql/GQ04.hop-1.sql
+forbidden_tables: []
+key_status: final
+current_output: {}
+duckdb_seconds:
+  ref: 0.012
+  hop-1: 0.004
+misreadings:
+- sql: sql/GQ04.mis-1.sql
+  fact: new_prescriptions
+  reading: Counts total prescriptions instead of new prescriptions.
+  output: 12284
+trap_notes:
+- TN01

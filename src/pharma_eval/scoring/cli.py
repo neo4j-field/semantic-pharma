@@ -1,11 +1,17 @@
-"""pharma-score: grade, audit, score and report a batch.
+"""pharma-score: extract, audit, score and report a batch.
 
-pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
-pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
-pharma-score scores --results-dir eval/results/B1
-pharma-score report --results-dir eval/results/B1
-pharma-score holdout-audit --results-dir eval/results/B1
-pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
+pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
+pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
+pharma-score audit --results-dir <d> [--query-history-csv history.csv]
+pharma-score scores --results-dir <d> --schemas <s> --manifest <m>
+pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
+pharma-score holdout-audit --results-dir <d>
+
+extract calls the AI Gateway once per run that needs it; nothing else calls a model.
+<d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
+file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
+report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
+../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -14,508 +20,219 @@ import argparse
 import csv
 import json
 import sys
-from collections import Counter
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+
+from pydantic import ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    Gateway,
-    LLMError,
-    LLMRequestError,
-)
-from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import RunRecord, read_runs
-from pharma_eval.scoring.auditor import (
-    Auditor,
-    HistoryStatement,
-    QueryHistorySource,
-    StaticQueryHistory,
-    audit_transcript,
-    load_transcript,
-)
-from pharma_eval.scoring.grader import (
-    DEFAULT_GRADER_DIR,
-    Grader,
-    GradeResult,
-)
+from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
+
+# tests/conftest.py patches Gateway here to refuse live clients.
+from pharma_eval.agent.llm import Gateway as Gateway
+from pharma_eval.agent.manifest import Manifest, holdout_sha256
+from pharma_eval.agent.plan import load_plan
+from pharma_eval.scoring import auditor as audit
+from pharma_eval.scoring import report, scores, scoring_files
+from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.replay import OriginalRun, replay_grader
-from pharma_eval.scoring.report import build_report
-from pharma_eval.scoring.scores import (
-    ScoreInputs,
-    latest_runs,
-    read_jsonl,
-    read_scores,
-    write_jsonl,
-    write_scores,
-)
-from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
-from pharma_eval.scoring.scoring_files import (
-    DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
-)
-from pharma_eval.scoring.scoring_files import (
-    _key,
-    _run_resources,
-    holdout_path,
-    key_files,
-    keys,
-    questions,
-    runs,
-)
-from pharma_eval.scoring.sql_facts import run_facts, sql_cap
-from pharma_semantic.shared.cli_common import (
-    DEFAULT_CONFIG,
-    DEFAULT_GOLDEN,
-    DEFAULT_QUESTIONS,
-    EXIT_CONFIG,
-    EXIT_FAILED,
-    EXIT_INFRA,
-    EXIT_OK,
-    load_settings,
-)
+from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
-from pharma_settings.resources import DEFAULT_NAMES
 
-ORIGINAL_KEY = Path("inputs/golden_answers.json")
-DEV_PREFIX = "DEV"
-
-
-def _question(questions: dict[str, Question], record: RunRecord) -> Question:
-    """The record's question, or a ConfigError that names the missing id."""
-    if record.question_id not in questions:
-        raise ConfigError(
-            f"question {record.question_id} of run {record.run_id} is in no question "
-            "file; pass every question file the batch used with --questions"
-        )
-    return questions[record.question_id]
+SCRUB = Path("eval/grader/scrub.yaml")
+DESIGN, C1 = Path("docs/b2/design.md"), Path("docs/b2/c1-rescore.md")
+NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
+PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
 
 
-def _require_key_entries(
-    records: Sequence[RunRecord],
-    questions: dict[str, Question],
-    key: Mapping[str, object],
-    key_names: str,
-) -> None:
-    """Stop when a run's question has no key entry, since its run facts cannot be
-    known. A question in no question file stops first. Dev questions never have a
-    key, so a batch of them gets one error that names each dev question."""
-    missing = [r for r in records if _question(questions, r).id not in key]
-    dev = sorted(
-        {r.question_id for r in missing if r.question_id.startswith(DEV_PREFIX)}
-    )
-    if dev:
-        raise ConfigError(
-            f"dev questions {dev} have no key entry, so they get no run facts; "
-            "dev batches are not graded"
-        )
-    if missing:
-        first = missing[0]
-        raise ConfigError(
-            f"question {first.question_id} of run {first.run_id} has no entry in "
-            f"{key_names}; add it to the answer key"
-        )
-
-
-def _require_holdout_match(
-    records: Sequence[RunRecord], holdout_ids: frozenset[str]
-) -> None:
-    """Stop when a run's holdout flag does not match the key its entry comes
-    from. scores hides a holdout run's cap tables by record.holdout, so a run
-    with a holdout key entry and no flag would print holdout key tables. The
-    error names run ids and the direction only."""
-    unflagged = sorted(
-        r.run_id for r in records if r.question_id in holdout_ids and not r.holdout
-    )
-    flagged = sorted(
-        r.run_id for r in records if r.holdout and r.question_id not in holdout_ids
-    )
-    problems = []
-    if unflagged:
-        problems.append(f"runs {unflagged}: holdout key id, run not flagged holdout")
-    if flagged:
-        problems.append(
-            f"runs {flagged}: run flagged holdout, id not in the holdout key"
-        )
-    if problems:
-        raise ConfigError("; ".join(problems))
-
-
-def _messages_client(
-    args: argparse.Namespace,
-    harness: HarnessConfig,
-) -> AnthropicMessagesClient:
+def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
     return AnthropicMessagesClient.for_gateway(
         Gateway.from_env(harness),
-        model=args.grader_endpoint or harness.llm.endpoint,
+        model=harness.llm.endpoint,
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
     )
 
 
-def _grader(args: argparse.Namespace) -> Grader:
+def cmd_extract(args: argparse.Namespace) -> int:
+    """One extraction per latest run that needs one, or per run --sample draws, with no
+    row in its file. Over --max-calls, it stops before any call. A run whose calls all
+    fail gets no row."""
+    records = scoring_files.runs(d := args.results_dir)
+    question_schemas = scoring_files.schemas(args.schemas, records)
+    todo = [r for r in records if scores.needs_extract(r)]
+    if sample := args.sample:
+        todo = scores.sample_runs(load_plan(sample), todo)
+    name = scores.SAMPLE_FILE if sample else "extract.jsonl"
+    done = scores.read_jsonl(out_path := d / name)
+    todo = [r for r in todo if r.run_id not in done]
+    if len(todo) > (cap := args.max_calls):
+        raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    return Grader.from_dir(_messages_client(args, harness), args.grader_dir)
+    llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
+    with out_path.open("a", encoding="utf-8") as handle:
+        for record in todo:
+            scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
+            schema = question_schemas[record.question_id][0]
+            try:
+                extraction = Extractor(llm, scrub).extract(record.final_answer, schema)
+            except ExtractionError as exc:
+                failed += 1
+                print(f"{record.run_id}: {exc}", file=sys.stderr)
+                continue
+            row = asdict(extraction) | {"run_id": record.run_id}
+            row["model"] = harness.llm.endpoint
+            handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
+            handle.flush()
+    print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
+    return common.EXIT_INFRA if failed else common.EXIT_OK
 
 
-def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
-    return {
-        "run_id": run_id,
-        "score": result.score,
-        "verdict": result.verdict,
-        "correct_facts": result.correct_facts,
-        "missed_or_wrong": result.missed_or_wrong,
-        "rationale": result.rationale,
-        "usage": result.usage.as_dict(),
-    }
+def _check_schemas(manifest: Path, folder: Path) -> None:
+    """Stops unless the holdout folder hashes to the manifest's holdout_sha256."""
+    try:
+        want = Manifest.model_validate_json(manifest.read_bytes()).holdout_sha256
+    except (OSError, ValidationError) as exc:
+        raise ConfigError(f"cannot read manifest {manifest}: {exc}") from exc
+    if (got := holdout_sha256(folder)) != want:
+        raise ConfigError(f"{folder} hashes to {got}, not {want} as in {manifest}")
 
 
-def cmd_grade(args: argparse.Namespace) -> int:
-    """One grader call for each completed run with no grades.jsonl row, or for
-    the --run-id runs. It stops before the first call when more runs need a grade
-    than --max-calls allows."""
-    max_calls: int | None = args.max_calls
-    if max_calls is None:
-        raise ConfigError(
-            "grade needs --max-calls N, the most grader calls this run may make"
-        )
-    if max_calls < 0:
-        raise ConfigError(f"--max-calls {max_calls} is below 0")
-    question_map = questions(args.questions)
-    records = runs(args.results_dir)
-    answer_keys = keys(args, records)
-    key = answer_keys.entries
-    # Every run of the batch, whatever --run-id selects, and before the count,
-    # so the --max-calls 0 count step also refuses a missing entry, at no cost.
-    _require_key_entries(records, question_map, key, key_files(args))
-    _require_holdout_match(records, answer_keys.holdout_ids)
-    out_path = args.results_dir / "grades.jsonl"
-    existing = read_jsonl(out_path)
-    completed = [r for r in records if not (r.infra_error or r.context_too_long)]
-    if args.run_id:
-        unknown = sorted(set(args.run_id) - {r.run_id for r in completed})
-        if unknown:
-            raise ConfigError(
-                f"--run-id {unknown} are not completed runs in {args.results_dir}"
-            )
-        completed = [r for r in completed if r.run_id in args.run_id]
-    todo = [r for r in completed if r.run_id not in existing]
-    if len(todo) > max_calls:
-        raise ConfigError(
-            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
-            "--max-calls or name runs with --run-id"
-        )
-    # Every run fact is read before the first grader call, so a config error
-    # stops the batch before it spends anything.
-    inputs = []
-    for record in todo:
-        entry = key[record.question_id]
-        inputs.append(
-            (
-                record,
-                _question(question_map, record),
-                entry,
-                run_facts(entry, record),
-                _run_resources(args.results_dir, record),
-            )
-        )
-    grader = _grader(args)
-    rows = dict(existing)
-    for record, question, entry, facts, resources in inputs:
-        active_grader = grader
-        if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
-            active_grader = replace(
-                grader, scrubber=grader.scrubber.for_resources(resources)
-            )
-        result = active_grader.grade(
-            question.question,
-            question.check,
-            entry,
-            record.final_answer,
-            run_facts=facts,
-        )
-        rows[record.run_id] = _grade_row(record.run_id, result)
-        write_jsonl(out_path, rows.values())
-        print(f"{record.run_id}: {result.verdict}", flush=True)
-    print(f"{len(rows)} grades in {out_path}")
-    return EXIT_OK
-
-
-def _history_csv(path: Path) -> StaticQueryHistory:
+def _history_csv(path: Path) -> audit.StaticQueryHistory:
+    columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
-        return StaticQueryHistory(
-            [
-                HistoryStatement(
-                    sql=row["statement_text"],
-                    executed_by=row["executed_by"],
-                    start_time=row["start_time"],
-                    status=row["execution_status"],
-                )
-                for row in csv.DictReader(handle)
-            ]
-        )
+        rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
+    return audit.StaticQueryHistory([audit.HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    history: QueryHistorySource | None = None
-    if args.query_history_csv is not None:
-        history = _history_csv(args.query_history_csv)
-    auditor = Auditor()
-    rows = []
-    for record in runs(args.results_dir):
-        if record.infra_error:
-            continue
-        transcript = load_transcript(args.results_dir / record.transcript_path)
-        rows.append(audit_transcript(transcript, auditor, history).to_dict())
-    count = write_jsonl(args.results_dir / "audit.jsonl", rows)
-    total = sum(r["violation_count"] for r in rows)
-    print(f"audited {count} runs, {total} violations")
-    return EXIT_OK
-
-
-def _require_grades(
-    path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
-) -> None:
-    """The grader scores every run, so a completed latest run with no grade row
-    is a ConfigError, and a missing file is too. grade skips infra_error and
-    context_too_long runs, so they need no row."""
-    missing = sorted(
-        r.run_id
-        for r in latest_runs(records)
-        if not (r.infra_error or r.context_too_long) and r.run_id not in grades
-    )
-    if missing:
-        raise ConfigError(
-            f"runs {missing} have no row in {path}; the grader scores every "
-            "completed run, so run pharma-score grade first"
-        )
-
-
-# Files the removed checker, fact grader and human review wrote. scores no
-# longer reads them and leaves them on disk.
-OLD_SCORE_FILES = (
-    "checks.jsonl",
-    "fact_grades.jsonl",
-    "human_review.csv",
-    "human_review_key.csv",
-)
+    history = None if (h := args.query_history_csv) is None else _history_csv(h)
+    auditor, d = audit.Auditor(), args.results_dir
+    runs = [r for r in scoring_files.runs(d) if not r.infra_error]
+    transcripts = (audit.load_transcript(d / r.transcript_path) for r in runs)
+    rows = [audit.audit_transcript(t, auditor, history).to_dict() for t in transcripts]
+    count = scores.write_jsonl(d / "audit.jsonl", rows)
+    print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
+    return common.EXIT_OK
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
-    """Every latest run's grader score, capped by its SQL. The key is read like
-    grade reads it, so a run with no key entry stops scores before it writes."""
-    d = args.results_dir
-    old = [name for name in OLD_SCORE_FILES if (d / name).exists()]
-    if old:
-        print(f"note: scores ignores {', '.join(old)} in {d}", file=sys.stderr)
-    question_map = questions(args.questions)
-    records = runs(d)
-    answer_keys = keys(args, records)
-    key = answer_keys.entries
-    _require_key_entries(records, question_map, key, key_files(args))
-    _require_holdout_match(records, answer_keys.holdout_ids)
-    grades = read_jsonl(d / "grades.jsonl")
-    _require_grades(d / "grades.jsonl", records, grades)
-    inputs = ScoreInputs(
-        caps={r.run_id: sql_cap(key[r.question_id], r) for r in records},
-        grades=grades,
-        audits=read_jsonl(d / "audit.jsonl"),
-    )
-    rows = write_scores(d / "scores.csv", records, inputs)
+    """Every latest run's scores, with no model call. A run with no question file, or
+    with no extract.jsonl row when it needs one, stops it before it writes."""
+    records = scoring_files.runs(d := args.results_dir)
+    schemas = scoring_files.schemas(args.schemas, records)
+    extracts = scores.read_extracts(d / "extract.jsonl")
+    audits = scores.read_jsonl(d / "audit.jsonl")
+    rows = scores.write_scores(d / "scores.csv", records, schemas, extracts, audits)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
-    return EXIT_OK
+    return common.EXIT_OK
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    d = args.results_dir
-    attempts = Counter(
-        r.arm.value for r in read_runs(d / "runs.jsonl") if r.infra_error
-    )
-    text = build_report(
-        read_scores(d / "scores.csv"),
-        title=args.title or f"Eval report: {d.name}",
-        n_boot=args.n_boot,
-        seed=args.seed,
-        infra_attempts=dict(attempts),
-        audits=read_jsonl(d / "audit.jsonl"),
-    )
-    out = args.out or d / "report.md"
-    out.write_text(text, encoding="utf-8")
+    """Writes the whole report, the go rules last, then one stderr line per failed
+    rule. Any failed rule exits EXIT_FAILED."""
+    rows = scores.read_scores((d := args.results_dir) / "scores.csv")
+    tags = report.question_tags(args.schemas, {row["question"] for row in rows})
+    title = args.title or f"Eval report: {d.name}"
+    t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
+    docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
+    harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
+    go, failed = report.go_rules(load_plan(args.plan), d, harness)
+    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
+    text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
+    (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
-    return EXIT_OK
+    sys.stderr.write("".join(f"{line}\n" for line in failed))
+    return common.EXIT_FAILED if failed else common.EXIT_OK
 
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
-    inputs = AuditInputs(
-        results_dir=args.results_dir,
-        questions=tuple(args.questions),
-        key=args.key,
-        holdout_key=holdout_path(args),
-        before_report=args.before_report,
-    )
-    # keys reads the two key paths from a Namespace, so it gets one built here.
-    key_args = argparse.Namespace(key=inputs.key, holdout_key=inputs.holdout_key)
-    report = holdout_audit(inputs, lambda records: keys(key_args, records))
-    print(report.format())
-    return EXIT_OK if report.passed else EXIT_FAILED
-
-
-def _original_key(args: argparse.Namespace) -> dict[str, Any]:
-    key, _ = _key(args.key or args.original_dir / ORIGINAL_KEY)
-    return key
-
-
-def cmd_replay_grader(args: argparse.Namespace) -> int:
-    qset = load_questions(args.questions[0])
-    out_path: Path = args.out
-
-    def save(run: OriginalRun, result: GradeResult) -> None:
-        with out_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(_grade_row(run.run_id, result)) + "\n")
-        print(
-            f"{run.question_id} {run.agent} {run.run_id}: {result.score:g}", flush=True
-        )
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    report = replay_grader(
-        args.original_dir, qset, _original_key(args), _grader(args), on_grade=save
-    )
-    print(report.format("grader replay"))
-    return EXIT_OK
+    d, holdout, late = args.results_dir, args.holdout_key, args.before_report
+    inputs = AuditInputs(d, tuple(args.questions), args.key, holdout, late)
+    audited = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
+    print(audited.format())
+    return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="pharma-score", description=__doc__.split("\n")[0]
-    )
+    parser = argparse.ArgumentParser("pharma-score", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-
-    def questions(p: argparse.ArgumentParser) -> None:
-        p.add_argument(
-            "--questions",
-            type=Path,
-            action="append",
-            help=f"question file, repeatable; default {DEFAULT_QUESTIONS}",
-        )
 
     def batch(p: argparse.ArgumentParser, *, key: bool = True) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
-        questions(p)
+        many = f"question file, repeatable; default {common.DEFAULT_QUESTIONS}"
+        p.add_argument("--questions", type=Path, action="append", help=many)
         if key:
-            p.add_argument("--key", type=Path, default=DEFAULT_GOLDEN)
-            p.add_argument(
-                "--holdout-key",
-                type=Path,
-                help=f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists",
-            )
+            p.add_argument("--key", type=Path, default=common.DEFAULT_GOLDEN)
+            p.add_argument("--holdout-key", type=Path, help="holdout answer key")
 
-    def grading(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
-        p.add_argument("--grader-dir", type=Path, default=DEFAULT_GRADER_DIR)
-        p.add_argument(
-            "--grader-endpoint",
-            help="the AI Gateway model name to grade with; default harness.yaml "
-            "llm.endpoint",
-        )
+    def schema_folder(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--results-dir", type=Path, required=True)
+        files = "folder with one <qid>.yaml question file per question"
+        p.add_argument("--schemas", type=Path, required=True, help=files)
+        sha = "run manifest; the folder holding --schemas must match its holdout_sha256"
+        p.add_argument("--manifest", type=Path, required=True, help=sha)
 
-    p = sub.add_parser(
-        "grade", help="blind LLM grader over runs.jsonl; calls the AI Gateway"
-    )
-    batch(p)
-    grading(p)
-    p.add_argument(
-        "--max-calls",
-        type=int,
-        help="required: the most grader calls this run may make. When more runs "
-        "need a grade, it grades none and stops before the first call",
-    )
-    p.add_argument(
-        "--run-id",
-        action="append",
-        help="grade only this completed run, repeatable. An unknown run id stops "
-        "the run before any call",
-    )
-    p.set_defaults(func=cmd_grade)
+    what = "blind extractor over the final answers; calls the AI Gateway"
+    p = sub.add_parser("extract", help=what)
+    schema_folder(p)
+    cap = "the most runs this run may extract. When more runs need it, it extracts "
+    cap += "none and stops before the first call"
+    p.add_argument("--max-calls", type=int, required=True, help=cap)
+    p.add_argument("--config-dir", type=Path, default=common.DEFAULT_CONFIG)
+    draw = f"plan file: extract {scores.SAMPLE} drawn runs per phase, section and arm "
+    p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
+    p.set_defaults(func=cmd_extract)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)
-    p.add_argument(
-        "--query-history-csv",
-        type=Path,
-        help="exported system.query.history with statement_text, executed_by, "
-        "start_time and execution_status columns",
-    )
+    csv_help = "exported system.query.history with statement_text, executed_by, "
+    csv_help += "start_time and execution_status columns"
+    p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
-    batch(p)
+    schema_folder(p)
     p.set_defaults(func=cmd_scores)
 
-    p = sub.add_parser("report", help="per-arm and per-category report")
-    p.add_argument("--results-dir", type=Path, required=True)
+    p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
+    schema_folder(p)
+    p.add_argument("--plan", type=Path, required=True, help="the plan the runs ran")
     p.add_argument("--out", type=Path)
     p.add_argument("--title")
-    p.add_argument("--n-boot", type=int, default=10_000)
-    p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser(
-        "holdout-audit",
-        help=(
-            "check that holdout content stays out of the eval agents' inputs "
-            "(system prompt, question, tool names) and out of scores.csv and "
-            "report.md"
-        ),
-    )
+    what = "check that holdout content stays out of the eval agents' inputs (system "
+    what += "prompt, question, tool names) and out of scores.csv and report.md"
+    p = sub.add_parser("holdout-audit", help=what)
     batch(p)
-    p.add_argument(
-        "--before-report",
-        action="store_true",
-        help="allow a missing report.md; an existing one is still scanned",
-    )
+    late = "allow a missing report.md; an existing one is still scanned"
+    p.add_argument("--before-report", action="store_true", help=late)
     p.set_defaults(func=cmd_holdout_audit)
-
-    p = sub.add_parser("replay-grader", help="replay experiment 1 through the grader")
-    p.add_argument("--original-dir", type=Path, required=True)
-    p.add_argument(
-        "--key", type=Path, help="default: <original-dir>/" + str(ORIGINAL_KEY)
-    )
-    questions(p)
-    grading(p)
-    p.add_argument(
-        "--out",
-        type=Path,
-        default=Path("eval/results/replay/grader_replay.jsonl"),
-    )
-    p.set_defaults(func=cmd_replay_grader)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_settings("pharma-score")
+    common.load_settings("pharma-score")
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
-        args.questions = [DEFAULT_QUESTIONS]
-        if DEFAULT_HOLDOUT_QUESTIONS.exists():
-            args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
+        args.questions = [common.DEFAULT_QUESTIONS]
     try:
+        if "manifest" in vars(args):
+            _check_schemas(args.manifest, args.schemas.resolve().parent)
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
-        return EXIT_CONFIG
+        return common.EXIT_CONFIG
     except LLMRequestError as exc:
         print(f"model request refused: {exc}", file=sys.stderr)
-        return EXIT_CONFIG
+        return common.EXIT_CONFIG
     except LLMError as exc:
-        # The gateway or the network failed after the client's own retries. A
-        # restart picks up where this one stopped.
+        # The gateway or network failed after the client's retries; a restart resumes.
         print(f"model call failed with an infra error: {exc}", file=sys.stderr)
-        return EXIT_INFRA
+        return common.EXIT_INFRA
 
 
 if __name__ == "__main__":

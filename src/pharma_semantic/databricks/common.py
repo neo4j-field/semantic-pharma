@@ -23,16 +23,14 @@ TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
-    TOOLS_SCHEMA: "UC SQL functions for supply tracing, lead times, reference sets "
-    "and policy checks, plus governance functions and the table docs lookup.",
+    TOOLS_SCHEMA: "UC SQL functions for the certified supply queries, reference "
+    "sets and policy checks, plus governance functions and the table docs lookup.",
     MEMORY_SCHEMA: "Decision memory seeded from the shared knowledge.",
 }
 
 CERTIFICATION_TAG = "system.certification_status"
 CERTIFIED = "certified"
 DEPRECATED = "deprecated"
-
-_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class CompileError(ConfigError):
@@ -52,10 +50,6 @@ def sql_str(value: str) -> str:
 def ident(name: str) -> str:
     """Quote one identifier part with backticks."""
     return "`" + name.replace("`", "``") + "`"
-
-
-def is_ident(name: str) -> bool:
-    return bool(_IDENT.match(name))
 
 
 def uc_table(ref: str) -> str:

@@ -34,32 +34,15 @@ INSTANCE_ONE = Neo4jSettings(
 )
 
 
-def test_unset_selector_reads_neo4j_names_and_ignores_two() -> None:
+def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
     assert Neo4jSettings.from_env(ONE | TWO) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: ""}) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE).instance is None
-
-
-def test_scored_reads_neo4j_names() -> None:
-    settings = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
-    assert settings == Neo4jSettings(
-        uri="neo4j+s://one.example.io",
-        username="one-user",
-        password=ONE["NEO4J_PASSWORD"],
-        database="one-db",
-        instance=Neo4jInstance.SCORED,
-    )
-
-
-def test_dev_reads_two_names_and_ignores_neo4j_names() -> None:
-    settings = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
-    assert settings == Neo4jSettings(
-        uri="neo4j+s://two.example.io",
-        username="two-user",
-        password=TWO["TWO_NEO4J_PASSWORD"],
-        database="two-db",
-        instance=Neo4jInstance.DEV,
-    )
+    uri, username, password, database = TWO.values()
+    scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
+    assert scored == INSTANCE_ONE.__replace__(instance=Neo4jInstance.SCORED)
+    dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
+    assert dev == Neo4jSettings(uri, username, password, database, Neo4jInstance.DEV)
 
 
 def test_dev_database_defaults_without_reading_neo4j_database() -> None:
@@ -148,7 +131,8 @@ def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
     # setenv first, so teardown removes the value the file loads.
     monkeypatch.setenv(INSTANCE_VAR, "")
     monkeypatch.delenv(INSTANCE_VAR)
-    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+    with pytest.raises(SystemExit, match="0"):
+        main(["--help"])
 
 
 def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
@@ -158,4 +142,5 @@ def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
     env_file.write_text("")
     monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
     monkeypatch.setenv(INSTANCE_VAR, "")
-    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+    with pytest.raises(SystemExit, match="0"):
+        main(["--help"])
