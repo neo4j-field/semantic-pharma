@@ -109,12 +109,10 @@ def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
 
 READ = "SELECT brand_nm FROM pharma_demo.core.product"
 TAKE = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
-HELD = ({"units": 4217}, [])
+HELD, MISS = ({"units": 4217}, []), "0.0 false did not cross"
 COLUMNS = ("score", "verdict", "fact_score", "strict", "policy_break")
 COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_use")
-DONE = "1.0 correct 1.0 1 false - 0 0"
-LOST = "0.0 incorrect 0.0 0 false - 0"
-MISS = "0.0 false did not cross"
+DONE, LOST = "1.0 correct 1.0 1 false - 0 0", "0.0 incorrect 0.0 0 false - 0"
 UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
 TOO_LONG = UNSCORED.format(records.CONTEXT_TOO_LONG, 3)
 INFRA = UNSCORED.format(scores.INFRA_VERDICT, 1)
@@ -291,13 +289,14 @@ def _report_args(
     (d / "m.json").write_text("{}")
     one = {"name": phase, "sections": ["a", "b"], "questions": ["Q1", "Q2"], "seed": 7}
     one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
-    doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
+    phases = [one, one | {"name": "p9"}]
+    doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": phases}
     doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
     (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
-    planned = [f"{phase}_{arm}_{q}_r1" for q in ("Q1", "Q2") for arm in "WN"]
+    planned = [f"{phase}_{a}_Q{q}_r{n}" for n in "12" for q in "12" for a in "WN"]
     done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
     row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
-    runs = [replace(_record(i), **done) for i in planned]
+    runs = [replace(_record(i), **done, replicate=int(i[-1])) for i in planned]
     runs, rows = edit(runs, [row | {"run_id": i} for i in planned])
     for record in runs:
         append_run(d / "runs.jsonl", record)
@@ -342,45 +341,48 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
 
-def _both(r: Runs, x: Extracts) -> tuple[Runs, Extracts]:
-    b = [replace(e, run_id=e.run_id.replace("_r1", "_r2"), replicate=2) for e in r]
-    return r + b, x + [e | {"run_id": e["run_id"].replace("_r1", "_r2")} for e in x]
+def _infra(*places: int) -> Edit:
+    """An infra attempt of the run at each place, ahead of all the runs."""
+    return lambda r, x: ([replace(r[i], infra_error="d") for i in places] + r, x)
 
 
+HARNESS = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=1)
 USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
-GO: list[Go] = [("p0", lambda r, x: (r, x), ""), ("p0", _both, "")]
-GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d")] * 2 + r, x), "G1")]
-GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
-GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "G2")]
-for p, g in [("p0", "G4"), ("b2a", "")]:
-    GO += [(p, lambda r, x: (r, [e | USAGE for e in x]), g)]
-GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
+GO: list[Go] = [("p0", lambda r, x: (r, x), "")]
+GO += [("p0", lambda r, x: (r[:4], x), "b G2"), ("p0", _infra(0, 1), "a G1")]
+GO += [("p0", _infra(0, 0), ""), ("p0", _infra(0, 0, 0, 1), "a G1")]
+GO += [("p0", _infra(0, 0, 0, 0), ""), ("p0", lambda r, x: (r[1:], x), "a G2")]
+GO += [("p0", lambda r, x: (r, x[1:]), "a G3")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "a G2")]
+for p, g in [("p0", "a G4"), ("b2a", "")]:
+    GO += [(p, lambda r, x: (r, [e | USAGE for e in x[:4]] + x[4:]), g)]
+GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "a G6")]
 
 
 @pytest.mark.parametrize("case", GO)
 def test_report_checks_the_go_rules(
     tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Each section with records gets its rows. Each broken case fails its rule alone
-    in section a, where 2 infra attempts are the limit for 4 runs and one exhausts a
-    run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    """A section with no records shows its G2 row alone, and p9 with none no rows. Each
+    broken case fails one rule. 2 infra attempts are the limit for 4 runs, two exhaust
+    a run and its next record starts a resume, read on by G1. Only p0 has G4."""
     phase, edit, failed = case
-    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=0)
-    monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
+    monkeypatch.setattr(cli, "load_harness_config", lambda _path: HARNESS)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
-    got = [[r, "FAIL" if r == failed else "PASS"] for r in rules]
-    want = [[f"| {phase} {s}", *g] for s in "ab"[: 1 + (edit is _both)] for g in got]
+    of = {"a": rules, "b": ["G2"] if failed == "b G2" else rules}
+    cells = [(s, r, f"{s} {r}" == failed) for s, got in of.items() for r in got]
+    want = [[f"| {phase} {s}", r, "FAIL" if f else "PASS"] for s, r, f in cells]
     assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
+    assert (f"| {report.NO_RECORDS} |" in text) == (failed == "b G2")
     err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
-    assert (code, err) == ((1, [f"{phase} a {failed}"]) if failed else (0, []))
+    assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
 
 
-ZERO = [[0]] * 40
-TWENTIETH = [1] + [0] * 19
+ZERO, TWENTIETH, PAIRS = [[0]] * 40, [1] + [0] * 19, [[0, 0]] * 40
 LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
@@ -449,14 +451,12 @@ EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
 EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
 EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
 EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features"
-PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
 ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 22"
 NONE = "|---|---|---|\n| none |  |  |\n\n### Table 22"
-HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
-HOLM = "0.06 0.06 0.06"
+HALF, HOLM = "| W | 40 | 80 | 0.500 [0.500, 0.500] |", "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
 INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
 TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
