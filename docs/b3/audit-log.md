@@ -1,3 +1,10 @@
 # B3 audit log
 
+- 2026-11-29T09:29Z Phase 1 Complete, by the operator's word: fence `2829f25b`, APPROVED `9cfcafa7`, allow rules (F) added by the user, pre-start checks passed, start pointers `c1232327`, seq row present, start at 09:28Z per the watcher log.
+- 2026-11-29T09:29Z Phase 2 start.
+- 2026-11-29T09:29Z Ruling: a new first branch, `records-tests`. `test_the_b3_records_start_empty_with_b3_headings` fails once any brief or board row exists, and `test_the_b3_approval_record_is_approved_and_pins_the_kit` fails on every plan tick until toq re-pins. Every full CI run would go red, so both get fixed first. The pin test keeps failing on drift in every pinned file except the plan.
+- 2026-11-29T09:29Z Ruling: `launch.py` and `watcher.py` are pinned, so the config, `ready` and `rules` ship as new scripts under `scripts/b2/`, and the launcher and watcher wiring waits on BLK-1.
+- 2026-11-29T09:29Z Ruling: the config names its results folder, and Phase 2 adds the `.gitignore` line and the tree-check test. The eval harness reads the config's results folder only when Phase 4's harness work puts the config into the harness.
+- 2026-11-29T09:29Z Operator note for Phase 4 item D: `key-checker.md`, `question-author.md` and `scripts/b2/worktree.py` still read the B2 inputs in `docs/b2/` (business spec, data dictionary, author examples). D's brief decides whether B3 copies them or keeps reading B2's.
+
 ## Later

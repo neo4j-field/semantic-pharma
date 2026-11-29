@@ -1,5 +1,7 @@
 # B3 plan: benchmark improvements after B2
 
+**Progress, 2026-11-29T09:29Z:** Phase 1 Complete. Phase 2 In progress. Phases 3 and 4 not started.
+
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
 ## Summary
@@ -102,18 +104,18 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Goal:** b3-lead runs in its own worktree on `b3`, with its watcher and safe hooks, and toq's operator check runs every tick. B2 sees nothing of it.
 
-**Status:** In progress. The bootstrap and the light CI modes are merged on `b3` at `c516f361` and pushed. No b3-lead session exists yet.
+**Status:** Complete, 2026-11-29T09:29Z, by the operator's word to b3-lead. The bootstrap and the light CI modes are merged on `b3` at `c516f361`, the fence at `2829f25b`, the APPROVED record at `9cfcafa7` and the start pointers at `c1232327`. b3-lead and the watcher started at 09:28Z.
 
 **Checklist:**
 
 - [x] **Worktree, hooks and bootstrap:** The b3 tree, `-b3-wp` and `-b3-scratch` exist. The hooks, `CLAUDE.md`, persona, agents and scripts point at b3. A renamed copy of the B2 launcher and watcher runs B3. olliz reviewed it in rounds 4 to 5c.
 - [x] **Light CI modes:** b3 pushes get the docs-only and single-script modes. The full suite runs only at stage end, by a lead dispatch with `ci_wait --dispatch`, under the one allow rule the user approved, `Bash(gh workflow run b3.yml --ref b3)`. toq's commits K to N are merged.
-- [ ] **B2 read-only fence:** The b3 guard's B2 fence changes from refuse-all to read-only. Reads are allowed only for the allow-listed B2 data paths in the hard limits, including the sealed folder and the answer keys. Every `.env` and credential file stays refused. Writes, commits, `git -C` into the B2 tree and tmux into the B2 sessions stay refused. The diff has tests, and the user sees it in toq's dialog before it merges.
-- [ ] **seq's scope:** seq's brief gives it a read-only scope over the b3 tree, the allow-listed B2 data paths and the Phase 3 and 4 files. The user sets seq's session settings. seq gets its own row in `docs/b3/approval.md`.
-- [ ] **Approval record:** `docs/b3/approval.md` pins the rev 5 files and holds the user's words for rev 5. The user sets it to APPROVED.
-- [ ] **Allow rules:** The user adds the allow rules for the B3 launcher commands. toq sends the exact list.
-- [ ] **Checks before start:** A search of the b3 tree for B2 names finds only intended hits, each with its reason. The B2 tree's guard files and settings hash the same before and after the B3 setup.
-- [ ] **Start:** toq runs `setup` and `start` from the b3 tree, then schedules its B3 operator check cron, which writes to `semantic-pharma-b3-scratch/toq-b3-checks.log`.
+- [x] **B2 read-only fence:** The b3 guard's B2 fence changes from refuse-all to read-only. Reads are allowed only for the allow-listed B2 data paths in the hard limits, including the sealed folder and the answer keys. Every `.env` and credential file stays refused. Writes, commits, `git -C` into the B2 tree and tmux into the B2 sessions stay refused. The diff has tests, and the user sees it in toq's dialog before it merges. *Done 2026-11-29T09:29Z: merged as `2829f25b`, with olliz's go and green CI.*
+- [x] **seq's scope:** seq's brief gives it a read-only scope over the b3 tree, the allow-listed B2 data paths and the Phase 3 and 4 files. The user sets seq's session settings. seq gets its own row in `docs/b3/approval.md`. *Done 2026-11-29T09:29Z: the row is in the approval record, and the user sets seq's settings.*
+- [x] **Approval record:** `docs/b3/approval.md` pins the rev 5 files and holds the user's words for rev 5. The user sets it to APPROVED. *Done 2026-11-29T09:29Z: APPROVED at `9cfcafa7`.*
+- [x] **Allow rules:** The user adds the allow rules for the B3 launcher commands. toq sends the exact list. *Done 2026-11-29T09:29Z: the user added the rules (F).*
+- [x] **Checks before start:** A search of the b3 tree for B2 names finds only intended hits, each with its reason. The B2 tree's guard files and settings hash the same before and after the B3 setup. *Done 2026-11-29T09:29Z: the search finds no start-pointer hits, every start pointer names `b3-plan.md` (`c1232327`, olliz go), and the B2 hashes match before and after.*
+- [x] **Start:** toq runs `setup` and `start` from the b3 tree, then schedules its B3 operator check cron, which writes to `semantic-pharma-b3-scratch/toq-b3-checks.log`. *Done 2026-11-29T09:28Z, when the B3 watcher log records its start. Ticked 09:29Z.*
 
 **Completion criteria:**
 - `status` in the b3 tree shows the lead and watcher alive.
@@ -123,6 +125,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 ## Phase 2: A light kit
 
 **Goal:** The next benchmark batch starts from one config file and finds every live gap in one run.
+
+**Status:** In progress, started 2026-11-29T09:29Z. Branch order, one builder at a time: `records-tests` (CI upkeep: two bootstrap tests that assume empty records and an unchanged plan pin), then `batch-config` with the results folder, then `rules`, then `ready`. The config, `ready` and `rules` are new unpinned scripts. Wiring the config into the pinned `launch.py` and `watcher.py` waits on `docs/b3/blocked.md` entry BLK-1.
 
 **Scope:** The user chose these four parts in daz's dialog on 2026-11-29, after toq's estimate: about 8 to 9 h of work against about 30 h for the full rev 4 kit. They are wired into the bootstrap launcher, with no generic rewrite. B3 runs on the bootstrap kit to the end. The rest of the kit is in `docs/plans/b3-plan-future.md`.
 
