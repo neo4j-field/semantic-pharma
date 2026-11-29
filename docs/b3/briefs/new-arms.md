@@ -13,6 +13,21 @@ The harness runs B2's three arms, W, D and N. The B3 batch runs 7 arms on each m
 
 Each new arm then passes an offline dry run on both models. The scoring and report rows for the new hypotheses are a later brief, after seq reviews `docs/b3/preregistration.md`.
 
+## Arms cut to 5 (operator, toq, 20:35Z)
+
+The user cut G and R. The arms are W, D, T, N and K. This section overrides the rules below wherever they name G or R. olliz's MUSTs of 20:45Z, relayed by toq at 20:47Z, are folded in.
+
+- **Rule 1:** `Arm` gains only `T` and `K`. The schema names 5 arms.
+- **Rule 2:** `arms.yaml` gets only the T and K entries. The W, D and N pins stay.
+- **Rule 3:** Rule 3 goes, with SHOULD D. There is no `base_tools` field. Every arm keeps its base tools, and `build_registry` and `arm_services` stay as they are.
+- **Rule 6:** The sets are `DATABRICKS_LAYER_ARMS = {D, T}` and `NEO4J_ARMS = {N}`. The table test covers 5 arms.
+- **Rule 7:** The dry run covers 5 arms on the two harness files named there, with 5 records a run. The Haiku harness comes in a later branch.
+- **Rule 8:** `test_supply_demo_fence.py` stays exactly as it is at the base, because T and K keep `run_sql`. It is out of the paths.
+- **No dead code:** Any test or code already written for G, R or `base_tools` is removed in this branch. No dead enum value stays.
+- **Unchanged:** The rule 2 pins of W, D and N, MUST A, rule 8 and SHOULD C stand. SHOULD D lapses.
+- **Docs:** The `arms.yaml` header names 5 arms and no `base_tools`.
+- **Size:** The estimate drops by about the rule 3 share. `eval` source must fit 8557 at the merge tip. The report gives the new `eval` counts.
+
 ## Acceptance rules
 
 1. **Arm ids:** `Arm` in `src/pharma_eval/records.py` gains `T`, `K`, `G` and `R`.
@@ -59,10 +74,9 @@ Each new arm then passes an offline dry run on both models. The scoring and repo
 8. **The B2 arms stay the default (lead ruling, 20:26Z):** `records.py` gets one ordered tuple, `B2_ARMS = (W, D, N)`, beside the sets in rule 6.
    - **Report:** Each `for a in Arm` loop in `src/pharma_eval/scoring/report.py` uses `B2_ARMS` instead. There are about 12, at lines 381 to 637 at the base. `UNSEEN` keeps its three keys. No other line in `report.py` changes, and no other scoring file changes. The rows for the new arms stay in the later scoring brief.
    - **Dry run:** The default `--arms` of `pharma-eval dry-run` is `B2_ARMS`, so a plain dry run writes W, D and N records as it does today.
-   - **Existing tests:** Three test files change on the test side only, with no new test:
+   - **Existing tests:** Two test files change on the test side only, with no new test:
      - `tests/pharma_eval/test_plan.py` compares the plans' arms with `list(B2_ARMS)`;
-     - `tests/pharma_eval/test_loop_runner.py::test_dry_run_cli` compares with `set(B2_ARMS)`;
-     - `tests/pharma_eval/test_supply_demo_fence.py` runs over the arms whose config has `base_tools`.
+     - `tests/pharma_eval/test_loop_runner.py::test_dry_run_cli` compares with `set(B2_ARMS)`.
    - **Proof:** `tests/pharma_eval/test_scores_report.py` passes with no change to that file. There is no archived B2 replay test, so that file is the replay check here. The lead's item 33 run reproduced B2's report on `b3` at your base.
 
 ## Paths
@@ -83,7 +97,6 @@ src/pharma_eval/scoring/report.py
 tests/pharma_eval/test_new_arms.py
 tests/pharma_eval/test_plan.py
 tests/pharma_eval/test_loop_runner.py
-tests/pharma_eval/test_supply_demo_fence.py
 tests/pharma_semantic_databricks/test_tools.py
 ```
 
