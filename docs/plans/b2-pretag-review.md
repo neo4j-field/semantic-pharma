@@ -178,7 +178,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 4: Fix
 
-**Status:** In progress. There are no gap fixes. The question fixes are done. `s-prompt-shape` merged at 02:20Z. As of 02:48Z, `s-score-normalize` is on return 2 with rules 1, 2, 3, 8 and 9, `s-section-scope` is on return 1, and `s-schemas-hash` (S-7) starts after `s-section-scope` merges. toq reviews each SHA.
+**Status:** In progress. There are no gap fixes. The question fixes are done. `s-prompt-shape` merged at 02:20Z, `s-score-normalize` at 03:03Z (b2 bd3dc0c) and `s-section-scope` at about 03:10Z (b2 27d1e42), each approved with CI green. toq is reviewing the two later merges. `s-schemas-hash` (S-7) is building. After the S-1 merge, the stored pilot was rescored offline at $0. At 03:22Z daz reran the C-1 B1 `scores` step offline at $0: fact_score moved on 9 of 180 runs, and no strict value or verdict changed. No paid re-extract for the pilot or B1. The report says both were extracted by the older extractor. seq is checking the sealed keys for scale words such as "thousand", which the new parse reads as plain numbers.
 
 **Checklist:**
 - [x] Not needed: the lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green. Each brief cites its item in the frozen gap list.
