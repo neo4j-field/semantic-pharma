@@ -124,8 +124,8 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
     # 2026-11-29 11756 +102: uc-context only
     "semantic": (11858, 3450),
-    # 2026-11-29 8556 +40, tests 7880 +68: haiku-harness only
-    "eval": (8596, 7948),
+    # 2026-11-29 8596 +95, tests 7948 +113: b3-families only
+    "eval": (8691, 8061),
     "data": (2200, 1500),
     "load": (1200, 800),
     "settings": (300, 200),
