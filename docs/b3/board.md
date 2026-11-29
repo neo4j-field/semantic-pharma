@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | nit pass returned, return check ok, CI 46255381683 red only on the BLK-4 pin test; nit review | f7c02249 | 1 |
-| op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | briefed, queued after rules | - | 0 |
+| op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -34,3 +33,4 @@ Totals: not measured yet.
 - 2026-11-29T10:58Z Operator, toq, 11:00Z: B2 scores frozen at 10:58Z per daz, so the hold on B3 findings flowing back to B2 is met. Added to Phase 4 item D's list: author subagents refused `docs/b2/questions/**` in every tree (B2 tree, `b3` if `b2` merges in, `main`), with the B2 answer keys and the sealed folder; D's guard tests cover the path. Recorded in the plan's Phase 4 status. The Phase 3 diagnosis now waits on BLK-3 only.
 - 2026-11-29T10:58Z `rules` CHANGES REQUESTED at ad8ea23a. Round 1 sent: findings 1 (a settings file with no `permissions` or `allow` must count as zero rules) and 2 (`json.loads` then `model_validate`). Finding 3 (drop the `stages` default) is overruled by the lead's earlier `stages` ruling: a required field breaks `test_b2_launch.py::_batch`, outside the branch's paths.
 - 2026-11-29T11:03Z `rules` round 1 returned at 26e64498: return check ok, CI 46254947010 red only on the BLK-4 pin test (1 failed, 1287 passed). APPROVED with 2 nits (catch `UnicodeDecodeError` as a `rules refused` line; the bad-json row checks the prefix, plus a bad-UTF-8 row). Nit pass sent.
+- 2026-11-29T11:08Z `rules` merged as `a42c970d` (tip f7c02249, APPROVED after round 1 and the nit pass, CI 46255381683 red only on the BLK-4 pin test, 222 changed lines). Worktrees removed, branch deleted. Plan: Allow rules per stage ticked. `ready` builder next; its CI is expected red only on the BLK-4 pin test too.

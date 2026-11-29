@@ -22,6 +22,7 @@
 - 2026-11-29T10:49Z Merged `op/b3-launch-config` at ee9bcb46 as `be983f69`: APPROVED after fix round 1 (docstring wrap; bounded 5 s lead recheck in `next`), CI 46253861344 red only on the expected pin test. Plan item Batch config done; backlog 14 done. BLK-4 opened: toq re-pins both scripts before any restart. Ruling: while BLK-4 is open, a branch whose only CI failure is that named pin test may merge; any other red stops merges.
 - 2026-11-29T10:58Z Operator, toq, 11:00Z: B2 scores frozen at 10:58Z (daz); the hold on B3 findings flowing to B2 is met. Phase 4 item D gains: author subagents refused `docs/b2/questions/**` in every tree (B2 tree, `b3` if `b2` merges in, `main`), with the B2 keys and sealed folder; D's guard tests cover it. Recorded in the plan.
 - 2026-11-29T10:58Z `rules` review round 1: CHANGES REQUESTED. Ruling: finding 3 (drop the `stages` default) overruled, the default stays.
+- 2026-11-29T11:08Z Merged `op/b3-rules` at f7c02249 as `a42c970d`: APPROVED after fix round 1 (missing `permissions`/`allow` count as zero rules; `json.loads`) and one nit pass (`UnicodeDecodeError` refused in one line), CI 46255381683 red only on the BLK-4 pin test. Plan item Allow rules per stage done.
 
 ## Later
 
