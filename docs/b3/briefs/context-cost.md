@@ -1,6 +1,6 @@
 # Brief: context-cost
 
-Branch `op/b3-context-cost`. Track: Phase 3, backlog 28: metrics 1 and 2 of the plan's "Context and cost, offline" section. The lead wrote this brief at 2026-11-29T17:28Z. It starts only after `eval-budget-2` merges, because it needs that `eval` budget. It is one of the four branches olliz's raise covers.
+Branch `op/b3-context-cost`. Track: Phase 3, backlog 28: metrics 1 and 2 of the plan's "Context and cost, offline" section. The lead wrote this brief at 2026-11-29T17:28Z. It is one of the four branches olliz's raise covers. At 18:09Z, on toq's word to start approved work while olliz's merge go is pending, the builder starts before `eval-budget-2` merges. See Budget.
 
 ## Goal
 
@@ -64,7 +64,9 @@ The matching `tests/pharma_eval/` files are added for you: a new `test_context.p
 
 ## Budget
 
-`eval` is inside olliz's four-branch raise, `(8557, 7922)`, and this branch's estimate is part of it. If the fast check fails on the `eval` budget, cut lines. Never move code into `scripts/` to dodge the budget.
+`eval` is inside olliz's four-branch raise, `(8557, 7922)`, and this branch's estimate is part of it. Never move code into `scripts/` to dodge the budget.
+- **Before the raise is on `b3`:** Your base may still hold the old budget, `(8330, 7790)`. If the fast check fails only on the `eval` budget, and your counts are inside `(8557, 7922)`, commit, do not push, and report the counts. The lead asks you to `git merge b3` once `eval-budget-2` merges, and then you run the checks and push.
+- **Over the raise:** If your counts pass `(8557, 7922)`, cut lines.
 
 size estimate: 290 changed lines, +140 source and +150 test lines net, plus the fixture files.
 
