@@ -10,5 +10,8 @@
 - 2026-11-29T09:34Z Phase 3 start, with the backlog list only, which is lead docs work and needs no builder.
 - 2026-11-29T09:37Z Phase 3 backlog list done, `docs/b3/backlog.md`, 27 items. Ruling: the "Later" notes on stale docs and comments go to one lead docs pass, not to branches. Ruling: the `builder.md` Grep note is a pinned file, so it is out of B3 code scope.
 - 2026-11-29T09:37Z Ruling: backlog item 14, `next` keeps the marker, edits pinned `launch.py`, so it is added to BLK-1.
+- 2026-11-29T09:38Z Stop: the lead cannot Read the B2 tree, because no allow rule exists for it, so the diagnosis cannot run. BLK-3. Phase 3 Blocked.
+- 2026-11-29T09:38Z Ruling: Phase 4 does not start, because its stated assumption, the diagnosis, is not met, and the pool and harness items also wait on BLK-2. Every track waits on the operator, so the lead runs the stop procedure.
+- 2026-11-29T09:38Z Ruling: the stage-end full run is known to go red on the two `test_b3_bootstrap.py` tests until `records-tests` merges, and that fix needs a builder (BLK-2). The lead starts the run anyway. If the only red tests are those two, the lead writes the stage report with that noted and stops, rather than sitting idle with no fix possible.
 
 ## Later

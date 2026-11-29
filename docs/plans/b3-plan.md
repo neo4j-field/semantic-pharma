@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T09:37Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 In progress: the backlog list is written, and every fix waits on BLK-2. Phase 4 not started.
+**Progress, 2026-11-29T09:38Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 Blocked: the backlog list is written, the fixes wait on BLK-2, and the diagnosis waits on BLK-3 and B2.b scoring. Phase 4 not started, because its diagnosis assumption is not met. Every track waits on the operator.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -151,6 +151,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status:** In progress, started 2026-11-29T09:34Z while Phase 2 is Blocked. The lead writes `docs/b3/backlog.md` first. The fixes need builders and wait on BLK-2. The diagnosis waits until B2.b is scored.
 
+**Status update, 2026-11-29T09:38Z:** Blocked. The backlog list is done. Every fix waits on BLK-2, the missing data manifest, and item 14 also on BLK-1. The diagnosis waits until B2.b is scored and on BLK-3, because the lead's permissions do not allow Read on the B2 tree.
+
 **Checklist:**
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
@@ -189,6 +191,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Goal:** A scored benchmark batch is ready to run after B2. Its arms, models, hypotheses, size and question pool are fixed and reviewed, and its code passes offline dry runs.
 
 **Assumptions:** The Phase 3 diagnosis is done. If it rejects a hypothesis, the matching item below is changed or dropped, and the change is logged.
+
+**Status:** Not started, 2026-11-29T09:38Z. Its assumption, the Phase 3 diagnosis, is not met: the diagnosis waits on BLK-3 and on B2.b scoring. The pool needs the author view, which copies `data/manifest.json`, so it also waits on BLK-2. The harness items need builders and wait on BLK-2.
 
 **Checklist:**
 
