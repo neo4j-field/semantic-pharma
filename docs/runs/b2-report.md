@@ -1,6 +1,6 @@
 # B2 benchmark report
 
-**Status:** Draft 4, 2026-11-29 about 11:10Z. Both sections of scored runs, B2.a and B2.b, are done and scored. The arm D query history check and the second-model check are also done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc.
+**Status:** Final draft, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. Merging `b2` into `main` is the user's step.
 
 ## Bottom line
 
@@ -365,9 +365,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 
 ## 8. Still to come
 
-| Item | When |
-|---|---|
-| Final hand-off: final commit, audit log and blocked list | After the write-up |
+Nothing is left to run in B2. The user merges `b2` into `main`. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first two items are a 38-question report from the tagged report command on a copy without CQ19, and the relaxed parse rescore.
 
 ## Appendix A. Setup
 
@@ -385,6 +383,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 | Run manifest hash | `5ce0a965…7e83`, the same on every P0, B2.a and B2.b record |
 | Holdout hash | `7e9cf917…a87`. The published question folder has the same hash |
 | Published questions | b2 3ba062fc, `docs/b2/questions/`: the scored and dev question files and 48 answer schemas |
+| Final b2 commit | 7171d03, CI green. `docs/b2/write-up.md` and `docs/b2/handoff.md` are final there |
 | Second-model check | claude-sonnet-5-5, 5 questions, 3 runs on each arm, run manifest hash `eae38afe…45c2` |
 
 ## Appendix B. Go rules
@@ -440,5 +439,10 @@ A section counts only if it passes these rules.
 | 10:56:01Z | C-12 done: 45 of 45 ok, $4.24, 0 rule breaks. Phase 7 is Complete, and the write-up, C-13, starts |
 | 10:58:03Z | daz rules the B2 scores frozen. Under scope ruling R10 the lead commits the 40 questions and keys |
 | 11:06:53Z | Questions and keys pushed on b2 at 3ba062fc, 50 files under `docs/b2/questions/`. The folder hash matches the run manifest |
+| 11:17:40Z | daz rules that the write-up cites this report's 38-question headline by reference. A tagged-command rerun without CQ19 was denied, and it is post-B2 backlog |
+| 11:21Z | C-13 write-up done at b2 7531891, with quick's review fixes |
+| 11:23:25Z | Phase 8 is Complete, so every phase in the plan is Complete |
+| 11:24Z | C-14 hand-off done at b2 7171d03, the final commit, with CI green |
+| 11:27Z | The lead runs `launch.py stop` on daz's go. The lead and the watcher are stopped |
 
-**Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
+**Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz; the write-up `docs/b2/write-up.md` and hand-off `docs/b2/handoff.md` on b2 at 7171d03. The write-up carries the generated report's 39-question tables as the code-of-record view and cites this report for the 38-question headline. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
