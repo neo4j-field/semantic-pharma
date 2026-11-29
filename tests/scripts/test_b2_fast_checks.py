@@ -36,6 +36,8 @@ def test_fast_checks_slots_sit_in_b3_scratch_and_the_base_is_b3() -> None:
         assert f"docs/b3/{name}" in fc.NEVER_FENCED
         assert f"docs/b2/{name}" in fc.NEVER_FENCED
     assert {"docs/b3/briefs/", "docs/b3/inputs/"} <= set(fc.NEVER_FENCED)
+    assert "docs/plans/b3-plan.md" in fc.NEVER_FENCED
+    assert "docs/plans/fix-benchmarking-plan.md" in fc.NEVER_FENCED
 
 
 def test_no_slot_after_the_wait(tmp_path: Path) -> None:
@@ -98,7 +100,7 @@ def test_test_dir(path: str, expected: str | None) -> None:
 
 BRIEF = """# Brief eval-fix
 
-Owns these paths. See docs/b2/notes/eval.md, docs/plans/fix-benchmarking-plan.md
+Owns these paths. See docs/b2/notes/eval.md, docs/plans/b3-plan.md
 and docs/b2/approval.md. Log it in docs/b2/board.md, docs/b2/blocked.md,
 docs/b2/audit-log.md and docs/b2/briefs/x.md. Read docs/b2/inputs/x/data.csv.
 Notes live under docs/b2. The b3 records: docs/b3/approval.md,
@@ -119,7 +121,7 @@ FENCE_CASES = [
     ("tests/pharma_eval/test_runner.py", False),
     ("tests/pharma_evalx/test_runner.py", True),
     ("docs/b2/notes/eval.md", False),
-    ("docs/plans/fix-benchmarking-plan.md", True),
+    ("docs/plans/b3-plan.md", True),
     ("docs/b2/approval.md", True),
     ("docs/b2/board.md", True),
     ("docs/b2/blocked.md", True),

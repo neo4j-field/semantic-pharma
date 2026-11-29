@@ -1,6 +1,6 @@
 # Agent rules for B3
 
-These rules apply to every session in the B3 worktree: the lead, every builder, reviewer, question author and key checker. The plan is `docs/plans/fix-benchmarking-plan.md` and the proposal is `docs/plans/fix-benchmarking.md`. The operator approved both once, with the setup files pinned in `docs/b3/approval.md`.
+These rules apply to every session in the B3 worktree: the lead, every builder, reviewer, question author and key checker. The plan is `docs/plans/b3-plan.md`. The operator approved it once, with the setup files pinned in `docs/b3/approval.md`.
 
 ## Key requirements
 

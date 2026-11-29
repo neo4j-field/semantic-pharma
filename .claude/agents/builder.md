@@ -14,7 +14,7 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 
 ## Key requirements
 
-- **Keep the plan current:** Only the lead edits the plan, `docs/plans/fix-benchmarking-plan.md`. Never edit it. If the work needs more or less than the brief says, stop and say so in your report, because that changes the scope.
+- **Keep the plan current:** Only the lead edits the plan, `docs/plans/b3-plan.md`. Never edit it. If the work needs more or less than the brief says, stop and say so in your report, because that changes the scope.
 - **Keep the implementation simple and in scope:** Build only what the brief names. Write the least code that meets its acceptance rules. A maintained library or stock tool beats hand-written code. Each acceptance rule gets one test, and edge cases of one rule go in one table-driven test. A review fix extends an existing test. Add no option, flag, setting, abstraction or process code the brief does not name. Bash is at most a thin wrapper that calls Python.
 
 ## Your worktree
