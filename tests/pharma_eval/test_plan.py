@@ -12,7 +12,6 @@ import yaml
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.plan import (
-    Phase,
     Plan,
     cap_stop,
     finished_ids,
@@ -23,6 +22,7 @@ from pharma_eval.agent.plan import (
 )
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import Arm, RunRecord, append_run
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 
 from .scores_fixtures import _record
 
@@ -53,10 +53,6 @@ def _plan(
 
 def _questions(root: Path) -> list[Question]:
     return list(load_questions(root / "eval/questions/questions.yaml").questions[:8])
-
-
-def _phase0(tmp_path: Path) -> Phase:
-    return _plan(tmp_path).phases[0]
 
 
 @pytest.mark.parametrize(
@@ -92,17 +88,22 @@ def test_plan_file_is_validated(
     p0, b2a = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
     assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
-    assert (b2a.name, b2a.arms, b2a.cap_usd) == (
-        "B2a",
-        [Arm.WAREHOUSE, Arm.NEO4J],
-        60.5,
-    )
+    assert (b2a.name, b2a.cap_usd) == ("B2a", 60.5)
+    assert b2a.arms == [Arm.WAREHOUSE, Arm.NEO4J]
+
+
+@pytest.mark.parametrize(
+    ("edit", "want"),
+    [({}, DEFAULT_CONFIG / "harness.yaml"), ({"harness": "h.yaml"}, Path("h.yaml"))],
+)
+def test_plan_harness(tmp_path: Path, edit: dict[str, str], want: Path) -> None:
+    assert _plan(tmp_path, lambda p: p.update(edit)).harness == want
 
 
 def test_section_order_is_seeded_with_each_question_back_to_back(
     root: Path, tmp_path: Path
 ) -> None:
-    phase = _phase0(tmp_path)
+    phase = _plan(tmp_path).phases[0]
     runs = planned_runs(phase, _questions(root))
     assert [r.run_id for r in runs] == [
         r.run_id for r in planned_runs(phase, _questions(root))
@@ -125,11 +126,8 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
 
 
 def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
-    runs = [
-        run
-        for phase in _plan(tmp_path).phases
-        for run in planned_runs(phase, _questions(root))
-    ]
+    phases = _plan(tmp_path).phases
+    runs = [r for p in phases for r in planned_runs(p, _questions(root))]
     assert len(runs) == 2 * 8 * 3 + 4 * 2
     assert len({r.run_id for r in runs}) == len(runs)
     for r in runs:
@@ -139,7 +137,7 @@ def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> N
 def test_resume_runs_only_the_planned_runs_without_a_finished_record(
     root: Path, tmp_path: Path
 ) -> None:
-    planned = planned_runs(_phase0(tmp_path), _questions(root))
+    planned = planned_runs(_plan(tmp_path).phases[0], _questions(root))
     runs_path = tmp_path / "runs.jsonl"
     for index, infra in ((0, None), (2, "InfraError: down"), (5, None)):
         append_run(runs_path, _record(planned[index].run_id, infra=infra))
@@ -159,7 +157,7 @@ def test_phase_stops_at_its_cap(
     tmp_path: Path, costs: tuple[float, ...], stops: bool
 ) -> None:
     """The same check refuses a phase at its start and stops it while it runs."""
-    reason = cap_stop(_phase0(tmp_path), _costs(*costs))
+    reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs))
     if not stops:
         assert reason is None
     else:
