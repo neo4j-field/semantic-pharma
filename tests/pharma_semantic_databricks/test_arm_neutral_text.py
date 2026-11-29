@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.prompts import DATABRICKS_SUFFIX
+from pharma_eval.agent.prompts import system_prompt
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.tool_contract import ARM_N_TOOLS as CONTRACT_TOOLS
 
@@ -50,9 +50,7 @@ def _strings(value: Any) -> Iterator[str]:
 
 def _arm_d_text(compiled: Path) -> dict[str, list[str]]:
     """The text each compiled file gives arm D, by file name."""
-    out: dict[str, list[str]] = {
-        "DATABRICKS_SUFFIX": [DATABRICKS_SUFFIX],
-    }
+    out: dict[str, list[str]] = {"arm D prompt": [system_prompt("databricks")]}
     for path in sorted((compiled / "sql").glob("*.sql")):
         out[path.name] = SQL_TEXT.findall(path.read_text())
     for path in (

@@ -50,7 +50,11 @@ src/pharma_eval/scoring/answer_schema.py
 src/pharma_eval/scoring/cli.py
 src/pharma_eval/scoring/scoring_files.py
 src/pharma_eval/scoring/scores.py
+src/pharma_eval/agent/manifest.py
+pyproject.toml
 ```
+
+The last two paths were added at 2026-11-29T02:35Z under Return 1. In `pyproject.toml`, change only the one `ignore_imports` line that ruling names. `wp/s-section-scope` now owns the `wp/s-prompt-shape` test files and the rest of `src/pharma_eval/agent/`, so leave them alone.
 
 **Test file owners, 2026-11-29T02:07Z:** Three branches are open in `tests/pharma_eval/` at once. `wp/s-section-scope` owns `test_plan.py`, `test_bench.py` and `test_scores_report.py`. `wp/s-prompt-shape` owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files. This branch may touch any other file there. Pay for new lines under the pinned eval budgets with cuts in your own files, each keeping its behavior and message text.
 
@@ -75,6 +79,13 @@ size estimate: 320 changed lines. Stop and report at 400.
 - **Never guess:** Do not add a regex for one more answer wording. Only the one parse in rule 1 is allowed.
 - **No live call:** The tests use simulated records and synthetic values. Nothing calls a model or a warehouse. The lead runs the offline rescore after the merge.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks.
+- **Return 1, 2026-11-29T02:35Z:** The tip cdebe91 is not reviewed yet. The lead rules on the two stops.
+  - **Merge first:** Run `git merge b2` now, as the lead asks, because b2 holds the `wp/s-prompt-shape` code.
+  - **Rule 4, build it:** Add one named exception to the `scoring-arm-neutral` contract's `ignore_imports` in `pyproject.toml`: `pharma_eval.scoring.route -> pharma_semantic.databricks.metric_specs`. Give it a one-line comment, as the existing two have. It is allowed because `metric_specs.py` imports only the standard library and holds committed SQL specs, not arm runtime code. The rule helps arm fairness, because arm D's metric view reads are undercounted today. Import nothing else from `pharma_semantic`. If the import pulls in anything outside the standard library, stop and report.
+  - **Rule 7, build it:** Add a `--manifest <path>` option to each `pharma-score` subcommand that takes `--schemas`. It is required there. S-7 names this check, and an optional flag could skip it. Load the file with the existing manifest model in `src/pharma_eval/agent/manifest.py`, and hash with its `holdout_sha256`. Update the existing CLI test calls that need it. `scripts/live/bench.py` passes its arguments through, so it does not change.
+  - **Budgets:** The pinned budgets stay. Pay for the new lines with cuts in your own files, as before. Rules 4 and 7 add source lines, which gives the 1.2 ratio room for their tests.
+  - **Return check:** Run `ci_wait.py ... --checked <the sha of your b2 merge commit>`, because that is the merge the lead asked for.
+  - Rule 9 counting empty SQL text as unparsed is fine. Rule 1's stderr line tested with rule 9 is fine.
 
 ## Key requirements
 

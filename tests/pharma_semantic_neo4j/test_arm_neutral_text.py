@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.prompts import NEO4J_SUFFIX
+from pharma_eval.agent.prompts import system_prompt
 from pharma_semantic.neo4j import cypher, tools
 from pharma_semantic.neo4j.model import LoadPlan
 
@@ -83,7 +83,7 @@ def test_no_arm_n_tool_text_names_arm_d() -> None:
     assert queries
     assert not _findings(iter(queries))
     assert not _findings(_code_strings())
-    assert not _findings(iter([NEO4J_SUFFIX]))
+    assert not _findings(iter([system_prompt("neo4j")]))
 
 
 def test_the_scan_sees_each_kind_of_arm_d_mention() -> None:

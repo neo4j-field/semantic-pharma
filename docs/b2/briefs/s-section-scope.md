@@ -41,7 +41,20 @@ src/pharma_eval/bench.py
 src/pharma_eval/scoring/report.py
 src/pharma_eval/agent/runner.py
 eval/plans/b2.yaml
+src/pharma_eval/agent/
+src/pharma_eval/records.py
+src/pharma_eval/questions.py
+tests/pharma_eval/test_loop_runner.py
+tests/pharma_eval/test_tools.py
+tests/pharma_eval/test_infra.py
+tests/pharma_eval/test_harness_tools.py
+tests/pharma_eval/_gateway_fakes.py
+tests/pharma_eval/test_llm_gateway.py
+tests/pharma_eval/test_llm_gateway_auth.py
+tests/pharma_eval/test_llm_gateway_cli.py
 ```
+
+The paths after `eval/plans/b2.yaml` were added at 2026-11-29T02:35Z, for cuts only, under Return 1. `src/pharma_eval/agent/manifest.py` is not yours, because `wp/s-score-normalize` owns it.
 
 **Test file owners, 2026-11-29T02:07Z:** Three branches are open in `tests/pharma_eval/` at once. This branch owns `test_plan.py`, `test_bench.py` and `test_scores_report.py`, plus `tests/scripts/test_live_bench.py`. `wp/s-prompt-shape` owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files. `wp/s-score-normalize` owns the rest. Pay for new lines under the pinned eval budgets with cuts in your own files, each keeping its behavior and message text.
 
@@ -65,6 +78,14 @@ size estimate: 300 changed lines. Stop and report at 400.
 - **Resume cap:** The resume's cap is the $50 reserve, as daz ruled. It is an extra cap on top of the section's own cap.
 - **No live call:** The tests use simulated records and fakes. Nothing calls a model or a warehouse.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks.
+- **Return 1, 2026-11-29T02:35Z:** The tip 80ecd27 is 36 eval source lines and 45 eval test lines over the budgets. The budgets are pinned in `docs/b2/approval.md`, so they do not rise.
+  - **Merge first:** Run `git merge b2` now, as the lead asks, because b2 holds the `wp/s-prompt-shape` code.
+  - **Cut paths:** `wp/s-prompt-shape` has merged. Its test files, the rest of `src/pharma_eval/agent/` except `manifest.py`, and `records.py` and `questions.py` are now yours, for cuts only, as in the paths block. Each cut keeps its behavior, its checks and its message text, and the report names each one.
+  - **Kinds of cut:** In source, joining wrapped lines, folding a docstring and removing dead lines are all allowed. In tests, prefer whole-line deletions that remove no check, such as comments, section markers and docstring lines, because a joined line counts as an added test line under the 1.2 ratio. Merging tests that cover different rules is not allowed.
+  - **Resume after an infra stop:** This is the gap you found, and it is a bug in rule 3. Under `--resume`, the infra count, its limit and the in-a-row check use only the records this call writes, as the reserve cap does. Add one row to the rule 3 table for it.
+  - **Runner docstring:** Fix the line that says a restart reruns the runs whose last attempt failed, so it matches bench now.
+  - **Return check:** Run `ci_wait.py ... --checked <the sha of your b2 merge commit>`, because that is the merge the lead asked for.
+  - The other follow-ups stand as reported. The untestable `>=`, the reserve stop wording and rule 3's G2 test place need no change.
 
 ## Key requirements
 

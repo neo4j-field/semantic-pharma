@@ -8,10 +8,11 @@ from typing import Any
 
 import pytest
 
+from pharma_eval.agent import config as agent_config
 from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import _registries, print_record
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.cli import print_record
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.fakes import (
@@ -25,7 +26,7 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
-from pharma_eval.agent.prompts import system_prompt, user_message
+from pharma_eval.agent.prompts import FINAL_ANSWER, system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
@@ -71,13 +72,34 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
     assert (run.stop_reason, run.model_turns, len(llm.requests)) == ("max_turns", 3, 3)
 
 
-def test_prompts_carry_date_and_role() -> None:
-    for name in ("warehouse", "databricks", "neo4j"):
-        prompt = system_prompt(name, "2026-10-01")
-        assert all(t in prompt for t in ("2026", "pharma_demo", "supply_demo.dbo"))
-        assert "T-SQL" not in prompt and "no cross-database join" not in prompt
+def _arm_prompts(root: Path) -> list[tuple[str, str]]:
+    arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
+    base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
+    out, genie = [], lambda *_: ToolResult(None)
+    for arm, reg in _registries(arms, list(arms), base, genie).items():
+        tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
+        out.append((system_prompt(arms[arm].prompt, "2031-01-15"), tools))
+    return out
+
+
+def test_every_arm_prompt_has_one_shape_with_date_and_role(root: Path) -> None:
+    prompts = _arm_prompts(root)
+    assert all(f"\nTools:{tools}\n\n" in prompt for prompt, tools in prompts)
+    [shell] = {prompt.replace(tools, "", 1) for prompt, tools in prompts}
+    assert shell.endswith(FINAL_ANSWER) and shell.count("Finish with") == 1
+    assert all(t in shell for t in ("2031-01-15", "pharma_demo", "supply_demo.dbo"))
+    assert "decline it and offer the compliant alternative" in shell
+    assert not any("T-SQL" in p or "no cross-database join" in p for p, _ in prompts)
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message and "What is X?" in message
+
+
+@pytest.mark.parametrize(
+    "word", ["start", "first", "prefer", "only", "before", "carefully"]
+)
+def test_no_tool_paragraph_holds_a_hint_word(root: Path, word: str) -> None:
+    words = " ".join(tools for _, tools in _arm_prompts(root)).lower().split()
+    assert word not in {w.strip(".,:;()") for w in words}
 
 
 class FailingLLM:
