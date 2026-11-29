@@ -474,7 +474,7 @@ class DatabricksTools:
             objects = [o.strip() for o in tool_input["objects"]]
             names = [".".join(_name_parts(o)).lower() for o in objects]
             facts = self._execute(context_sql(names, self.domain_tags), ctx, meta)
-        except (ToolInputError, *self.error_types) as exc:
+        except (ToolInputError,) + self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
         described = []
         for obj, name in zip(objects, names, strict=True):
