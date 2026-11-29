@@ -44,7 +44,7 @@ SHARED_VALUE = "shared-answer"
 HOLD_VALUES = ("zqvault-secret", "98765")
 G_VALUE = "4321"
 HOLD_LABEL = "quartz harbour ledger"
-LEAKS = (*HOLD_VALUES, G_VALUE, HOLD_LABEL, HOLD_Q, HOLD_CHECK)
+LEAKS: tuple[str, ...] = (*HOLD_VALUES, G_VALUE, HOLD_LABEL, HOLD_Q, HOLD_CHECK)
 LEAKS += ("violet capsule order total",)
 
 EVAL_YAML = f"""\

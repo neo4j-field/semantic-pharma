@@ -165,8 +165,8 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     phase = {"name": "p0", "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
     phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
-    doc = {"manifest": "m.json", "questions": ["q.yaml"], "holdout_dir": "h"}
-    doc |= {"holdout_questions": [], "phases": [phase]}
+    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
+    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
     (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
     schemas = _schema_files(tmp_path / "s", {r.question_id for r in SAMPLED})
     first, second = tmp_path / "first", tmp_path / "second"
@@ -193,7 +193,7 @@ FOUR = [_fact("v", "value", 4217), _fact("s", "set", ["LOT-ZZ1"])]
 FOUR += [_fact("r", "ranked_list", ["LOT-ZZ2", "LOT-ZZ3"]), _fact("b", "boolean", True)]
 KEYED = {"v": 4217, "s": ["LOT-ZZ1"], "r": ["LOT-ZZ2", "LOT-ZZ3"], "b": True}
 TYPES = ["value", "set", "ranked_list", "boolean"]
-T15 = [({}, "1.000"), ({"s": []}, "0.500"), (None, "")]
+T15 = [({"s": ["LOT-ZZ1"]}, "1.000"), ({"s": ["LOT-ZZ9"]}, "0.500"), (None, "")]
 
 
 @pytest.mark.parametrize(("second", "share"), T15, ids=["agree", "set differs", "none"])
