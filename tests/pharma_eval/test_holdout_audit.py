@@ -86,9 +86,6 @@ class Inputs:
     messages: str = ""
 
 
-CLEAN = Inputs()
-
-
 def _files(results: Path, record: RunRecord, inputs: Inputs) -> None:
     transcript: dict[str, object] = {"system": inputs.system}
     transcript |= {"question": inputs.question, "messages": [inputs.messages]}
@@ -102,9 +99,9 @@ def _files(results: Path, record: RunRecord, inputs: Inputs) -> None:
         (results / rel).write_text(text)
 
 
-def _batch(tmp_path: Path, inputs: Inputs = CLEAN, eval_run: bool = True) -> list[str]:
-    """A clean batch: one eval run, if eval_run, and one holdout run, scored and
-    reported. inputs are the eval run's recorded fields."""
+def _batch(tmp_path: Path, inputs: Inputs = Inputs(), mixed: bool = True) -> list[str]:
+    """A clean batch: one eval run and one holdout run, scored and reported.
+    inputs are the eval run's recorded fields. Without mixed, it has no eval run."""
     (tmp_path / "eval.yaml").write_text(EVAL_YAML)
     (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     key = _write_key(tmp_path / "eval_key.json", {"Q1": {"value": SHARED_VALUE}})
@@ -114,7 +111,8 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN, eval_run: bool = True) -> lis
     results = tmp_path / "B1"
     q1 = _record(EVAL_ID, qid="Q1")
     h1 = replace(_record(HOLD_ID, qid="H1"), holdout=True)
-    _rewrite_runs(results, *(records := [q1, h1] if eval_run else [h1]))
+    for record in (records := [q1, h1] if mixed else [h1]):
+        append_run(results / "runs.jsonl", record)
     _files(results, q1, inputs)
     _files(results, h1, Inputs(question=HOLD_Q, messages=UNSCANNED))
     fact = {"name": "n", "type": "boolean", "tolerance": "exact", "key": True}
@@ -139,13 +137,16 @@ def _run(
     monkeypatch.chdir(Path(args[2]).parent)
     code = score_main(args)
     out = capsys.readouterr()
-    assert not [leak for leak in LEAKS if leak in out.out + out.err]
+    for leak in LEAKS:
+        assert leak not in out.out + out.err
     return code, out.out, out.err
 
 
 def _edit_scores(results: Path, run_id: str, column: str, value: str) -> None:
     rows = read_scores(results / "scores.csv")
-    rows = [r | {column: value} if r["run_id"] == run_id else r for r in rows]
+    for row in rows:
+        if row["run_id"] == run_id:
+            row[column] = value
     with (results / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -153,24 +154,24 @@ def _edit_scores(results: Path, run_id: str, column: str, value: str) -> None:
 
 
 def _rewrite_runs(results: Path, *records: RunRecord) -> None:
-    (results / "runs.jsonl").unlink(missing_ok=True)
+    (results / "runs.jsonl").unlink()
     for record in records:
         append_run(results / "runs.jsonl", record)
 
 
-@pytest.mark.parametrize(("question", "eval_run"), PASSES)
+@pytest.mark.parametrize(("question", "mixed"), PASSES)
 def test_a_clean_batch_passes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     question: str,
-    eval_run: bool,
+    mixed: bool,
 ) -> None:
     # A shared key value and the public question's shingles are not holdout-only.
-    args = _batch(tmp_path, Inputs(question=question), eval_run)
+    args = _batch(tmp_path, Inputs(question=question), mixed)
     code, out = _run(args, capsys, monkeypatch)[:2]
     assert (code, out.splitlines()[-1]) == (0, "PASS")
-    assert (NO_EVAL_RUNS in out) is not eval_run
+    assert (NO_EVAL_RUNS in out) is not mixed
 
 
 def test_tool_output_and_agent_messages_are_not_scanned(
@@ -221,7 +222,6 @@ B1["holdout_key.json"] = "golden/holdout_answers.json"
 
 
 def _unflagged(drop: slice) -> Setup:
-
     def setup(t: Path, args: list[str]) -> None:
         for name, rel in B1.items():
             (t / "eval" / rel).parent.mkdir(parents=True, exist_ok=True)
