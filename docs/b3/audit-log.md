@@ -60,6 +60,9 @@
 - 2026-11-29T15:18Z Merged `op/b3-stage-mypy-o2`: reviewed and merged tip `7b8005dc`, APPROVED round 0, CI 46277206516, now `b3` `fdb45b23`. Full mypy is clean on 366 files.
 - 2026-11-29T15:18Z BLK-3 closed after the operator's `settings.local.json` Read rules. Phase 3 diagnosis started. The backlog's BLK-2 tags are cleared.
 - 2026-11-29T15:21Z Merged `op/b3-arms-config-dir` as `912b98cc`: reviewed tip `0b830af7`, APPROVED in round 0, merged tip `d362ec9b` after one asked `git merge b3`, CI 46277649504 green, +37 -37. The seed list item Arms is done.
+- 2026-11-29T15:30Z O2 stage-end full run 46278333973 green on `4972396c`. Stage O2 written.
+- 2026-11-29T15:30Z Ruling: backlog 11 (`genie-error-sql`) is dropped with no merge. The fast check's test ratio and the eval budgets block it, and item 4's query-history fill covers its runs. This is a scope cut.
+- 2026-11-29T15:30Z B2 diagnosis written, `docs/b3/b2-diagnosis.md`. It waits for seq's review.
 
 ## Later
 
@@ -87,3 +90,4 @@
   - `test_scores_report.py` builds `Runner` by position, so the next new `Runner` field could break it again.
   - Package `eval` tests are at 7273 lines against a budget of 2300.
 - 2026-11-29T15:13Z A known gap from the O2 stage mypy: on a branch, nothing type checks `src/` outside the kit folders either. `report.py:342` passed the branch checks and failed only in full mypy. Each `src/pharma_eval` brief now asks for a file-level `uv run mypy <touched file>`.
+- 2026-11-29T15:30Z From `genie-error-sql`: a failed Genie result fetch still drops the SQL from `meta.sql`, so the run record has no Genie statement for that call. The fix is on the unpushed local branch `op/b3-genie-error-sql` at `1f536721`. In package `eval`, the net-zero budget and the 1.2 test ratio together block a small fix that needs a new test, because cuts count as added lines.

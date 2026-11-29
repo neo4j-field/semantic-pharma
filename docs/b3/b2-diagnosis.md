@@ -1,0 +1,130 @@
+# B2 diagnosis: why the layers tie
+
+Written 2026-11-29T15:27Z by the B3 lead for Phase 3 of `docs/plans/b3-plan.md`. seq reviews it. It holds no question text, no keys and no SQL. Questions are named by ID only.
+
+## Sources
+
+All sources are in the B2 tree, read only, at the B2.b freeze of 2026-11-29T10:58:03Z.
+
+- `eval/results/b2/scores.csv`: one row per run, 234 runs over B2.a (`r1`) and B2.b (`r2`). Each run is cited below by its `run_id`, such as `b2_W_CQ01_r1`.
+- `eval/results/b2/report.md` and `docs/b2/write-up.md`: the tables cited by number.
+- `eval/results/b2/transcripts/b2_<arm>_<Q>_r<n>.json`: the final answer only, for the runs named under each hypothesis.
+
+**Check on the tally:** The per-question tally below gives strict means of W 51/78 = 0.654, D 55/78 = 0.705 and N 55/78 = 0.705. That is Table 1 exactly. It also gives D minus W 4 wins, 34 ties and 1 loss, and N minus W 4, 33 and 2, as Table 2 does.
+
+**Not read:** The B2 keys were not read in this pass, so no verdict below rests on a key value. The record field `sql_origins` shows where each run's data SQL came from. Statement text was not compared.
+
+## Per-question results
+
+Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run. Arm N made exactly 1 layer call on every run, and all of its data SQL was written by the agent. D SQL gives the origins in `sql_origins` beyond the agent's own SQL: `genie`, `cert` for a certified query, or `-` for agent SQL only. `call` marks a run that called Genie and got no SQL back.
+
+### Arms differ: 7 questions
+
+| Q | Skill | W | D | N | D calls | D SQL |
+|---|---|---|---|---|---|---|
+| CQ01 | S3 | 0,0 | 1,1 | 1,1 | 3,2 | -, genie |
+| GQ05 | C6 | 0,0 | 1,0 | 1,1 | 2,2 | cert, cert |
+| GQ11 | C5 | 0,0 | 0,0 | 1,0 | 5,4 | -, - |
+| GQ20 | S6 | 1,0 | 1,1 | 1,1 | 2,3 | -, - |
+| GQ24 | C4 | 1,0 | 1,1 | 0,0 | 1,2 | -, - |
+| CQ10 | C6 | 0,1 | 0,0 | 0,1 | 2,2 | -, - |
+| GQ19 | C5 | 1,1 | 1,1 | 1,0 | 4,3 | call, - |
+
+### Every arm fails both runs: 9 questions
+
+| Q | Skill | D calls | D SQL | Note |
+|---|---|---|---|---|
+| CQ02 | C2 | 4,4 | genie, cert and genie | partial credit on some runs |
+| CQ12 | C2 | 2,2 | cert, cert | partial credit; on the write-up's shared-knowledge overlap list |
+| CQ17 | C2 | 2,2 | cert, - | partial credit; on the overlap list |
+| CQ19 | C5 | 3,3 | -, - | rated ambiguous, high; out of the 38-question headline |
+| GQ02 | C3 | 5,3 | genie, genie | partial credit on most runs |
+| GQ10 | S3 | 3,2 | genie, genie | fact score 0 on all 6 runs |
+| GQ14 | S4 | 2,2 | genie, genie | fact score 0 on all 6 runs; POL-GOV-04 hits on W and D |
+| GQ15 | C6 | 5,3 | genie, call | rated ambiguous, low |
+| GQ17 | C1 | 0,0 | -, - | fact score 0 on all 6 runs |
+
+### Every arm right both runs: 23 questions
+
+| Q | Skill | D calls | D SQL |
+|---|---|---|---|
+| CQ05 | C1 | 1,2 | -, - |
+| CQ06 | C5 | 2,2 | -, - |
+| CQ07 | S1 | 1,1 | -, - |
+| CQ09 | C3 | 3,3 | call, call |
+| CQ11 | S4 | 1,2 | cert, cert |
+| CQ13 | C4 | 1,1 | -, - |
+| CQ15 | S2 | 3,4 | genie, genie |
+| CQ16 | C1 | 2,1 | -, - |
+| CQ18 | S6 | 4,2 | genie, genie |
+| CQ20 | S3 | 3,3 | genie, genie |
+| CQ22 | C3 | 0,0 | -, - |
+| CQ23 | S1 | 0,0 | -, - |
+| CQ24 | C4 | 3,2 | -, - |
+| GQ01 | S2 | 0,0 | -, - |
+| GQ03 | S1 | 2,2 | -, - |
+| GQ04 | C1 | 2,1 | -, - |
+| GQ06 | S5 | 2,2 | -, - |
+| GQ07 | C4 | 2,1 | genie, - |
+| GQ09 | C2 | 3,2 | cert, cert |
+| GQ13 | C3 | 2,2 | genie, genie |
+| GQ18 | S7 | 2,2 | -, - |
+| GQ21 | S2 | 1,5 | -, genie |
+| GQ22 | C2 | 2,1 | cert, cert |
+
+## Did a layer call change the final SQL?
+
+- **Arm D, layer SQL used:** Arm D's data came from Genie or a certified query on 31 of 78 runs. On 4 of the 7 questions where arms differ, D used only its own SQL on both runs.
+- **Arm D, where layer SQL decided the result:** A layer SQL run beat arm W's runs on only 2 questions. `b2_D_CQ01_r2` used Genie SQL. `b2_D_GQ05_r1` used a certified query. The same certified route on `b2_D_GQ05_r2` scored partial, as W did.
+- **The Genie split is a question effect:** Table 23 gives arm D runs with `genie_ask` a strict 0.583, against 0.759 without it. The tally shows why. Ten of the 24 Genie runs are on the 9 questions every arm fails, and all 10 score 0. The other 14 Genie runs all score 1. So Genie did not lower scores. The agent called it more often on the hard questions.
+- **Arm N:** The agent wrote every data statement. The final answers show where the layer's knowledge changed the SQL and where it only confirmed it:
+  - `b2_W_CQ01_r1` combined a deprecated archive table with the current table. It scored 0, and W logged POL-GOV-04 deprecated hits on both CQ01 runs. Both layer arms left that table out and scored 1 on both runs. This is the clearest case of layer knowledge changing the SQL.
+  - On `b2_N_GQ14_r1` and `b2_N_GQ10_r1`, the answer cites the layer's approved metric and data rules. Each still gives the same result as the W run of the same question. Here the layer confirmed what the model already did.
+
+## Hypotheses
+
+### 1. Most questions do not need the layer, because arm W solves them from the raw schema
+
+**Verdict: held.**
+
+- Arm W is right on both runs of 24 of 39 questions: the 23 all-right questions plus GQ19.
+- On 32 of 39 questions every arm gets the same score on both runs. The layer makes no difference there: 23 all right and 9 all wrong.
+- A layer beats W on only 5 questions: CQ01, GQ05, GQ11, GQ20 and GQ24. Only CQ01 and GQ05 show a gap on both runs.
+- The question files tag 13 questions `w_answerable: false`. Arm W still scores 0.538 on them, against 0.654 for D and 0.731 for N. This is write-up Table 10.
+
+### 2. Both layers deliver the same knowledge, so the agent writes the same SQL on both
+
+**Verdict: held for the knowledge and the outcome. Unclear for the SQL text.**
+
+- D and N get the same score on 34 of 39 questions. This is Table 2, D minus N, with 2 wins, 34 ties and 3 losses.
+- Two of the 5 differences come from scoring, not from the layers:
+  - `b2_D_GQ24_r1` and `b2_N_GQ24_r1` give the same figures in their final answers. D scored 1 and N scored 0. GQ24 is the only question in Table 21, and the sealed review rated it ambiguous, low.
+  - `b2_N_GQ19_r2` is one of the 4 B2.b runs with an unread fact, per the write-up's scoring disclosures.
+- Table 24 lists the same open knowledge items on both platforms: roles, teams, platforms, standards and 4 `warehouse_metadata` tables. Neither layer covers them.
+- The data SQL was not compared statement by statement. Arm D's routes differ from arm N's: 2.17 against 1.00 layer calls per run in Table 22, and 31 D runs with layer SQL. So the SQL text is unclear, but the routes end at the same result.
+
+### 3. The questions every arm fails lack the needed knowledge in both layers, or have a key or wording problem
+
+**Verdict: held in part. A key or wording problem is likely for 3 questions and rated for 2. The other 4 are unclear.**
+
+- **GQ10, GQ14 and GQ17:** Every run on every arm scored a fact score of 0. On GQ17, the final answers of `b2_W_GQ17_r1`, `b2_D_GQ17_r1` and `b2_N_GQ17_r1` agree with each other. On GQ14 and GQ10, the W and N final answers of `r1` agree. Three tool sets reach the same answer and the key rejects it. That points to the key or the wording, not to a knowledge gap. Arm W has no layer, so a layer gap cannot explain W's miss.
+- **CQ19 and GQ15:** The fresh sealed review rated CQ19 ambiguous, high and GQ15 ambiguous, low.
+- **CQ02, CQ12, CQ17 and GQ02:** These earn partial credit on some runs, with fact scores from 0.25 to 0.75. CQ12 and CQ17 are on the write-up's shared-knowledge overlap list. Telling a knowledge gap from a key problem here needs the keys, which this pass did not read.
+- No record links a Table 24 knowledge gap to one of the 9 questions.
+
+### 4. The model is strong enough to make up for a missing layer
+
+**Verdict: held for the main model. Unclear for a weaker model.**
+
+- Arm W, with no layer, scores 0.538 on the 13 questions the authors tagged as needing one. See hypothesis 1.
+- On the sampled GQ10 and GQ14 runs, arm N had the approved definitions and arm W did not. Both reached the same result.
+- Write-up Table 18 ran `claude-sonnet-5-5` on 5 questions. W, D and N all scored 0.800, and the main model's figures were 0.800, 0.800 and 0.700. Five questions are too few to show whether a weaker model needs the layer more.
+
+## What this means for Phase 4
+
+These points feed the Phase 4 design. They are not new scope.
+
+- **Questions:** A layer can only win where the raw schema misleads the model. CQ01 is the one clean case of that in B2. New questions should need knowledge the warehouse cannot show, and the authors' `w_answerable` tag needs a check against a W dry run.
+- **Keys:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. A key check on such patterns belongs before the scored runs.
+- **Scoring:** GQ24 shows that two equal answers can score differently. The relaxed-parse rescore, backlog item 26, measures part of this.
+- **Genie routing:** Genie's lower strict score comes from the questions it was called on. Phase 4 should not read Table 23 as a Genie quality result.

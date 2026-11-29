@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T15:18Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. The O2 stage mypy fix `stage-mypy-o2` merged at `fdb45b23`. BLK-3 closed at 15:18Z, and the diagnosis started. Phase 4 not started; it waits for the diagnosis.
+**Progress, 2026-11-29T15:30Z:** Stage O2 done, with full run 46278333973 green. `arms-config-dir` (item 10) merged at `912b98cc`. Item 11 closed with no merge. The B2 diagnosis is written and waits for seq. Item 26 is next. Earlier, at 15:18Z: Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. The O2 stage mypy fix `stage-mypy-o2` merged at `fdb45b23`. BLK-3 closed at 15:18Z, and the diagnosis started. Phase 4 not started; it waits for the diagnosis.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -161,6 +161,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T15:18Z:** In progress, now for both the fixes and the diagnosis. BLK-3 is closed: the user added Read rules for the B2 records, and the lead's Read of the B2 audit log worked. B2.b is scored. The diagnosis started. Backlog item 26, the O-16 relaxed-parse rescore, is open. Its result goes to quick as a disclosure item only.
 
+**Status update, 2026-11-29T15:30Z:** In progress. Stage O2 ended with a green full run, 46278333973. The diagnosis is written and waits for seq's review. Backlog item 11 closed with no merge. Next is item 26, the relaxed-parse rescore.
+
 **Checklist:**
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
@@ -175,7 +177,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - **Leak scan:** The leak scan skips dropped questions. *Done 2026-11-29T14:48Z in `leak-scan-dropped`, merged as `68ad35c6`.*
   - **Key check:** The key check gets its own entry point. *Done 2026-11-29T14:55Z in `key-check-entry`, merged as `bac02ef2`: `deploy_layers.py --key-check-only`.*
   - **Arms:** `arms.yaml` gets a dry run. *Done 2026-11-29T15:21Z in `arms-config-dir`, merged as `912b98cc` (reviewed tip 0b830af7, merged tip d362ec9b), net zero lines in `eval`. The dry run reads `arms.yaml` from `--config-dir`.*
-  - **Genie error envelope:** The Genie error envelope carries `meta.sql`.
+  - **Genie error envelope:** The Genie error envelope carries `meta.sql`. *Closed 2026-11-29T15:30Z with no merge, a lead scope cut. The fix cannot pass the fast check's test ratio inside the net-zero `eval` budget. Item 4's query-history fill already gives route rows to runs whose Genie fetch failed. The gap is under Later.*
   - **`.gitignore`:** It covers `eval/results/p0/` and `eval/results/b2/`.
   - **Governance file:** Setup writes `40_governance.sql`, and a check confirms its snapshot.
   - **The `next` marker:** `next` keeps the marker until the resume succeeds.
@@ -186,7 +188,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - Both layers deliver the same knowledge, so the agent writes the same SQL on both.
   - The questions every arm fails lack the needed knowledge in both layers, or have a key or wording problem.
   - The model is strong enough to make up for a missing layer.
-  seq reviews the diagnosis.
+  seq reviews the diagnosis. *Written 2026-11-29T15:30Z. Verdicts: H1 held; H2 held for the knowledge and the outcome, unclear for the SQL text; H3 held in part; H4 held for the main model, unclear for a weaker one. It waits for seq's review.*
 - [ ] **Each fix:** Each fix is one branch of about 400 changed lines at most, with a failing test first, one review, and green light or docs CI before the merge. The full suite runs at the stage end.
 
 **Completion criteria:**

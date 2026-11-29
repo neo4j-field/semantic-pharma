@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-genie-error-sql | Phase 3, backlog 11 (Genie error SQL) | docs/b3/briefs/genie-error-sql.md | src/pharma_eval/agent/genie.py | Briefed; builder starts after the b3 push run is green | | 0 |
+| op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py | Briefed; builder starts after the b3 push run is green | | 0 |
 
 Totals: not measured yet.
 
@@ -166,3 +166,12 @@ Totals: not measured yet.
   - The O2 stage-end full run is dispatched again once the `b3` push run is green.
   - The B2.b records are at the B2 tree's `eval/results/b2/`, named in B2's `docs/b2/steps.md`. The lead reads `report.md` there with Read for the diagnosis.
 - 2026-11-29T15:21Z `genie-error-sql` brief written (backlog 11). Rulings: `ask` returns the error envelope itself, with the failed query's SQL as a `StatementStamp.failed` statement; it stops at the first failed fetch; the model sees the same error text. `genie.py` is not pinned. Estimate 60 lines.
+- 2026-11-29T15:30Z The O2 stage-end full run 46278333973 on `4972396c` is green. Stage file `docs/b3/stages/stage-O2.md` written.
+- 2026-11-29T15:30Z `genie-error-sql` stopped before its push at `1f536721`. The fast check is NOT CLEAN. The eval line budgets grew by 6 source and 54 test lines, and the test ratio failed with 55 test lines added for 14 source lines, cap 1.2.
+  - The builder found no honest cut. Its counts: 0 exit 3s, 0 denied calls, 0 `git merge b3` commits.
+  - Ruling: drop the branch and close backlog 11 with no branch, a scope cut. A run whose Genie fetch fails has `genie_calls > 0` and no Genie SQL. So `genie_missing` in `scores.py` is true, and item 4's query-history fill already gives it route rows. The ratio and budgets stay as they are. Loosening the fast check is not the lead's call to make on its own.
+  - The local branch `op/b3-genie-error-sql` stays, unpushed, as the record of the fix. The builder's worktree is removed. The gap goes under Later.
+  - Ruling for every later `eval` brief: the size estimate must fit the test ratio too. A small fix adds test rows to an existing table test rather than a new test.
+- 2026-11-29T15:30Z The B2 diagnosis `docs/b3/b2-diagnosis.md` is written. H1 held, H2 held for knowledge and outcome but unclear for SQL text, H3 held in part, and H4 held for the main model. It needs seq's review, which goes through the operator: toq, please pass it to seq. Phase 3 stays In progress meanwhile.
+- 2026-11-29T15:30Z `relaxed-parse` brief written (backlog 26). It adds a `relaxed` column, a `relaxed <run_id> <fact>` stderr list with no value text, and a report section. Estimate 260 changed lines with cuts.
+  - Ruling: the rescore of the B2 records is not in the branch. The guard refuses any Bash call that names the B2 tree, so after the merge the lead gives toq the `pharma-score` command to run there. Its output goes to quick as a disclosure only.
