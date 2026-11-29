@@ -37,8 +37,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
-from pharma_eval.agent.cost import Usage, cost_usd
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, Principal
+from pharma_eval.agent.cost import Usage, call_cost, cost_usd
 from pharma_eval.agent.infra import InfraError, error_text
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.loop import AgentRun, run_agent
@@ -85,13 +85,17 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
 
 @dataclass
 class _Metered:
-    """The model client, summing its answered calls' usage for an attempt that fails."""
+    """The model client, summing its answered calls' usage for an attempt that fails,
+    and their prices, each on its own usage."""
 
     llm: LLMClient
+    prices: Prices
     usage: Usage = field(default_factory=Usage)
+    cost: float = 0.0
 
     def create(self, **request: Any) -> LLMResponse:  # noqa: ANN401
         self.usage.add((response := self.llm.create(**request)).usage)
+        self.cost += call_cost(response.usage, self.prices)
         return response
 
 
@@ -198,7 +202,7 @@ class Runner:
         fatal: LLMRequestError | None = None
         try:
             run = run_agent(
-                llm=(llm := _Metered(self.llm)),
+                llm=(llm := _Metered(self.llm, prices := self.harness.prices)),
                 registry=registry,
                 system=system,
                 user=user_message(question.role, question.question),
@@ -217,7 +221,9 @@ class Runner:
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error", usage=llm.usage)
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
-        record = self._record(spec, principal, started_at, run, infra_error, stem)
+        # A long tier prices each call on its own card, never the summed usage.
+        cost = cost_usd(run.usage, prices) if prices.long_context is None else llm.cost
+        record = self._record(spec, principal, started_at, run, infra_error, stem, cost)
         self._write(spec, record, run, system, start_event, principal.application_id)
         return record, fatal
 
@@ -229,6 +235,7 @@ class Runner:
         run: AgentRun,
         infra_error: str | None,
         stem: str,
+        cost: float,
     ) -> RunRecord:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
@@ -257,7 +264,7 @@ class Runner:
             sql_errors=sum(1 for c in sql_calls if c.is_error),
             genie_calls=len(genie_calls),
             genie_sql_statements=stmts,
-            cost_usd=round(cost_usd(run.usage, self.harness.prices), 4),
+            cost_usd=round(cost, 4),
             compute_usd=None,
             final_answer=run.answer,
             transcript_path=f"transcripts/{stem}.json",

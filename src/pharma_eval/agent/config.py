@@ -44,6 +44,10 @@ EnvRequirement = tuple[str, ...]
 """Environment variable names of which at least one must be set. Most hold one."""
 
 
+LONG_PROMPT_TOKENS = 100_000
+"""A call whose prompt is longer is priced on the long_context card, if any."""
+
+
 @dataclass(frozen=True)
 class Prices:
     """USD per million tokens."""
@@ -52,6 +56,13 @@ class Prices:
     output: float = 20.0
     cache_read: float = 0.20
     cache_write: float = 5.0
+    long_context: Prices | None = None
+
+    def for_prompt(self, tokens: int) -> Prices:
+        """The card for a call whose prompt holds this many input tokens."""
+        if self.long_context is not None and tokens > LONG_PROMPT_TOKENS:
+            return self.long_context
+        return self
 
 
 @dataclass(frozen=True)
@@ -178,6 +189,8 @@ def _retries(value: Any) -> int:
 
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
+    prices = dict(data.get("prices", {}))
+    long = prices.pop("long_context", None)
     return HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
@@ -185,7 +198,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         max_tokens=int(data.get("max_tokens", 16000)),
         thinking_display=str(data.get("thinking_display", "summarized")),
         llm=LLMSettings(**data.get("llm", {})),
-        prices=Prices(**data.get("prices", {})),
+        prices=Prices(**prices, long_context=None if long is None else Prices(**long)),
         databricks=dict(data.get("databricks", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),

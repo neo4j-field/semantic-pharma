@@ -60,7 +60,7 @@ def test_a_runs_cost_sums_its_calls_own_prices(
     a, b = (replace(tool_response(tool_use("x", {})), usage=u) for u in calls)
     llm = ScriptedLLM([a, replace(text_response(""), usage=calls[1]), a, b])
     who = load_principals(root / "eval/config/principals.yaml")
-    arm = {Arm.WAREHOUSE: ""}, {Arm.WAREHOUSE: ToolRegistry()}
+    arm = {Arm.WAREHOUSE: "warehouse"}, {Arm.WAREHOUSE: ToolRegistry()}
     runner = Runner(tmp_path, HAIKU, *arm, who, llm, "2026-10-01")
     qs = load_questions(root / "eval/questions/questions.yaml")
     runs = [RunSpec("B1", Arm.WAREHOUSE, qs.by_id(q), 1) for q in ("Q1", "Q2")]
