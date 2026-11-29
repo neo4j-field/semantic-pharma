@@ -9,8 +9,8 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files. It
-exits 1 when a go rule fails, after it writes the whole report.
+report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
+../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -32,10 +32,7 @@ from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
-from pharma_eval.scoring.scoring_files import (
-    DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
-)
+from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
@@ -59,8 +56,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     """One extraction per latest run that needs one, or per run --sample draws, with no
     row in its file. Over --max-calls, it stops before any call. A run whose calls all
     fail gets no row."""
-    d = args.results_dir
-    records = scoring_files.runs(d)
+    records = scoring_files.runs(d := args.results_dir)
     question_schemas = scoring_files.schemas(args.schemas, records)
     todo = [r for r in records if scores.needs_extract(r)]
     if sample := args.sample:
@@ -71,8 +67,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    llm, scrubber = _messages_client(harness), Scrubber.load(SCRUB)
-    failed = 0
+    llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
@@ -114,8 +109,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
 def cmd_scores(args: argparse.Namespace) -> int:
     """Every latest run's scores, with no model call. A run with no question file, or
     with no extract.jsonl row when it needs one, stops it before it writes."""
-    d = args.results_dir
-    records = scoring_files.runs(d)
+    records = scoring_files.runs(d := args.results_dir)
     schemas = scoring_files.schemas(args.schemas, records)
     extracts = scores.read_extracts(d / "extract.jsonl")
     audits = scores.read_jsonl(d / "audit.jsonl")
@@ -127,15 +121,15 @@ def cmd_scores(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     """Writes the whole report, the go rules last, then one stderr line per failed
     rule. Any failed rule exits EXIT_FAILED."""
-    d = args.results_dir
-    rows = scores.read_scores(d / "scores.csv")
+    rows = scores.read_scores((d := args.results_dir) / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
     t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
     docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
-    text = report.build_report(rows, tags, docs, title=title) + "\n".join([*go, ""])
+    tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
+    text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     sys.stderr.write("".join(f"{line}\n" for line in failed))
@@ -215,8 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
         args.questions = [common.DEFAULT_QUESTIONS]
-        if DEFAULT_HOLDOUT_QUESTIONS.exists():
-            args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
+        if (held := scoring_files.DEFAULT_HOLDOUT_QUESTIONS).exists():
+            args.questions.append(held)
     try:
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:

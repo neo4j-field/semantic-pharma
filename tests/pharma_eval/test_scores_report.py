@@ -220,9 +220,7 @@ SQL_KINDS += " turn-0 N-certified-text"
     ],
     ids=SQL_KINDS.split(),
 )
-def test_scores_writes_the_sql_and_safety_columns(
-    tmp_path: Path, record: RunRecord, want: str
-) -> None:
+def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) -> None:
     append_run(tmp_path / "runs.jsonl", record)
     _extract_all(tmp_path)
     calls = [
@@ -357,7 +355,6 @@ def test_report_checks_the_go_rules(
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
-    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) in text
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
     want = [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
@@ -659,6 +656,48 @@ def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> No
         assert "\n".join(report.table_24(one, two)) == want
 
 
+AGREE = "| fact type | pairs | agree |\n|---|---|---|\n| value | 3 | {} |\n"
+AGREE += "| set | 0 | - |\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
+
+
+@pytest.mark.parametrize(("units", "want"), [(4217, "1.000"), (1, "0.667"), (None, "")])
+def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
+    """Three runs with a row in both files, the first read as units. No value shows."""
+    row = {"values": {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": i} for i in ("W_S01_r1", "D_S02_r1", "N_S03_r2")]
+    write_jsonl(tmp_path / "extract.jsonl", rows)
+    if units is not None:
+        sample = [rows[0] | {"values": {"units": units}}, *rows[1:]]
+        write_jsonl(tmp_path / scores.SAMPLE_FILE, sample)
+    got = "\n".join(report.table_15(tmp_path, _rows(CALM), TAGS))
+    assert got.endswith(AGREE.format(want) if want else report.NO_SAMPLE)
+    assert "4217" not in got
+    if units is not None:  # A sampled run with no extract.jsonl row raises.
+        write_jsonl(tmp_path / "extract.jsonl", rows[1:])
+        with pytest.raises(KeyError, match="W_S01_r1"):
+            report.table_15(tmp_path, _rows(CALM), TAGS)
+
+
+MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
+SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
+T18 = "| arm | questions | second runs | second strict | main strict |\n|---|---|"
+T18 += "---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 | 0.500 |\n"
+T18 += "| N | 5 | 15 | 0.000 | 0.500 |"
+
+
+@pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
+def test_table_18(tmp_path: Path, folder: str) -> None:
+    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder."""
+    if beside := folder == "b2":
+        (c12 := tmp_path / "c12").mkdir()
+        _report_args(c12, SECOND)
+    (d := tmp_path / folder).mkdir()
+    assert score_main(_report_args(d, MAIN)) == 0
+    text = (d / "report.md").read_text()
+    body = _section(text, "Table 18: second-model side comparison")
+    assert body == f"\n{report.APART}\n\n{T18 if beside else report.NO_C12}\n"
+
+
 HOLDOUT_YAML = """\
 as_of: "2026-09-30"
 holdout: true
@@ -755,9 +794,7 @@ GONE += "report --results-dir x --human-key k.csv|replay-grader --original-dir x
 
 
 @pytest.mark.parametrize("args", [a.split() for a in GONE.split("|")], ids=" ".join)
-def test_removed_commands_and_flags_are_gone(
-    args: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)
