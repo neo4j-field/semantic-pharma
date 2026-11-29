@@ -149,6 +149,7 @@ QUOTES += [("ranked_list", [], "", False), ("set", [4217, "Q-BETA"], "4,217", Tr
 QUOTES += [("set", ["Q-BETA", "Q\N{EN DASH}ALPHA"], "Q-BETA, Q-ALPHA", True)]
 QUOTES += [("ranked_list", ["Plant Zeta", "Q-ALPHA"], "Zeta; Q-ALPHA", True)]
 QUOTES += [("ranked_list", ["Q-ALPHA", "Q-GAMMA"], "Q-ALPHA", False)]
+QUOTES += [("set", ["plant zeta", "q-alpha"], "", True)]
 
 
 @pytest.mark.parametrize(("kind", "value", "quote", "holds"), QUOTES)

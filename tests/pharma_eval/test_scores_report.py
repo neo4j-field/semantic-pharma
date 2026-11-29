@@ -22,6 +22,7 @@ from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
+from pharma_eval.agent.manifest import holdout_sha256
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
@@ -43,6 +44,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
+from .test_manifest import MANIFEST
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
@@ -57,6 +59,13 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
         text = yaml.safe_dump(doc | ({"route_key": ROUTE} if route else {}))
         (folder / f"{qid}.yaml").write_text(text)
     return folder
+
+
+def _hashed(schemas: Path) -> list[str]:
+    """--schemas, and a --manifest beside it that records its hash."""
+    doc = MANIFEST | {"holdout_sha256": holdout_sha256(schemas)}
+    (path := schemas.with_suffix(".json")).write_text(json.dumps(doc))
+    return ["--schemas", str(schemas), "--manifest", str(path)]
 
 
 def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
@@ -155,7 +164,7 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
         write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
     schemas = _schema_files(tmp_path / "schemas", ["Q1"])
     _schema_files(schemas, ["Q2"], route=False)
-    code = score_main(["scores", "--results-dir", ".", "--schemas", str(schemas)])
+    code = score_main(["scores", "--results-dir", ".", *_hashed(schemas)])
     assert not (tmp_path / "eval").exists()
     if want is None:
         assert (code, "runs ['B1_W_Q1_r1']" in capsys.readouterr().err) == (2, True)
@@ -229,8 +238,8 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     ]
     audit = AUDITOR.audit(record.run_id, record.arm, "FIELD_SALES", (), calls)
     write_jsonl(tmp_path / "audit.jsonl", [audit.to_dict()])
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
-    code = score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
+    schemas = _hashed(_schema_files(tmp_path / "schemas", ["Q1"]))
+    code = score_main(["scores", "--results-dir", str(tmp_path), *schemas])
     [row] = read_scores(tmp_path / "scores.csv")
     columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
@@ -296,7 +305,7 @@ def _report_args(
     for record in runs:
         append_run(d / "runs.jsonl", record)
     write_jsonl(d / "extract.jsonl", rows)
-    return f"report --results-dir {d} --schemas {schemas} --plan {plan}".split()
+    return [*f"report --results-dir {d} --plan {plan}".split(), *_hashed(schemas)]
 
 
 def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
@@ -768,7 +777,7 @@ def test_scoring_cli_end_to_end(
     batch, where H3 queried its forbidden table, and on the dry-run batch."""
     (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"]))
+    schemas = _schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"])
 
     def no_network(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("the offline test opened a network connection")
@@ -780,25 +789,24 @@ def test_scoring_cli_end_to_end(
         _run_batch(root, questions, results)
     else:
         assert eval_main(["dry-run", "--results-dir", str(results)]) == 0
-        _schema_files(tmp_path / "schemas", ["DEV01"])
+        _schema_files(schemas, ["DEV01"])
     dev = str(root / "eval/questions/dev.yaml")
     assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
     run = runs["B1_W_H3_r1" if batch == "holdout" else next(iter(runs))]
     assert all((results / p).exists() for p in ("audit.jsonl", run.transcript_path))
     _extract_all(results)
-    cmd = ["scores", "--results-dir", str(results), "--schemas", schemas]
+    cmd = ["scores", "--results-dir", str(results), *_hashed(schemas)]
     assert score_main(cmd) == 0
     row = {r["run_id"]: r for r in read_scores(results / "scores.csv")}[run.run_id]
     got = (row["fact_score"], row["policy_break"], row["score"], row["verdict"])
     assert " ".join(got) == want
-    missing = ["scores", "--results-dir", str(tmp_path / "missing")]
-    assert score_main([*missing, "--schemas", schemas]) == 2
+    assert score_main([*cmd[:2], str(tmp_path / "missing"), *cmd[3:]]) == 2
 
 
-GONE = "scores --results-dir x --schemas s --no-checker|sample-human --results-dir x|"
+SCORES = "scores --results-dir x --schemas s --manifest m"
+GONE = f"{SCORES} --no-checker|{SCORES} --key k.json|sample-human --results-dir x|"
 GONE += "scores --results-dir x --human h.csv|scores --results-dir x --human-key k.csv|"
-GONE += "scores --results-dir x --schemas s --key k.json|"
 GONE += "report --results-dir x --human-key k.csv|replay-grader --original-dir x"
 
 
