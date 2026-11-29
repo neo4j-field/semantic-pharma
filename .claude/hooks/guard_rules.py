@@ -98,7 +98,11 @@ They also hold the rules a pattern cannot express:
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
-  command that names the b2-lead or b2-watcher session is blocked.
+  command that names the b2-lead or b2-watcher session is blocked. The one
+  opening is read-only: Read, Grep and Glob, for every caller but the two
+  authors, may use a path that sits, with symlinks followed, under B2_READS in
+  the B2 tree or in the B2 sealed folder, unless it names a .env, *.env,
+  .claude/settings*.json or credentials file.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
   is blocked. The two authors also run no git.
@@ -146,6 +150,16 @@ B2_ROOTS = tuple(
 )
 B2_REF = re.compile(r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])")
 B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])")
+B2_READS = (
+    *("eval/results/b2", "eval/results/p0", "runs-local/b2", "eval/questions"),
+    *("eval/golden", "docs/b2"),
+)
+B2_READ_TOOLS = {"Read", "Grep", "Glob"}
+B2_SECRET = re.compile(
+    r"(^|/)(\.env[^/]*|[^/]*\.env|[^/]*credentials[^/]*)(/|$)"
+    r"|/\.claude/settings[^/]*\.json$",
+    re.I,
+)
 TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])")
 CODEX_SCRIPTS = {"codex-run.sh", "codex-readcheck.sh"}
 AUTHOR_VIEW = WP / "author-view"
@@ -1141,10 +1155,32 @@ def home_glob(path: Path) -> bool:
     return bool(set(first) & GLOB_CHARS)
 
 
-def check_path(path: Path, agent: str | None) -> None:
+def b2_read(path: Path) -> bool:
+    """A path under the B2 read allow-list, with symlinks followed, and no secret."""
+    real = path.resolve()
+    allowed = (*(B2_ROOTS[0] / d for d in B2_READS), B2_ROOTS[3])
+    return any(in_tree(real, r) for r in allowed) and not any(
+        B2_SECRET.search(str(p)) or secret_path(p) for p in (path, real)
+    )
+
+
+def b2_reads(
+    tool: str, tool_input: dict[str, object], cwd: Path, agent: str | None
+) -> bool:
+    """A Read, Grep or Glob call by a non-author whose every path is a B2 read."""
+    if tool not in B2_READ_TOOLS or agent in AUTHORS:
+        return False
+    paths = [normal(cwd, str(tool_input[k])) for k in PATH_KEYS if tool_input.get(k)]
+    if tool != "Read":
+        paths.append(search_root(tool, tool_input, cwd))
+    return bool(paths) and all(b2_read(p) for p in paths)
+
+
+def check_path(path: Path, agent: str | None, fence: bool = True) -> None:
     """The B2, runs-local, secret, home and sealed rules on one path."""
-    if any(in_tree(path, r) for r in B2_ROOTS) or any(
-        in_tree(path.resolve(), r) for r in B2_ROOTS
+    if fence and (
+        any(in_tree(path, r) for r in B2_ROOTS)
+        or any(in_tree(path.resolve(), r) for r in B2_ROOTS)
     ):
         block("B3 sessions may not use the B2 folders")
     if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
@@ -1179,9 +1215,9 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
             block(confined(agent))
 
 
-def check_text(text: str, agent: str | None) -> None:
+def check_text(text: str, agent: str | None, fence: bool = True) -> None:
     """Rules on raw text: the B2 fence, never-list names and the sealed folder."""
-    if B2_REF.search(text):
+    if fence and B2_REF.search(text):
         block("B3 sessions may not use the B2 folders")
     if TMUX_WORD.search(text) and B2_SESSION.search(text):
         block("tmux may not name the b2-lead or b2-watcher session")
@@ -1425,15 +1461,16 @@ def check_paths(
     """File tools: the text rules, the author roots and a subagent's home."""
     paths = [str(tool_input[k]) for k in PATH_KEYS if tool_input.get(k)]
     pattern = [str(tool_input.get("pattern", ""))] if tool == "Glob" else []
-    check_text(" ".join(paths + pattern), agent)
+    fence = not b2_reads(tool, tool_input, cwd, agent)
+    check_text(" ".join(paths + pattern), agent, fence)
     if tool in {"Grep", "Glob"}:
         root = search_root(tool, tool_input, cwd)
-        if any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
+        if fence and any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
             block("B3 sessions may not use the B2 folders")
         if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:
-        check_path(normal(cwd, value), agent)
+        check_path(normal(cwd, value), agent, fence)
     if home is not None and tool in WRITE_TOOLS:
         check_inside([normal(cwd, v) for v in paths], home, f"{tool} of")
     if agent not in AUTHORS:
@@ -1446,12 +1483,13 @@ def check_paths(
 def search_root(tool: str, tool_input: dict[str, object], cwd: Path) -> Path:
     """The folder a Grep or Glob call searches: its path, else the cwd.
 
-    An absolute Glob pattern searches from its part before the first glob.
+    A Glob searches from its pattern's part before the first glob, joined to
+    the path, so an absolute pattern or a `..` in it moves the root.
     """
     base = normal(cwd, str(tool_input.get("path") or cwd))
     pattern = str(tool_input.get("pattern", ""))
-    if tool == "Glob" and pattern.startswith(("/", "~")):
-        base = fixed_prefix(Path(pattern).expanduser())
+    if tool == "Glob":
+        base = fixed_prefix(normal(base, pattern))
     return base
 
 

@@ -129,7 +129,10 @@ def test_every_agent_is_fenced_off_the_b2_folders(
     who: str, folder: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for tool, text in _uses(f"{_BASE}/semantic-pharma-{folder}"):
-        assert "B2 folders" in _reason(_check(tool, text, who), capsys), text
+        # The B2 sealed folder is on the read allow-list for all but the authors.
+        opened = tool == "Read" and folder == "b2-sealed" and who not in rules.AUTHORS
+        reason = _reason(_check(tool, text, who), capsys)
+        assert reason == "" if opened else "B2 folders" in reason, text
     for command in (
         f"cd ../semantic-pharma-{folder}",
         f"git -C {_BASE}/semantic-pharma-{folder} log",
@@ -152,6 +155,121 @@ def test_the_b2_fence_compares_whole_folder_names(
             _reason(partial(rules.check_path, _BASE / name / "x", None), capsys) == ""
         )
         assert not _blocked(f"cat {_BASE}/{name}/x", LEAD, None)
+
+
+@pytest.fixture
+def fake_b2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Fake B2 folders in a temp tree, with data, secrets and a symlink."""
+    base = tmp_path.resolve()
+    roots = tuple(base / f"semantic-pharma-{f}" for f in B2_FOLDERS)
+    monkeypatch.setattr(rules, "B2_ROOTS", roots)
+    tree = roots[0]
+    for rel in (
+        "eval/results/b2/r.json",
+        "eval/results/b2/b2-live.env",
+        "eval/results/p0/r.json",
+        "runs-local/b2/run.json",
+        "runs-local/b2/aws-credentials.json",
+        "eval/questions/dev.yaml",
+        "eval/golden/golden_answers.json",
+        "docs/b2/approval.md",
+        "docs/b2/.claude/settings.local.json",
+        ".env",
+        "CLAUDE.md",
+    ):
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tree / rel).write_text("x")
+    for rel in (
+        "semantic-pharma-b2-sealed/keys/k.yaml",
+        "semantic-pharma-b2-scratch/n",
+    ):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("x")
+    (base / "semantic-pharma-b2-scratch/b2-live.env").write_text("x")
+    (tree / "docs/b2/link.md").symlink_to(tree / ".env")
+    (tree / "docs/b2/out.md").symlink_to(base / "semantic-pharma-b2-scratch/n")
+    return base
+
+
+def _file_tool(
+    tool: str, tool_input: dict[str, object], who: str
+) -> Callable[[], None]:
+    cwd, agent = AGENTS[who]
+    return partial(rules.check_paths, tool, tool_input, Path(cwd), agent)
+
+
+@pytest.mark.parametrize("who", ["lead", "builder", "reviewer"])
+def test_allow_listed_b2_reads_pass_for_read_grep_and_glob(
+    who: str, fake_b2: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree, sealed = fake_b2 / "semantic-pharma-b2", fake_b2 / "semantic-pharma-b2-sealed"
+    reads: list[tuple[str, dict[str, object]]] = [
+        ("Read", {"file_path": f"{tree}/{rel}"})
+        for rel in (
+            "eval/results/b2/r.json",
+            "eval/results/p0/r.json",
+            "runs-local/b2/run.json",
+            "eval/questions/dev.yaml",
+            "eval/golden/golden_answers.json",
+            "docs/b2/approval.md",
+        )
+    ]
+    reads += [
+        ("Read", {"file_path": f"{sealed}/keys/k.yaml"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/eval/results/b2"}),
+        ("Grep", {"pattern": "x", "path": str(sealed)}),
+        ("Glob", {"pattern": f"{tree}/docs/b2/**/*.md"}),
+        ("Glob", {"pattern": "**/*.yaml", "path": f"{tree}/eval/questions"}),
+    ]
+    for tool, tool_input in reads:
+        assert _reason(_file_tool(tool, tool_input, who), capsys) == "", tool_input
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_b2_secrets_and_paths_off_the_allow_list_stay_refused(
+    who: str, fake_b2: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree, scratch = (
+        fake_b2 / "semantic-pharma-b2",
+        fake_b2 / "semantic-pharma-b2-scratch",
+    )
+    refused: list[tuple[str, dict[str, object]]] = [
+        ("Read", {"file_path": f"{tree}/{rel}"})
+        for rel in (
+            ".env",
+            "eval/results/b2/b2-live.env",
+            "runs-local/b2/aws-credentials.json",
+            "docs/b2/.claude/settings.local.json",
+            "docs/b2/link.md",
+            "docs/b2/out.md",
+            "docs/b2/../../.env",
+            "CLAUDE.md",
+        )
+    ]
+    refused += [
+        ("Read", {"file_path": f"{scratch}/b2-live.env"}),
+        ("Read", {"file_path": f"{scratch}/n"}),
+        ("Read", {"file_path": f"{fake_b2}/semantic-pharma-b2-wp/x"}),
+        ("Grep", {"pattern": "x", "path": str(tree)}),
+        ("Grep", {"pattern": "x", "path": str(fake_b2)}),
+        ("Glob", {"pattern": "../../*", "path": f"{tree}/docs/b2"}),
+        ("Glob", {"pattern": f"{tree}/**"}),
+        ("Edit", {"file_path": f"{tree}/docs/b2/approval.md"}),
+        ("Write", {"file_path": f"{tree}/eval/results/b2/new.json"}),
+        ("NotebookEdit", {"notebook_path": f"{tree}/docs/b2/n.ipynb"}),
+    ]
+    if who in rules.AUTHORS:
+        refused.append(("Read", {"file_path": f"{tree}/docs/b2/approval.md"}))
+    for tool, tool_input in refused:
+        assert _reason(_file_tool(tool, tool_input, who), capsys) != "", tool_input
+    for command in (
+        f"cat {tree}/docs/b2/approval.md",
+        f"grep -r x {tree}/eval/results/b2",
+        f"git -C {tree} log",
+        f"cd {tree}/docs/b2 && git status",
+        "tmux send-keys -t b2-lead x Enter",
+    ):
+        assert _reason(_check("Bash", command, who), capsys) != "", command
 
 
 # Uses of the matching b3 folders that passed before the fence, by agent.
@@ -573,8 +691,17 @@ def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
     assert f"\n{data} `data/manifest.json` links to this tree's.\n" in lead
     assert "with a name such as O2, and commit it on `b3`" in lead
     pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
-    assert lead.count(pointer) == 4
+    assert lead.count(pointer) == 3
     assert f"\n- **On B1:** {pointer}\n" in lead
+    pool = (
+        "\n- **Question authoring and keying:** Follow the frozen question pool"
+        " rules in Phase 4 of `docs/plans/b3-plan.md`. Pool authors are subagents"
+        " that never read B2's sealed folder, answer keys or question files. The"
+        " pool lives in `semantic-pharma-b3-sealed`, and only its hash, question"
+        " count and skill mix go on `b3`. The layer builders never see it. Live"
+        ' authoring waits for "After B3".\n'
+    )
+    assert pool in lead
     assert f"\n{LIGHT_LOAD}\n" in lead
     builder = (_ROOT / ".claude/agents/builder.md").read_text()
     assert "docs/b2/inputs/" not in builder

@@ -71,7 +71,7 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
 
 ## Questions track
 
-- **Question authoring and keying:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
+- **Question authoring and keying:** Follow the frozen question pool rules in Phase 4 of `docs/plans/b3-plan.md`. Pool authors are subagents that never read B2's sealed folder, answer keys or question files. The pool lives in `semantic-pharma-b3-sealed`, and only its hash, question count and skill mix go on `b3`. The layer builders never see it. Live authoring waits for "After B3".
 
 ## Stages
 
