@@ -35,6 +35,10 @@ Write the fixture tests first, then the code.
    - The eval source line count should not rise. If it must, give the net change in the report, and the lead logs it for the payback after B2.b.
    - The fast check caps test lines added at 1.2 per source line added.
    - `scripts/live/` does not change, and nothing under `semantic/` changes.
+7. **Schemas hash:** Before it scores, `pharma-score` hashes the `--schemas` folder with `holdout_sha256` from `src/pharma_eval/agent/manifest.py` and compares it with the `holdout_sha256` of the run manifest. On a mismatch it refuses with a `ConfigError` that names both hashes and the folder. Reuse the existing manifest loader. Write no new hash code. If `pharma-score` reads no manifest file today, stop and report before you add an option.
+8. **No B1 holdout default:** `pharma-score` no longer adds `DEFAULT_HOLDOUT_QUESTIONS` or `DEFAULT_HOLDOUT_KEY` when they exist. A run gets only the question and key files it is given. Remove the two defaults from `src/pharma_eval/scoring/scoring_files.py` and `cli.py`, and fix their help text.
+9. **Unparsed SQL count:** The scores step prints one stderr line per scores call, `sql unparsed: <n> of <total> statements`, where n counts the SQL texts that `_statements` in `compare.py` parses in neither dialect. The line holds no SQL. This is a by-product count for the lead, not a score.
+10. **Tests for rules 7 to 9:** One test each, in the existing scoring test files. Rule 7 covers a match and a mismatch. Rule 8 shows that a present `eval/questions/holdout.yaml` is not read. Rule 9 covers a statement that parses and one that does not.
 
 ## Paths
 
@@ -44,6 +48,8 @@ src/pharma_eval/scoring/extract.py
 src/pharma_eval/scoring/route.py
 src/pharma_eval/scoring/answer_schema.py
 src/pharma_eval/scoring/cli.py
+src/pharma_eval/scoring/scoring_files.py
+src/pharma_eval/scoring/scores.py
 ```
 
 ## Docs to update
@@ -58,11 +64,11 @@ src/pharma_eval/scoring/cli.py
 - `timeout 600 uv run pytest <each test file you change> < /dev/null`.
 - Push `wp/s-score-normalize` and run `uv run python scripts/b2/ci_wait.py wp/s-score-normalize <full 40-hex sha> --worktree <your full worktree path> < /dev/null` in the background. It must exit 0.
 
-size estimate: 250 changed lines. Stop and report at 400.
+size estimate: 320 changed lines. Stop and report at 400.
 
 ## Rulings already made
 
-- **Scope:** This branch covers daz's 02:00Z ruling on item S-1, points (1) to (4), settled with toq. It is not a layer change.
+- **Scope:** This branch covers daz's ruling on item S-1, received at 01:41:08Z, points (1) to (4), settled with toq. It also covers item S-7 from daz's ruling received at 01:42:48Z, which is rules 7 to 10 here. It is not a layer change.
 - **The unit field:** No fact has a declared unit today, so this branch adds `unit` with a default of none. Setting it on question files is a sealed question change. Only the lead does that, in the pre-tag fix round, on a daz ruling.
 - **Never guess:** Do not add a regex for one more answer wording. Only the one parse in rule 1 is allowed.
 - **No live call:** The tests use simulated records and synthetic values. Nothing calls a model or a warehouse. The lead runs the offline rescore after the merge.
