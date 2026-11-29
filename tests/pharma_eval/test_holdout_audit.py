@@ -236,6 +236,23 @@ def _put(rel: str, text: str = "") -> Setup:
     return lambda t, _: (t / rel).write_text(text) if text else (t / rel).unlink()
 
 
+OLD = {"eval.yaml": "questions/questions.yaml", "holdout.yaml": "questions/holdout.yaml"}
+OLD["holdout_key.json"] = "golden/holdout_answers.json"
+
+
+def _unflagged(drop: slice) -> Setup:
+    """Copies the batch files to the B1 default paths, then drops the flags in drop,
+    so a present eval/questions/holdout.yaml or holdout key is never read."""
+
+    def setup(t: Path, args: list[str]) -> None:
+        for name, rel in OLD.items():
+            (t / "eval" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (t / "eval" / rel).write_bytes((t / name).read_bytes())
+        del args[drop]
+
+    return setup
+
+
 H2_KEY = {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}}
 IDS = "only in the holdout questions {}, only in the holdout key {}"
 BAD_INPUTS: list[tuple[Setup, str]] = [
@@ -247,7 +264,8 @@ BAD_INPUTS: list[tuple[Setup, str]] = [
     (_put("B1/scores.csv"), "scores.csv does not exist"),
     (_put("B1/runs.jsonl"), "runs.jsonl does not exist"),
     (_put("holdout.yaml"), "holdout.yaml does not exist"),
-    (lambda _, a: (a.pop(), a.pop()), "needs the holdout key"),
+    (_unflagged(slice(9, 11)), "needs the holdout key"),
+    (_unflagged(slice(3, 7)), "no --questions file has holdout: true"),
     (_put("holdout.yaml", HOLDOUT_YAML + H2_YAML), IDS.format(["H2"], [])),
     (lambda t, _: _write_key(t / "holdout_key.json", H2_KEY), IDS.format([], ["H2"])),
 ]

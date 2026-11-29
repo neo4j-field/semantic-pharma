@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
 from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.cost import Usage
+from pharma_eval.records import ExecutedStatement
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue, load_answer_schema
 from pharma_eval.scoring.compare import score_run
+from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.scores import write_scores
+from pharma_semantic.shared.tool_contract import Platform
+
+from .scores_fixtures import _record
 
 
 def _fact(
@@ -67,6 +75,7 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
 EXTRA = [_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
 EXTRA += [_fact("tags", "set", [" Alpha", 2]), _fact("count", "value", 4217)]
 EXTRA += [_fact("either", "value", "Plant A", also="Plant B")]
+EXTRA += [_fact("lot", "value", "Q-12")]
 MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
 Case = tuple[str, KeyValue | None, bool]
 OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
@@ -75,12 +84,63 @@ OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
 OTHER += [("either", "Plant C", False), ("pair", ["Y", "X"], True)]
 OTHER += [("pair", ["Y"], False), ("units", None, False)]
+# An en dash, a minus sign and a full-width letter fold to the key's text.
+OTHER += [("lot", "Q–12", True), ("lot", "Q−12", True)]
+OTHER += [("lot", "Ｑ-12", True)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
 def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> None:
     facts = {f.name: s for s in (SCHEMA, MORE) for f in s.answer_schema}
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
+
+
+def _scores(tmp: Path, fact: dict[str, object], value: KeyValue, *sql: str) -> float:
+    """The fact score write_scores gives one run with this value and this SQL."""
+    sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
+    run, schema = replace(_record("R1"), executed_sql=sent), _schema([], fact)
+    extract = Extraction({str(fact["name"]): value}, (), 1, Usage())
+    path = tmp / "scores.csv"
+    [row] = write_scores(path, [run], {"Q1": (schema, None)}, {"R1": extract}, {})
+    return float(row["fact_score"])
+
+
+@pytest.mark.parametrize(
+    ("value", "key", "unit", "holds"),
+    [
+        (4217.4, 4217, None, True),
+        ("4217", 4217, None, True),
+        (" 4,217 ", 4217, None, True),
+        ("4,217 units", 4217, None, True),
+        ("12.5%", 12.5, "percent", True),
+        ("12.5%", 0.125, "fraction", True),
+        ("12.5%", 12.5, None, False),
+        ("4,217 of 5,000", 4217, None, False),
+        ("none given", 4217, None, False),
+    ],
+)
+def test_a_numeric_fact_parses_one_number(  # noqa: PLR0913, PLR0917
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    value: KeyValue,
+    key: float,
+    unit: str | None,
+    holds: bool,
+) -> None:
+    """A text value that holds no one number fails, and the scores step names its
+    run and fact, never its value."""
+    fact = _fact("units", "value", key, {"rel": 0.001}, unit=unit)
+    assert _scores(tmp_path, fact, value) == holds
+    err = capsys.readouterr().err
+    assert ("unparsed R1 units\n" in err, str(value) in err) == (not holds, False)
+
+
+def test_the_scores_step_counts_sql_that_parses_in_neither_dialect(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = "SELECT qty FROM supply_demo.dbo.purch_ord WHERE ("
+    _scores(tmp_path, FACTS[0], 100, READ, bad)
+    assert capsys.readouterr().err == "sql unparsed: 1 of 2 statements\n"
 
 
 @pytest.mark.parametrize(
