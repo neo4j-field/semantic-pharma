@@ -327,8 +327,8 @@ def audit_transcript(
     calls = calls_from_transcript(transcript)
     window = _window(transcript, slack) if history is not None else None
     if history is not None and window is not None:
-        names = (transcript.get("principal_id"), transcript.get("principal"))
-        ids = list(dict.fromkeys(str(n) for n in names if n))
+        who = (transcript.get("principal_id"), transcript.get("principal"))
+        ids = list(dict.fromkeys(str(n) for n in who if n))
         rows = history.statements(ids, *window)
         known = [s for c in calls for s in c.sql]
         calls += history_calls(rows, known, len(calls))

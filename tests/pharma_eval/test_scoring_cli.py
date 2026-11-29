@@ -14,8 +14,8 @@ from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import Tags, question_tags
-from pharma_eval.scoring.scores import SAMPLE_FILE, read_jsonl, write_jsonl
+from pharma_eval.scoring.report import SAMPLE_FILE, Tags, question_tags
+from pharma_eval.scoring.scores import read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
