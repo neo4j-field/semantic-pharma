@@ -270,8 +270,6 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
 
 
 class RecordingGenieClient(FakeGenieClient):
-    """A fake Genie client that keeps each message it was sent."""
-
     def __init__(self) -> None:
         super().__init__()
         self.sent: list[str] = []
