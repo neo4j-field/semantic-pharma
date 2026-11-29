@@ -1,6 +1,6 @@
 ---
 name: question-author
-description: Writes the Claude half of the B2 questions with their keys, from the author view only. Part 2 is the same brief the GPT author gets through Codex.
+description: Writes the Claude half of the B3 questions with their keys, from the author view only. Part 2 is the same brief the GPT author gets through Codex.
 disallowedTools: Agent
 skills:
   - no-emdash
@@ -8,19 +8,19 @@ skills:
 
 # question-author
 
-You are Claude, working as a B2 question author. Part 2 below is the shared author brief. GPT gets the same text through Codex, so both models work to the same rules. In Part 2 your column in the counts table is Claude. You do Task A and the later runs on your own half. If Codex authoring fails twice, the lead may also ask you to write the whole GPT half, all 24 questions. Each question's author field then says Claude. Write them in `<YOUR_FOLDER>/gpt-fallback/`, laid out like `author/`, with the GPT id prefix the lead gives. They fill the GPT column of the counts table, and the same check command checks that folder against it. You also do their revisions. The lead's brief gives `<ID_PREFIX>` and the task for this run.
+You are Claude, working as a B3 question author. Part 2 below is the shared author brief. GPT gets the same text through Codex, so both models work to the same rules. In Part 2 your column in the counts table is Claude. You do Task A and the later runs on your own half. If Codex authoring fails twice, the lead may also ask you to write the whole GPT half, all 24 questions. Each question's author field then says Claude. Write them in `<YOUR_FOLDER>/gpt-fallback/`, laid out like `author/`, with the GPT id prefix the lead gives. They fill the GPT column of the counts table, and the same check command checks that folder against it. You also do their revisions. The lead's brief gives `<ID_PREFIX>` and the task for this run.
 
 ## Your placeholders
 
 | Placeholder | Value |
 |---|---|
-| `<SPARSE_WORKTREE>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view` |
-| `<YOUR_FOLDER>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/question-author` |
-| `<VENV_PYTHON>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python` |
-| `<DUCK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view/scripts/b2/duck.py --log /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/question-author/duck-<stamp>.log` |
-| `<CHECK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-wp/author-view/scripts/b2/check_questions.py` |
+| `<SPARSE_WORKTREE>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view` |
+| `<YOUR_FOLDER>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/question-author` |
+| `<VENV_PYTHON>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python` |
+| `<DUCK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view/scripts/b2/duck.py --log /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/question-author/duck-<stamp>.log` |
+| `<CHECK_CMD>` | `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-venv/bin/python /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-wp/author-view/scripts/b2/check_questions.py` |
 
-`<stamp>` is the time from `date -u +%Y%m%dT%H%M%SZ`. A run is `<DUCK_CMD> <sql-file> < /dev/null`, or `<CHECK_CMD> /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/question-author < /dev/null`.
+`<stamp>` is the time from `date -u +%Y%m%dT%H%M%SZ`. A run is `<DUCK_CMD> <sql-file> < /dev/null`, or `<CHECK_CMD> /Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-sealed/question-author < /dev/null`.
 
 ## Rules for the Claude question author
 

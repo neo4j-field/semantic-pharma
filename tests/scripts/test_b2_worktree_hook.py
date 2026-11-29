@@ -1,7 +1,7 @@
 """Behavior of the B2 WorktreeCreate hook, .claude/hooks/make_worktree.py.
 
 Claude Code runs the hook when the lead starts a builder or a reviewer. The
-hook makes the subagent's worktree at WP/agent-<id>, detached at the b2 tip,
+hook makes the subagent's worktree at WP/agent-<id>, detached at the b3 tip,
 and prints only its path. Any refusal exits 1, so the subagent never starts.
 """
 
@@ -45,7 +45,7 @@ def _git(repo: Path, *args: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A repo whose b2 tip differs from main, with the hook pointed at it."""
+    """A repo whose b3 tip differs from main, with the hook pointed at it."""
     root = tmp_path / "lead"
     _git(tmp_path, "init", "-q", "-b", "main", str(root))
     _git(root, "config", "user.name", "t")
@@ -53,9 +53,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "a.txt").write_text("main\n")
     _git(root, "add", "a.txt")
     _git(root, "commit", "-q", "-m", "main")
-    _git(root, "switch", "-q", "-c", "b2")
-    (root / "a.txt").write_text("b2\n")
-    _git(root, "commit", "-q", "-am", "b2")
+    _git(root, "switch", "-q", "-c", "b3")
+    (root / "a.txt").write_text("b3\n")
+    _git(root, "commit", "-q", "-am", "b3")
     _git(root, "switch", "-q", "main")
     (root / "data").mkdir()
     (root / "data" / "manifest.json").write_text('{"tables": []}\n')
@@ -77,16 +77,16 @@ def _event(name: object) -> str:
     return json.dumps({"hook_event_name": "WorktreeCreate", "name": name, "cwd": "x"})
 
 
-def test_the_worktree_is_detached_at_the_b2_tip(
+def test_the_worktree_is_detached_at_the_b3_tip(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code, out, _ = _run(monkeypatch, capsys, _event("agent-a128ec7dcf97c4ea1"))
     path = hook.WP / "agent-a128ec7dcf97c4ea1"
     assert code == 0
     assert out == f"{path}\n"
-    assert _git(path, "rev-parse", "HEAD") == _git(repo, "rev-parse", "b2")
+    assert _git(path, "rev-parse", "HEAD") == _git(repo, "rev-parse", "b3")
     assert _git(path, "branch", "--show-current") == ""
-    assert (path / "a.txt").read_text() == "b2\n"
+    assert (path / "a.txt").read_text() == "b3\n"
     assert _git(repo, "branch", "--list", "wp/*") == ""
 
 
@@ -215,7 +215,7 @@ def test_an_existing_folder_is_refused(
 def test_a_git_failure_is_refused(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _git(repo, "branch", "-q", "-D", "b2")
+    _git(repo, "branch", "-q", "-D", "b3")
     code, out, err = _run(monkeypatch, capsys, _event("agent-a1"))
     assert (code, out) == (1, "")
     assert "git worktree add exited" in err
@@ -236,7 +236,7 @@ def test_bad_hook_input_is_refused(
 def test_the_hook_uses_the_guard_paths() -> None:
     fresh = _load("make_worktree")
     assert (fresh.LEAD_TREE, fresh.WP) == (rules.LEAD_TREE, rules.WP)
-    assert fresh.LEAD_BRANCH == "b2"
+    assert fresh.LEAD_BRANCH == "b3"
 
 
 @pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")

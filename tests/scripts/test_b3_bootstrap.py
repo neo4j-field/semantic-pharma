@@ -1,0 +1,565 @@
+"""The B3 bootstrap: the hooks, settings and agent files point at b3.
+
+At tag b2-start these files named the B2 tree, its folders, its state and the
+b2 branch. A session in the b3 tree would then have written into B2's watcher
+log and made worktrees in B2's folder. These tests pin the b3 values and the
+push rule, which allows only `b3` and `op/b3-*`.
+"""
+
+import importlib.util
+import io
+import json
+import os
+import re
+import sys
+from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[2]
+_HOOKS = _ROOT / ".claude" / "hooks"
+_BASE = Path.home() / "projects" / "neo4j-field"
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _HOOKS / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_script(rel: str) -> ModuleType:
+    """A script loaded by path, under a name no other test uses."""
+    name = "b3_" + rel.replace("/", "_").removesuffix(".py")
+    spec = importlib.util.spec_from_file_location(name, _ROOT / rel)
+    if spec is None or spec.loader is None:
+        raise ImportError(rel)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+rules = _load("guard_rules")
+notify = _load("notify")
+LEAD = str(rules.LEAD_TREE)
+WPA = f"{rules.WP}/agent-a1"
+
+
+def test_the_guard_names_the_b3_tree_folders_and_branch() -> None:
+    assert rules.LEAD_TREE == _BASE / "semantic-pharma-b3"
+    assert rules.WP == _BASE / "semantic-pharma-b3-wp"
+    assert rules.SCRATCH == _BASE / "semantic-pharma-b3-scratch"
+    assert rules.LEAD_BRANCH == "b3"
+    assert rules.BUILDER_PREFIX == "op/b3-"
+    assert rules.SEALED == _BASE / "semantic-pharma-b3-sealed"
+
+
+def _blocked(command: str, cwd: str, agent: str | None) -> bool:
+    try:
+        rules.check_bash(command, Path(cwd), agent)
+    except SystemExit as stop:
+        assert stop.code == 2
+        return True
+    return False
+
+
+def _reason(check: Callable[[], None], capsys: pytest.CaptureFixture[str]) -> str:
+    """The block reason, or "" when the call passes."""
+    capsys.readouterr()
+    try:
+        check()
+    except SystemExit as stop:
+        assert stop.code == 2
+        return capsys.readouterr().err
+    return ""
+
+
+VIEW = str(rules.AUTHOR_VIEW)
+# Each agent kind and the working folder it runs in.
+AGENTS = {
+    "lead": (LEAD, None),
+    "builder": (WPA, "builder"),
+    "reviewer": (WPA, "reviewer"),
+    "question-author": (VIEW, "question-author"),
+    "key-checker": (VIEW, "key-checker"),
+}
+B2_FOLDERS = ("b2", "b2-wp", "b2-scratch", "b2-sealed")
+
+
+@pytest.fixture(autouse=True)
+def _no_git_in_b2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests name the B2 folders, so the guard must never run git there."""
+    real = rules.git_out
+
+    def git_out(path: Path, *args: str) -> str | None:
+        assert "semantic-pharma-b2" not in str(path), path
+        out: str | None = real(path, *args)
+        return out
+
+    monkeypatch.setattr(rules, "git_out", git_out)
+
+
+def _uses(folder: str) -> list[tuple[str, str]]:
+    """A file tool Read and three Bash commands that use one folder."""
+    return [
+        ("Read", f"{folder}/CLAUDE.md"),
+        ("Bash", f"cat {folder}/CLAUDE.md"),
+        ("Bash", f"grep -r x {folder}"),
+        ("Bash", f"cd {folder}"),
+    ]
+
+
+def _check(tool: str, text: str, who: str) -> Callable[[], None]:
+    cwd, agent = AGENTS[who]
+    if tool == "Read":
+        tool_input: dict[str, object] = {"file_path": text}
+        return lambda: rules.check_paths("Read", tool_input, Path(cwd), agent)
+    return lambda: rules.check_bash(text, Path(cwd), agent)
+
+
+@pytest.mark.parametrize("folder", B2_FOLDERS)
+@pytest.mark.parametrize("who", AGENTS)
+def test_every_agent_is_fenced_off_the_b2_folders(
+    who: str, folder: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for tool, text in _uses(f"{_BASE}/semantic-pharma-{folder}"):
+        assert "B2 folders" in _reason(_check(tool, text, who), capsys), text
+    for command in (
+        f"cd ../semantic-pharma-{folder}",
+        f"git -C {_BASE}/semantic-pharma-{folder} log",
+    ):
+        assert "B2 folders" in _reason(_check("Bash", command, who), capsys), command
+
+
+def test_the_b2_fence_compares_whole_folder_names(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for folder in B2_FOLDERS:
+        path = _BASE / f"semantic-pharma-{folder}" / "x"
+        assert "B2 folders" in _reason(partial(rules.check_path, path, None), capsys)
+    for name in (
+        "semantic-pharma-b20",
+        "semantic-pharma-b2-notes",
+        "semantic-pharma-b3",
+    ):
+        assert (
+            _reason(partial(rules.check_path, _BASE / name / "x", None), capsys) == ""
+        )
+        assert not _blocked(f"cat {_BASE}/{name}/x", LEAD, None)
+
+
+# Uses of the matching b3 folders that passed before the fence, by agent.
+B3_CONTROLS = {
+    "lead": [
+        use
+        for f in (LEAD, rules.WP, rules.SCRATCH, rules.SEALED)
+        for use in _uses(str(f))
+    ],
+    "builder": [("Read", f"{LEAD}/CLAUDE.md"), ("Bash", f"cat {WPA}/CLAUDE.md")],
+    "reviewer": [("Read", f"{LEAD}/CLAUDE.md"), ("Bash", f"cat {WPA}/CLAUDE.md")],
+    "question-author": _uses(f"{rules.SEALED}/question-author"),
+    "key-checker": _uses(f"{rules.SEALED}/key-checker"),
+}
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_the_matching_b3_folders_still_pass(who: str) -> None:
+    for tool, text in B3_CONTROLS[who]:
+        try:
+            _check(tool, text, who)()
+        except SystemExit:
+            pytest.fail(f"{who}: {text}")
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_tmux_may_not_name_the_b2_sessions(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in (
+        "tmux send-keys -t b2-lead x Enter",
+        "tmux send-keys -t b2-watcher C-c",
+        "tmux attach -t=b2-lead",
+        "sh -c 'tmux kill-session -t b2-watcher'",
+    ):
+        assert "tmux" in _reason(_check("Bash", command, who), capsys), command
+    assert not _blocked("tmux send-keys -t b3-lead x Enter", LEAD, None)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["uv run python scripts/live/deploy_layers.py x", "uv run pharma-bench run x"],
+)
+def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marker = tmp_path / "b1-done"
+    marker.touch()
+    monkeypatch.setattr(rules, "B1_DONE", marker)
+    monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
+    monkeypatch.setattr(rules, "git_out", lambda *_: "")
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+CODEX_RUNS = (
+    "scripts/b2/codex-readcheck.sh",
+    "bash scripts/b2/codex-run.sh author x",
+    "bash -x scripts/b2/codex-run.sh author x",
+    "sh --norc scripts/b2/codex-readcheck.sh",
+    "bash -c 'scripts/b2/codex-run.sh key x'",
+    "sh -c 'cd scripts/b2 && ./codex-readcheck.sh'",
+    "env scripts/b2/codex-run.sh key x",
+    "env A=1 scripts/b2/codex-readcheck.sh",
+    "scripts/b2/codex-run.sh key x > out.txt",
+)
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_the_codex_scripts_are_refused_for_every_agent(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in CODEX_RUNS:
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "Codex scripts are refused" in reason, command
+
+
+def test_writing_a_codex_script_meets_the_pin_rule_not_the_codex_rule(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reason = _reason(_check("Bash", "echo x > scripts/b2/codex-run.sh", "lead"), capsys)
+    assert "pinned setup file" in reason
+    assert not _blocked("echo x > scripts/b2/codex-readcheck.sh", LEAD, None)
+    assert not _blocked("echo x >| scripts/b2/codex-readcheck.sh", LEAD, None)
+
+
+@pytest.mark.parametrize("op", [">", ">>"])
+def test_a_codex_script_redirected_onto_itself_is_still_a_run(
+    op: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = "scripts/b2/codex-readcheck.sh"
+    reason = _reason(_check("Bash", f"{script} {op} {script}", "lead"), capsys)
+    assert "Codex scripts are refused" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <(scripts/b2/codex-run.sh author x)",
+        "diff <(scripts/b2/codex-readcheck.sh) x",
+        "echo x >(scripts/b2/codex-readcheck.sh)",
+        "> out scripts/b2/codex-run.sh key x",
+        ">| out scripts/b2/codex-readcheck.sh",
+    ],
+)
+def test_a_codex_script_in_a_process_substitution_is_a_run(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reason = _reason(_check("Bash", command, "lead"), capsys)
+    assert "Codex scripts are refused" in reason
+
+
+def test_the_worktree_script_and_live_guard_point_at_b3() -> None:
+    worktree = _load_script("scripts/b2/worktree.py")
+    live = _load_script("scripts/live/guard.py")
+    assert worktree.LEAD_TREE == _BASE / "semantic-pharma-b3"
+    assert worktree.WP == _BASE / "semantic-pharma-b3-wp"
+    assert worktree.LEAD_BRANCH == "b3"
+    assert "b2 branch" not in (worktree.__doc__ or "")
+    assert (live.LEAD_NAME, live.BRANCH) == ("semantic-pharma-b3", "b3")
+
+
+def _parent_searches(cwd: str) -> list[tuple[str, dict[str, object]]]:
+    """Recursive reads rooted at BASE or above, as Bash and as file tools."""
+    up = os.path.relpath(_BASE, cwd)
+    return [
+        ("Bash", {"command": f"grep -r x {_BASE}"}),
+        ("Bash", {"command": f"find {up}"}),
+        ("Bash", {"command": f"rg x {_BASE}/.."}),
+        ("Bash", {"command": "ls -R ~/projects"}),
+        ("Grep", {"pattern": "x", "path": str(_BASE)}),
+        ("Glob", {"pattern": "*", "path": str(_BASE)}),
+        ("Glob", {"pattern": f"{_BASE}/**/x"}),
+    ]
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_searches_from_a_parent_folder_do_not_reach_the_b2_folders(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cwd, agent = AGENTS[who]
+    for tool, tool_input in _parent_searches(cwd):
+        if tool == "Bash":
+            command = str(tool_input["command"])
+            check = partial(rules.check_bash, command, Path(cwd), agent)
+        else:
+            check = partial(rules.check_paths, tool, tool_input, Path(cwd), agent)
+        assert "B2 folders" in _reason(check, capsys), tool_input
+    assert rules.deep_glob(_BASE / "**" / "x")
+    for cwd in (LEAD, WPA):
+        assert not _blocked("grep -r x .", cwd, None)
+
+
+# (command, who pushes, current branch, blocked)
+WHERE = {"lead": (LEAD, None), "builder": (WPA, "builder")}
+PUSH_CASES = [
+    ("git push origin b3", "lead", "b3", False),
+    ("git push -u origin b3", "lead", "b3", False),
+    ("git push origin b2", "lead", "b3", True),
+    ("git push origin b2", "lead", "b2", True),
+    ("git push origin b3", "lead", "b2", True),
+    ("git push origin main", "lead", "b3", True),
+    ("git push origin wp/x", "lead", "b3", True),
+    ("git push origin op/b3-x", "lead", "b3", True),
+    ("git push origin op/b3-x", "builder", "op/b3-x", False),
+    ("git push -q origin op/b3-x", "builder", "op/b3-x", False),
+    ("git push origin op/b3-y", "builder", "op/b3-x", True),
+    ("git push origin wp/x", "builder", "wp/x", True),
+    ("git push origin op/b2-x", "builder", "op/b2-x", True),
+    ("git push origin b3", "builder", "op/b3-x", True),
+    ("git push origin b3", "builder", "b3", True),
+    ("git push origin b2", "builder", "b2", True),
+    ("git push origin main", "builder", "main", True),
+]
+
+
+@pytest.mark.parametrize(("command", "who", "branch", "blocked"), PUSH_CASES)
+def test_pushes_reach_only_b3_and_op_b3_branches(
+    command: str, who: str, branch: str, blocked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "current_branch", lambda _: branch)
+    assert _blocked(command, *WHERE[who]) is blocked
+
+
+def test_notify_writes_to_the_b3_watcher_log_with_a_b3_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _BASE / "semantic-pharma-b3" / "runs-local" / "b3" / "watcher.log" == (
+        notify.LOG
+    )
+    log = tmp_path / "runs-local" / "b3" / "watcher.log"
+    calls: list[list[str]] = []
+    monkeypatch.setattr(notify, "LOG", log)
+    monkeypatch.setattr(notify.subprocess, "run", lambda cmd, **_: calls.append(cmd))
+    event = {"notification_type": "permission_prompt", "session_id": "s1"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event | {"message": "m"})))
+    notify.main()
+    assert log.read_text().endswith(" notification permission_prompt session s1: m\n")
+    assert calls[0][-1].endswith('with title "B3 permission_prompt"')
+
+
+def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
+    text = (_ROOT / ".claude" / "settings.json").read_text()
+    assert "b2-start" not in text
+    permissions = json.loads(text)["permissions"]
+    fence = [f"Read(~/projects/neo4j-field/semantic-pharma-{f}/**)" for f in B2_FOLDERS]
+    assert [r for r in permissions["deny"] if "semantic-pharma-b2" in r] == fence
+    assert text.count("semantic-pharma-b2") == len(fence)
+    assert not [r for r in permissions["allow"] if "git tag" in r or "codex-" in r]
+    assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
+
+
+APPROVAL_REL = "docs/b3/approval.md"
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_every_agent_is_refused_changes_to_the_b3_approval_record(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deny = json.loads((_ROOT / ".claude" / "settings.json").read_text())
+    rules_ = deny["permissions"]["deny"]
+    assert {f"{t}(**/{APPROVAL_REL})" for t in ("Edit", "Write")} <= set(rules_)
+    assert "Edit(**/docs/b2/approval.md)" in rules_
+    record = f"{AGENTS[who][0]}/{APPROVAL_REL}"
+    for command in (f"echo x > {record}", f"cat a >> {record}"):
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "pinned setup file" in reason, command
+    assert rules.PINNED.search(APPROVAL_REL)
+    assert rules.PINNED.search("docs/b2/approval.md")
+    assert set(rules.TESTED_DOCS) == {"docs/b2/approval.md", APPROVAL_REL}
+
+
+def test_the_b3_records_start_empty_with_b3_headings() -> None:
+    docs = _ROOT / "docs" / "b3"
+    heads = {"board.md": "# B3 board", "audit-log.md": "# B3 audit log"}
+    heads["blocked.md"] = "# B3 blocked"
+    for name, head in heads.items():
+        text = (docs / name).read_text()
+        assert text.splitlines()[0] == head
+        assert "B2" not in text and "BLK-" not in text, name
+    for folder in ("briefs", "stages"):
+        assert [p.name for p in (docs / folder).iterdir()] == [".gitkeep"]
+
+
+def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
+    launch = _load_script("scripts/b2/launch.py")
+    assert _ROOT / APPROVAL_REL == launch.APPROVAL
+    text = launch.APPROVAL.read_text()
+    assert "**Status:** DRAFT" in text.splitlines()
+    assert launch.APPROVED not in text.splitlines()
+    assert launch.hash_failures() == []
+    hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
+    kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
+    # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
+    ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
+    want = {*hooks, ".claude/settings.json", *kit, *ci}
+    assert {path for _, path in launch.HASH_LINE.findall(text)} == want
+    assert "CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`." in text
+    headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
+    assert headings == ["## Pinned files", "## User words"]
+    for words in (
+        "have toq do one more review and then the plan is approved. also approved"
+        " the b3 guard and settings diff",
+        "Approval pin (olliz HIGH 2): pin both records.",
+    ):
+        assert words in " ".join(text.split()), words
+    assert '2  The "### daz" question in section 8  - yes' in text
+    plan = text.split("Plan dialogs with olliz, relayed from olliz's dialog record")
+    assert len(plan) == 2
+    for label in (
+        '"Approve rev 4" (rev 4, 1d0abac4)',
+        '"Yes, light run"',
+        '"Message first, send-keys fallback"',
+        '"Approve after diff"',
+        '"After toq\'s review"',
+        '"daz pushes"',
+    ):
+        assert f"- {label}\n" in plan[1], label
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "CLAUDE.md",
+        ".claude/personas/lead.md",
+        ".claude/hooks/notify.py",
+        ".claude/agents/builder.md",
+        ".claude/agents/reviewer.md",
+    ],
+)
+def test_the_lead_files_name_the_b3_records(rel: str) -> None:
+    text = (_ROOT / rel).read_text()
+    records = r"docs/b2/(?:board|audit-log|blocked|approval|briefs|stages)"
+    assert re.findall(records, text) == []
+
+
+# toq's ruled wording. It is the one persona line that may name B2 running.
+LIGHT_LOAD = (
+    "- **Builders at once:** At most one builder and one reviewer subagent at"
+    " once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says."
+)
+
+
+def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
+    lead = (_ROOT / ".claude/personas/lead.md").read_text()
+    for duty in (
+        "Codex run",
+        "Codex budget",
+        "Codex exit codes",
+        "Cross-keying",
+        "Trap rerun",
+        "C-5 import",
+        "Live script bodies",
+        "retry a failed live step",
+        "in the pilot",
+        "a failed P0",
+        "spend against each cap",
+        "arm runs",
+        "A stage changes no cap",
+        "fix-benchmarking-plan.md",
+        "section 6 list",
+        "docs/b2/inputs/",
+        "while B1 runs",
+        "after B1 ends",
+        "B1 is done",
+        "wait_b1.py",
+        "start the live track",
+        "question-author",
+        "key-checker",
+        "track L",
+        "track Q",
+        "track R",
+        "regenerate_data.py",
+        "L5",
+    ):
+        assert duty not in lead, duty
+    data = "- **Data:** Builders never write under `data/`. Each new worktree's"
+    assert f"\n{data} `data/manifest.json` links to this tree's.\n" in lead
+    assert "with a name such as O2, and commit it on `b3`" in lead
+    pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
+    assert lead.count(pointer) == 4
+    assert f"\n- **On B1:** {pointer}\n" in lead
+    assert f"\n{LIGHT_LOAD}\n" in lead
+    builder = (_ROOT / ".claude/agents/builder.md").read_text()
+    assert "docs/b2/inputs/" not in builder
+    assert builder.count("`docs/b3/inputs/") == 2
+    for kept in (
+        "- **Takes work from:** the plan, `docs/plans/b3-plan.md`, and",
+        "The plan, `docs/plans/b3-plan.md`, is the whole scope.",
+        "Write it to `docs/b3/inputs/<name>/` in this tree",
+        "- **Agent types:** Start only the two project agent types: `builder`"
+        " and `reviewer`.",
+        "Do not start a branch that would touch a path another open branch owns.\n",
+        "- **Docker:** One container at a time, only when `docker ps` shows none.\n",
+        "- **Data:** Builders never write under `data/`.",
+        "It stops only for: spend over a cap;",
+        "Codex login renewal; and editing pinned files.",
+    ):
+        assert kept in lead, kept
+    for kept in (
+        "## Your records",
+        "1. **Brief:**",
+        "5. **Review:**",
+        "7. **Merge:**",
+        "`git merge --no-ff <sha>` on `b3`, with the checked SHA",
+        "**Stop only to wait:**",
+        "Stop a track and write one `blocked.md` entry",
+    ):
+        assert kept in lead, kept
+
+
+def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
+    claude = (_ROOT / "CLAUDE.md").read_text()
+    assert "codex-run.sh" not in claude
+    assert "codex-readcheck.sh" not in claude
+    assert "a `op/b3-" not in claude
+    assert "Codex works in the sealed" not in claude
+    lead = (_ROOT / ".claude/personas/lead.md").read_text()
+    assert "B2 lead" not in lead
+    assert "codex-run.sh" not in lead
+    assert "codex-readcheck.sh" not in lead
+    assert "Builds one B3 change" in (_ROOT / ".claude/agents/builder.md").read_text()
+    for rel in ("CLAUDE.md", ".claude/personas/lead.md", ".claude/agents/reviewer.md"):
+        text = (_ROOT / rel).read_text().replace(LIGHT_LOAD, "")
+        assert not re.search(
+            r"\bB2 (lead|worktree|work|runs|branch)\b|(in|for) B2\.?$", text, re.M
+        )
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "CLAUDE.md",
+        ".claude/personas/lead.md",
+        ".claude/agents/builder.md",
+        ".claude/agents/reviewer.md",
+        ".claude/agents/key-checker.md",
+        ".claude/agents/question-author.md",
+        ".claude/hooks/make_worktree.py",
+        ".claude/hooks/notify.py",
+    ],
+)
+def test_agent_files_name_no_b2_tree_or_state(rel: str) -> None:
+    text = (_ROOT / rel).read_text()
+    assert "semantic-pharma-b2" not in text
+    assert "runs-local/b2" not in text
+    assert "`b2`" not in text
+    assert "origin/b2" not in text
+    assert not re.search(r"(?<![-\w])wp/", text)

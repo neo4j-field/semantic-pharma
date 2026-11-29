@@ -6,9 +6,9 @@ command text as written, so these rules also catch the same commands inside
 They also hold the rules a pattern cannot express:
 
 - Git: no broad staging, no branch switch, stash or hard reset in the lead's
-  worktree, and only two pushes. The lead pushes `b2` from its worktree, and a
-  builder pushes its own `wp/<name>` branch from its own worktree. A lead
-  commit on `b2` may hold only `docs/` and `eval/questions/` files. After the
+  worktree, and only two pushes. The lead pushes `b3` from its worktree, and a
+  builder pushes its own `op/b3-<name>` branch from its own worktree. A lead
+  commit on `b3` may hold only `docs/` and `eval/questions/` files. After the
   B2.a marker exists, no commit may change anything outside `docs/`.
 - Main checkout: B1 runs there. When the working folder or `git -C` resolves
   there, only git reads run. `git worktree add` may not put a worktree there.
@@ -88,14 +88,17 @@ They also hold the rules a pattern cannot express:
   word after the action.
 - File tools: a Grep or Glob root that holds runs-local/ is blocked, like a
   recursive Bash search.
-- Codex runs only through scripts/b2/codex-run.sh. A command whose command
-  word is `ug` or `codex`, after env assignments and wrappers such as
-  `timeout`, is blocked. Paths that hold the word, such as codex-run.sh, pass.
+- Codex does not run on b3. A command whose command word is `ug` or `codex`,
+  after env assignments and wrappers such as `timeout`, is blocked, and so is
+  a run of codex-run.sh or codex-readcheck.sh, by name, for every caller.
 - Python runs only the fixed scripts under scripts/b2/ and scripts/live/ of
   the lead's worktree, a builder worktree or the author view. No `python -c`,
   `-m`, stdin or other files, because dontAsk lets some of those through.
-- Live scripts run only after the B1 done marker exists, from the lead's
-  worktree, on `b2`, with no local change under `scripts/live/`.
+- Live scripts and `pharma-bench run` never run on b3, whatever markers exist.
+- The B2 fence: no caller, the lead included, may name or use the B2 tree or
+  its -wp, -scratch and -sealed folders, by text, by path or with symlinks
+  followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
+  command that names the b2-lead or b2-watcher session is blocked.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
   is blocked. The two authors also run no git.
@@ -133,11 +136,18 @@ from typing import NoReturn
 
 BASE = Path.home() / "projects" / "neo4j-field"
 MAIN_TREE = BASE / "semantic-pharma"
-LEAD_TREE = BASE / "semantic-pharma-b2"
-WP = BASE / "semantic-pharma-b2-wp"
-SCRATCH = BASE / "semantic-pharma-b2-scratch"
-SEALED_NAME = "semantic-pharma-b2-sealed"
+LEAD_TREE = BASE / "semantic-pharma-b3"
+WP = BASE / "semantic-pharma-b3-wp"
+SCRATCH = BASE / "semantic-pharma-b3-scratch"
+SEALED_NAME = "semantic-pharma-b3-sealed"
 SEALED = BASE / SEALED_NAME
+B2_ROOTS = tuple(
+    BASE / f"semantic-pharma-b2{n}" for n in ("", "-wp", "-scratch", "-sealed")
+)
+B2_REF = re.compile(r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])")
+B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])")
+TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])")
+CODEX_SCRIPTS = {"codex-run.sh", "codex-readcheck.sh"}
 AUTHOR_VIEW = WP / "author-view"
 AUTHOR_VENV = WP / "author-venv"
 RUNS_LOCAL = MAIN_TREE / "runs-local"
@@ -152,15 +162,16 @@ ENV_LISTERS = {"export", "declare", "typeset"}
 JQ_ENV = re.compile(r"\$ENV|(?<![\w.$])env(?!\w)")
 PS_OPTS_WITH_VALUE = {"-o", "-O", "-p", "-t", "-U", "-u", "-G", "-g", "-M", "-N"}
 
-LEAD_BRANCH = "b2"
-BUILDER_PREFIX = "wp/"
+LEAD_BRANCH = "b3"
+BUILDER_PREFIX = "op/b3-"
 PUSH_REMOTE = "origin"
 PUSH_FLAGS = {"-q", "--quiet", "-n", "--dry-run", "-u", "--set-upstream"}
 LEAD_COMMIT_DIRS = ("docs", "eval/questions")
 LATE_COMMIT_DIRS = ("docs",)
 AUTHORS = {"question-author", "key-checker"}
 ISOLATED = {"builder", "reviewer"}
-AGENT_TYPES = AUTHORS | ISOLATED
+# The b3 guard refuses the B2 benchmark agents, so only these may run.
+AGENT_TYPES = ISOLATED
 AGENT_ID = re.compile(r"[A-Za-z0-9]{1,64}")
 SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
@@ -190,7 +201,7 @@ NEVER_TEXT = (
 HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
 SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
-    r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
+    r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
     r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
 )
 CODEX_WORDS = {"ug", "codex"}
@@ -217,8 +228,8 @@ UV_OPTS_WITH_VALUE = UV_DIR_OPTS | {
 MERGE_OPTS_WITH_VALUE = {"-m", "-F", "--file", "-s", "--strategy", "-X"}
 MERGE_OPTS_WITH_VALUE |= {"--strategy-option", "--cleanup", "--into-name"}
 MERGE_STATE_FLAGS = {"--abort", "--continue", "--quit"}
-# Docs a test reads, so b2 lacking a change to one is not docs-only drift.
-TESTED_DOCS = ("docs/b2/approval.md",)
+# Docs a test reads, so b3 lacking a change to one is not docs-only drift.
+TESTED_DOCS = ("docs/b2/approval.md", "docs/b3/approval.md")
 WORKTREE_ADD_OPTS_WITH_VALUE = {"-b", "-B", "--reason", "--orphan"}
 RESTORE_OPTS_WITH_VALUE = {"-s", "--source", "--pathspec-from-file"}
 RUFF_CHECK_ONLY = {"--check", "--diff"}
@@ -258,6 +269,7 @@ OPERATOR_CHARS = "();<>|&\n"
 CD_WORDS = {"cd", "pushd"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 SHELL_C_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+SHELL_OPTS_WITH_VALUE = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 WRAPPER_OPTS_WITH_VALUE: dict[str, set[str]] = {
     "env": {"-u", "--unset", "-C", "--chdir"},
     "command": set(),
@@ -407,27 +419,40 @@ def is_operator(tok: str) -> bool:
     return bool(tok) and all(c in OPERATOR_CHARS for c in tok)
 
 
-def segments(command: str) -> list[list[str]]:
+def segments(command: str, keep_targets: bool = True) -> list[list[str]]:
     """Split a shell command into simple commands, keeping quoted text whole.
 
     Operators end a segment. The body of `sh -c '...'` or `eval '...'` is split
     again. A command that will not parse is split on whitespace and operators.
+    A redirect target is a segment of its own, unless keep_targets is false:
+    then the word right after a pure redirect operator, `>|` included, is
+    dropped and the command goes on, as the shell runs it. `<(` and `>(` start
+    a new segment.
     """
     tokens = tokens_of(command)
     if tokens is None:
         return [piece.split() for piece in re.split(r"[;&|()<>\n]+", command)]
     out: list[list[str]] = [[]]
+    skip = False
     for i, tok in enumerate(tokens):
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if skip:
+            skip = False
+            continue
         if is_operator(tok):
-            out.append([])
+            pure = bool(set(tok) & set("<>")) and (
+                set(tok) <= set("<>&") or tok == ">|"
+            )
+            skip = not keep_targets and pure
+            if not skip:
+                out.append([])
             continue
         if tok.isdigit() and nxt[:1] in {">", "<"}:
             continue
         body_next = bool(nxt) and opens_body(command_words(out[-1]), tok)
         out[-1].append(tok)
         if body_next:
-            out.extend(segments(nxt))
+            out.extend(segments(nxt, keep_targets))
             out.append([])
     return [seg for seg in out if seg]
 
@@ -560,7 +585,7 @@ def git_call(tokens: list[str], cwd: Path) -> tuple[str, list[str], Path] | None
 
 
 def check_push(args: list[str], where: Path) -> None:
-    """Allow `git push origin b2` from the lead tree and own wp/<name> elsewhere."""
+    """Allow `git push origin b3` from the lead tree and own op/b3-<name> elsewhere."""
     words = [a for a in args if not a.startswith("-")]
     if bad := [a for a in args if a.startswith("-") and a not in PUSH_FLAGS]:
         block(f"push takes no {', '.join(bad)}; force pushes and deletes are denied")
@@ -652,8 +677,8 @@ def check_merge(args: list[str], where: Path) -> None:
 
 
 def check_up_to_date(args: list[str], where: Path) -> None:
-    """In the lead's worktree, a merge brings in only a branch that holds the b2
-    tip, or lacks only b2 commits that change docs/. The merged tree is then the
+    """In the lead's worktree, a merge brings in only a branch that holds the b3
+    tip, or lacks only b3 commits that change docs/. The merged tree is then the
     tree CI tested on that branch, apart from docs, which run no tests. The
     TESTED_DOCS files are read by a test, so they count as code here."""
     if MERGE_STATE_FLAGS & set(args):
@@ -665,12 +690,12 @@ def check_up_to_date(args: list[str], where: Path) -> None:
         # Exit 1 means rev lacks HEAD; a failure blocks the same way.
         if git_out(where, "merge-base", "--is-ancestor", "HEAD", rev) is not None:
             continue
-        # The paths b2 changed since it and rev split.
+        # The paths b3 changed since it and rev split.
         lacked = git_must(where, "diff", "--name-only", f"{rev}...HEAD").split()
         if not all(p.startswith("docs/") and p not in TESTED_DOCS for p in lacked):
             block(
-                f"{rev} lacks b2 commits outside docs/, so its CI run did not "
-                "test the merge; the builder merges b2, pushes and waits for CI"
+                f"{rev} lacks b3 commits outside docs/, so its CI run did not "
+                "test the merge; the builder merges b3, pushes and waits for CI"
             )
 
 
@@ -870,9 +895,9 @@ def check_commit(args: list[str], where: Path) -> None:
 
 
 def check_lead_tree(sub: str, flags: set[str]) -> None:
-    """The lead's worktree stays on b2 and never loses work."""
+    """The lead's worktree stays on b3 and never loses work."""
     if sub == "switch" or (sub == "checkout" and flags & {"-b", "-B", "--orphan"}):
-        block("the lead's worktree stays on b2; use a builder worktree")
+        block("the lead's worktree stays on b3; use a builder worktree")
     if sub == "stash":
         block("the stash is shared with every worktree; commit WIP on a branch")
     if sub in {"reset", "clean"} and flags & {"--hard", "-f", "-fd", "-fdx", "--force"}:
@@ -897,18 +922,6 @@ def check_python(words: list[str], cwd: Path) -> None:
     root = None if script.startswith("-") else tree_root(path)
     if root is None or path.relative_to(root).parts[:2] not in FIXED_PYTHON:
         block("python runs only the fixed scripts in scripts/b2/ and scripts/live/")
-
-
-def check_live(cwd: Path) -> None:
-    """A live script runs only after B1, from a clean lead tree on b2."""
-    if not B1_DONE.exists():
-        block("live scripts wait for the B1 done marker")
-    if not in_tree(cwd, LEAD_TREE):
-        block("live scripts run only from the lead's worktree")
-    if current_branch(cwd) != LEAD_BRANCH:
-        block("live scripts run only on b2")
-    if git_out(cwd, "status", "--porcelain", "--", LIVE_DIR) != "":
-        block("scripts/live/ has a local change, so no live script runs")
 
 
 def is_live(words: list[str]) -> bool:
@@ -1011,7 +1024,7 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     deep = recursive(name, args)
     if name in LISTERS and not named and (name not in GREPS or deep):
         paths.append(cwd)
-    for hidden in (RUNS_LOCAL, UCODE_SETTINGS):
+    for hidden in (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS):
         if deep and any(in_tree(hidden, p) for p in paths):
             paths.append(hidden)
     return paths, cwd, None
@@ -1116,7 +1129,7 @@ def deep_glob(path: Path) -> bool:
     if "**" not in str(path):
         return False
     root = fixed_prefix(path)
-    hidden = (RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
+    hidden = (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
     return any(in_tree(h, root) for h in hidden)
 
 
@@ -1129,7 +1142,11 @@ def home_glob(path: Path) -> bool:
 
 
 def check_path(path: Path, agent: str | None) -> None:
-    """The runs-local, secret, home and sealed rules on one path."""
+    """The B2, runs-local, secret, home and sealed rules on one path."""
+    if any(in_tree(path, r) for r in B2_ROOTS) or any(
+        in_tree(path.resolve(), r) for r in B2_ROOTS
+    ):
+        block("B3 sessions may not use the B2 folders")
     if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
         block("commands may not use the main checkout's runs-local/")
     if secret_path(path):
@@ -1157,12 +1174,17 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
     for path in paths:
         for one in expanded(path):
             check_path(one, agent)
+    for path in paths:
         if agent in AUTHORS and not author_allowed(path, agent):
             block(confined(agent))
 
 
 def check_text(text: str, agent: str | None) -> None:
-    """Rules on raw text: never-list names and the sealed folder."""
+    """Rules on raw text: the B2 fence, never-list names and the sealed folder."""
+    if B2_REF.search(text):
+        block("B3 sessions may not use the B2 folders")
+    if TMUX_WORD.search(text) and B2_SESSION.search(text):
+        block("tmux may not name the b2-lead or b2-watcher session")
     for name in NEVER_TEXT:
         if name in text:
             block(f"commands may not name {name}")
@@ -1228,7 +1250,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if words[0] == "find" and set(words) & FIND_ACTIONS:
         block("find runs no -delete, -exec, -execdir, -ok or -okdir")
     if words[0] in CODEX_WORDS:
-        block("run Codex only through scripts/b2/codex-run.sh")
+        block("Codex does not run on b3")
     if words[0] in CLOUD_TOOLS and set(words) & CLOUD_DELETE_WORDS:
         block("no resource delete or Aura pause; the never list holds")
     if agent in AUTHORS and words[0] == "git":
@@ -1240,7 +1262,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
         check_pinned(ruff_targets(words[1:], cwd), cwd)
     check_python(words, cwd)
     if is_live(words):
-        check_live(cwd)
+        block("live scripts and pharma-bench run do not run on b3")
     if call := git_call(words, cwd):
         check_git_c(words, *call[:2])
         check_git(*call)
@@ -1335,15 +1357,41 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
-def check_bash(
-    command: str, cwd: Path, agent: str | None, home: Path | None = None
-) -> None:
+def check_codex_script(raw: list[str]) -> None:
+    """No run of codex-run.sh or codex-readcheck.sh, direct or through a shell.
+
+    env and wrappers such as timeout are dropped, and so are a shell's options,
+    so `env x.sh` and `bash -x x.sh` are seen. The body of `bash -c '...'` is a
+    segment of its own. raw comes from segments with no redirect targets, so
+    only the word right after a redirect operator counts as a write, never a run.
+    """
+    words = command_words(raw)
+    args = raw[len(raw) - len(words) :]
+    if words and words[0] in SHELLS:
+        args = args[1:]
+        while args and args[0][:1] in {"-", "+"}:
+            args = args[2:] if args[0] in SHELL_OPTS_WITH_VALUE else args[1:]
+    script = args[0] if args else ""
+    if Path(script).name in CODEX_SCRIPTS:
+        block("Codex does not run on b3, so the Codex scripts are refused")
+
+
+def check_whole(command: str, cwd: Path, agent: str | None, home: Path | None) -> None:
+    """The rules on the whole command: text, redirects, paths and Codex runs."""
     check_text(command, agent)
     redirects = redirect_paths(command, cwd)
     check_pinned([str(p) for p in redirects], cwd)
     if home is not None:
         check_inside(redirects, home, "a redirect to")
     check_named_paths(command, cwd, agent)
+    for raw in segments(command, keep_targets=False):
+        check_codex_script(raw)
+
+
+def check_bash(
+    command: str, cwd: Path, agent: str | None, home: Path | None = None
+) -> None:
+    check_whole(command, cwd, agent, home)
     for raw in segments(command):
         if any(SECRET_NAME.search(tok) for tok in raw):
             block("commands may not name .env, .envrc or .databrickscfg files")
@@ -1380,6 +1428,8 @@ def check_paths(
     check_text(" ".join(paths + pattern), agent)
     if tool in {"Grep", "Glob"}:
         root = search_root(tool, tool_input, cwd)
+        if any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
+            block("B3 sessions may not use the B2 folders")
         if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:

@@ -1,28 +1,39 @@
-"""Wait for the B2 CI run on one pushed commit and print its result.
+"""Wait for the B3 CI run on one pushed commit and print its result.
 
     uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
-    uv run python scripts/b2/ci_wait.py wp/<name> <sha> [--worktree <path>]
+    uv run python scripts/b2/ci_wait.py op/b3-<name> <sha> [--worktree <path>]
         [--reviewed <sha> | --checked <sha>] < /dev/null
 
-branch is b2 or wp/<name>, and sha is the full hash of the pushed commit.
+branch is b3 or op/b3-<name>, and sha is the full hash of the pushed commit.
 
-On a wp/ branch it first checks the return, in the worktree --worktree names,
+On an op/b3- branch it first checks the return, in the worktree --worktree names,
 or else the one it runs in. It prints `ancestor: yes` when the commit holds
-the b2 tip and `ancestor: no` when not, then fails the return unless all hold:
+the b3 tip and `ancestor: no` when not, then fails the return unless all hold:
 the branch points at sha; .fast-checks.txt starts with `tip: <sha>` and
 `tree: clean` and ends with CLEAN; and the branch holds no merge the lead did
-not ask for. With no option, any merge commit not on b2 fails, because
-builders merge b2 only when the lead asks. --checked C names a tip that already
+not ask for. With no option, any merge commit not on b3 fails, because
+builders merge b3 only when the lead asks. --checked C names a tip that already
 passed, so only merges made after C fail. With --reviewed R, every commit from
-sha back to R must be a clean merge of b2: two parents, the second on b2, and
+sha back to R must be a clean merge of b3: two parents, the second on b3, and
 the tree git merge-tree makes from the parents. A failed return exits
 RETURN_FAILED before any gh call.
 
-It then finds the run of .github/workflows/b2.yml for that exact commit, polls it every
+It then finds the run of .github/workflows/b3.yml for that exact commit, polls it every
 POLL_S seconds and writes one line per poll to ci_wait.log in scratch. A green
 run prints one line. A red run prints the failed jobs and the last TAIL_LINES
 lines of each one's failed steps. A cancelled run is red too: a newer push to
 the same branch cancels it, so wait for the newer commit instead.
+
+A gh call that fails with HTTP 403 or 429 and names a rate limit is not a gh
+failure. ci_wait asks `gh api rate_limit`, which does not count against the
+limit, logs the reset time and sleeps until RESET_PAD_S after it, at least
+POLL_S and at most MAX_SLEEP_S at a time. It sleeps in chunks of at most
+SLEEP_CHUNK_S and logs a line per chunk. That sleep does not count toward FIND_S
+or DEADLINE_S, until the core sleeps add up to PAUSE_CAP_S. After that a core
+limit waits one POLL_S poll on the clock, so a reset time that stays in the past
+still ends in exit 124. When the core limit still has calls left, the limit is a
+secondary one, so it waits one POLL_S poll instead, and that wait counts toward
+DEADLINE_S. When that check fails too, the call counts as a gh failure.
 
 Exit 0 is green, 1 is red, 2 is a bad argument, 3 is no run for the commit
 within FIND_S seconds, 4 is GH_FAILURES gh failures in a row, 5 is a failed
@@ -45,25 +56,29 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b2-scratch/ci_wait.log"
-WORKFLOW = "b2.yml"
-POLL_S = 30
+LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b3-scratch/ci_wait.log"
+WORKFLOW = "b3.yml"
+POLL_S = 60
 FIND_S = 180
 DEADLINE_S = 2700
 GH_TIMEOUT_S = 60
 GH_FAILURES = 3
+RESET_PAD_S = 5
+MAX_SLEEP_S = 3700
+PAUSE_CAP_S = MAX_SLEEP_S + DEADLINE_S
+SLEEP_CHUNK_S = 300
 TAIL_LINES = 15
 MAX_JOBS = 3
 GREEN, RED, BAD_ARGS, NO_RUN, GH_FAILED, RETURN_FAILED = 0, 1, 2, 3, 4, 5
 TIMED_OUT = 124
-LEAD_BRANCH = "b2"
+LEAD_BRANCH = "b3"
 CHECK_FILE = ".fast-checks.txt"
 GIT_TIMEOUT_S = 60
 MAX_MERGES = 20
 OPTIONS = ("--worktree", "--reviewed", "--checked")
 SHA_OPTIONS = ("--reviewed", "--checked")
 OK_CONCLUSIONS = ("success", "skipped")
-BRANCH = re.compile(r"b2|wp/[a-z0-9][a-z0-9-]*")
+BRANCH = re.compile(r"b3|op/b3-[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 GH_ENV = {"GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat", "NO_COLOR": "1"}
 
@@ -105,12 +120,53 @@ class RunView(BaseModel):
     jobs: list[Job]
 
 
+@dataclass(frozen=True)
+class Clocks:
+    """How wait() sleeps and tells time. Tests pass fakes."""
+
+    sleep: Callable[[float], None] = time.sleep
+    monotonic: Callable[[], float] = time.monotonic
+    wall: Callable[[], float] = time.time
+
+
+CLOCKS = Clocks()
+
+
+class RateCore(BaseModel):
+    """The core REST limit in `gh api rate_limit`."""
+
+    model_config = ConfigDict(frozen=True)
+    remaining: int
+    reset: int
+
+
+class RateResources(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    core: RateCore
+
+
+class RateLimit(BaseModel):
+    """`gh api rate_limit`, cut to the core limit."""
+
+    model_config = ConfigDict(frozen=True)
+    resources: RateResources
+
+
 RUNS = TypeAdapter(list[Run])
 Gh = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
 class GhError(Exception):
     """gh exited nonzero. The message holds the start of its stderr."""
+
+
+class RateLimitError(GhError):
+    """gh exited nonzero with HTTP 403 or 429 and a rate limit in its stderr."""
+
+
+def rate_limited(stderr: str) -> bool:
+    text = stderr.lower()
+    return "rate limit" in text and ("http 403" in text or "http 429" in text)
 
 
 def run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -132,12 +188,13 @@ def gh_out(gh: Gh, args: list[str]) -> str:
     done = gh(args)
     if done.returncode != 0:
         first = (done.stderr.strip().splitlines() or ["no stderr"])[0]
-        raise GhError(f"gh {args[0]} {args[1]} exited {done.returncode}: {first[:200]}")
+        error = RateLimitError if rate_limited(done.stderr) else GhError
+        raise error(f"gh {args[0]} {args[1]} exited {done.returncode}: {first[:200]}")
     return done.stdout
 
 
 def find_run(gh: Gh, commit: Commit) -> Run | None:
-    """The newest B2 run for exactly this commit, or None."""
+    """The newest B3 run for exactly this commit, or None."""
     fields = "databaseId,status,conclusion,headSha"
     args = ["run", "list", "--workflow", WORKFLOW, "--branch", commit.branch,
             "--commit", commit.sha, "--limit", "5", "--json", fields]  # fmt: skip
@@ -167,48 +224,146 @@ def red_report(gh: Gh, run_id: int, view: RunView) -> list[str]:
     return lines
 
 
-def wait(
+@dataclass(frozen=True)
+class Nap:
+    """How long to sleep through a rate limit, the wall time it ends, and
+    whether it is a secondary limit, whose wait counts toward the deadline."""
+
+    seconds: float
+    until: str
+    secondary: bool
+
+
+def rate_limit_nap(
+    gh: Gh, log: Callable[[str], None], wall: Callable[[], float]
+) -> Nap | None:
+    """The sleep through a rate limit, or None when gh cannot say."""
+    try:
+        core = RateLimit.model_validate_json(
+            gh_out(gh, ["api", "rate_limit"])
+        ).resources.core
+    except (GhError, ValidationError) as err:
+        log(f"rate limit check failed: {str(err)[:200]}")
+        return None
+    now = wall()
+    # Calls left on the core limit mean a secondary limit, which lifts sooner.
+    secondary = core.remaining > 0
+    to_reset = core.reset + RESET_PAD_S - now
+    seconds = POLL_S if secondary else min(max(to_reset, POLL_S), MAX_SLEEP_S)
+    until = dt.datetime.fromtimestamp(now + seconds, dt.UTC).strftime("%H:%M:%SZ")
+    if secondary:
+        log(
+            f"secondary rate limit, core remaining {core.remaining}, sleeping {POLL_S}s"
+        )
+    else:
+        log(f"rate limited, remaining {core.remaining}, sleeping until {until}")
+    return Nap(seconds, until, secondary)
+
+
+def limit_nap(
+    gh: Gh, log: Callable[[str], None], clocks: Clocks, err: Exception
+) -> Nap | None:
+    """The sleep through err, or None when err is not a rate limit or gh
+    cannot say when it resets."""
+    if not isinstance(err, RateLimitError):
+        return None
+    return rate_limit_nap(gh, log, clocks.wall)
+
+
+def pausing_nap(
+    nap: Nap | None, paused: float, log: Callable[[str], None]
+) -> Nap | None:
+    """nap when it is a core nap that pauses the deadline, else None. Core naps
+    stop pausing once they add up to PAUSE_CAP_S."""
+    if nap is None or nap.secondary:
+        return None
+    if paused >= PAUSE_CAP_S:
+        log(f"rate-limit pause cap {PAUSE_CAP_S}s reached, waiting {POLL_S}s")
+        return None
+    return nap
+
+
+def sleep_through_limit(nap: Nap, log: Callable[[str], None], clocks: Clocks) -> float:
+    """Seconds slept through a core rate limit. It logs a line per chunk, so a
+    long sleep still writes to the log every SLEEP_CHUNK_S."""
+    before = clocks.monotonic()
+    left = nap.seconds
+    while left > 0:
+        chunk = min(left, SLEEP_CHUNK_S)
+        log(f"rate limited, still sleeping until {nap.until}")
+        clocks.sleep(chunk)
+        left -= chunk
+    return clocks.monotonic() - before
+
+
+def run_result(
+    gh: Gh, run_id: int, commit: Commit, log: Callable[[str], None]
+) -> tuple[int, list[str]] | None:
+    """(exit code, lines to print) once the run ends, else None."""
+    view = view_run(gh, run_id)
+    log(f"run {run_id} {view.status} {view.conclusion or '-'}")
+    if view.status != "completed":
+        return None
+    if view.conclusion == "success":
+        return GREEN, [f"green: run {run_id}, {commit.branch} at {commit.sha}"]
+    return RED, red_report(gh, run_id, view)
+
+
+def find_run_id(gh: Gh, commit: Commit) -> int | None:
+    """The id of the newest B3 run for this commit, or None."""
+    found = find_run(gh, commit)
+    return None if found is None else found.id
+
+
+def poll(
     gh: Gh,
     commit: Commit,
+    run_id: int | None,
+    elapsed: float,
     log: Callable[[str], None],
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
+) -> tuple[int, list[str]] | None:
+    """One poll of a found run, or of the wait for one: the result, else None."""
+    if run_id is not None:
+        return run_result(gh, run_id, commit, log)
+    log(f"no run yet after {elapsed:.0f}s")
+    if elapsed >= FIND_S:
+        return NO_RUN, [f"no B3 run for {commit.branch} at {commit.sha} in {FIND_S}s"]
+    return None
+
+
+def wait(
+    gh: Gh, commit: Commit, log: Callable[[str], None], clocks: Clocks = CLOCKS
 ) -> tuple[int, list[str]]:
     """Poll until the run ends or a limit passes. (exit code, lines to print)."""
-    started = clock()
+    started = clocks.monotonic()
+    paused = 0.0
     run_id: int | None = None
     failures = 0
     while True:
-        elapsed = clock() - started
+        elapsed = clocks.monotonic() - started - paused
         try:
-            if run_id is None and (found := find_run(gh, commit)) is not None:
-                run_id = found.id
+            # The id is kept before the view call, so a failed view keeps it.
             if run_id is None:
-                log(f"no run yet after {elapsed:.0f}s")
-                if elapsed >= FIND_S:
-                    return NO_RUN, [
-                        f"no B2 run for {commit.branch} at {commit.sha} in {FIND_S}s"
-                    ]
-            else:
-                view = view_run(gh, run_id)
-                log(f"run {run_id} {view.status} {view.conclusion or '-'}")
-                if view.status == "completed":
-                    if view.conclusion == "success":
-                        return GREEN, [
-                            f"green: run {run_id}, {commit.branch} at {commit.sha}"
-                        ]
-                    return RED, red_report(gh, run_id, view)
+                run_id = find_run_id(gh, commit)
+            if (result := poll(gh, commit, run_id, elapsed, log)) is not None:
+                return result
             failures = 0
         except (GhError, ValidationError) as err:
-            failures += 1
-            log(f"gh failed, {failures} in a row: {str(err)[:200]}")
-            if failures >= GH_FAILURES:
-                return GH_FAILED, [f"gh failed {failures} times in a row: {err}"]
+            nap = limit_nap(gh, log, clocks, err)
+            if (core := pausing_nap(nap, paused, log)) is not None:
+                paused += sleep_through_limit(core, log, clocks)
+                continue
+            # A secondary or capped limit waits out the poll sleep below, on the clock.
+            if nap is None:
+                failures += 1
+                log(f"gh failed, {failures} in a row: {str(err)[:200]}")
+                if failures >= GH_FAILURES:
+                    return GH_FAILED, [f"gh failed {failures} times in a row: {err}"]
         if elapsed >= DEADLINE_S:
             return TIMED_OUT, [
                 f"no result for {commit.branch} at {commit.sha} in {DEADLINE_S}s"
             ]
-        sleep(POLL_S)
+        clocks.sleep(POLL_S)
 
 
 def git(where: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -233,7 +388,7 @@ def git_line(where: Path, *args: str) -> str:
     return (done.stdout.splitlines() or [""])[0] if done.returncode == 0 else ""
 
 
-def holds_b2(where: Path, sha: str) -> bool:
+def holds_lead(where: Path, sha: str) -> bool:
     return git_ok(where, "merge-base", "--is-ancestor", LEAD_BRANCH, sha)
 
 
@@ -250,8 +405,8 @@ def check_file_failures(where: Path, sha: str) -> list[str]:
     return [f"{CHECK_FILE} {problem}" for ok, problem in checks if not ok]
 
 
-def clean_b2_merge(where: Path, m: str) -> bool:
-    """Two parents, the second on b2, and the tree merge-tree makes."""
+def clean_lead_merge(where: Path, m: str) -> bool:
+    """Two parents, the second on b3, and the tree merge-tree makes."""
     if not git_ok(where, "rev-parse", "--verify", "-q", f"{m}^2"):
         return False
     if git_ok(where, "rev-parse", "--verify", "-q", f"{m}^3"):
@@ -263,7 +418,7 @@ def clean_b2_merge(where: Path, m: str) -> bool:
 
 
 def unasked_merges(where: Path, commit: Commit, checked: str | None) -> list[str]:
-    """Merges not on b2, and not reachable from the checked tip when one is named."""
+    """Merges not on b3, and not reachable from the checked tip when one is named."""
     known = [LEAD_BRANCH]
     if checked is not None:
         if not git_ok(where, "merge-base", "--is-ancestor", checked, commit.sha):
@@ -273,7 +428,7 @@ def unasked_merges(where: Path, commit: Commit, checked: str | None) -> list[str
     if done.returncode != 0:
         return [f"cannot list the merges in {commit.sha[:12]}"]
     return [
-        f"{m[:12]} is a merge the lead did not ask for; merge b2 only when asked"
+        f"{m[:12]} is a merge the lead did not ask for; merge b3 only when asked"
         for m in done.stdout.split()
     ]
 
@@ -289,8 +444,8 @@ def merge_failures(
     for _ in range(MAX_MERGES):
         if m == reviewed:
             return []
-        if not clean_b2_merge(where, m):
-            return [f"{m[:12]} is not a clean merge of b2 after {reviewed[:12]}"]
+        if not clean_lead_merge(where, m):
+            return [f"{m[:12]} is not a clean merge of b3 after {reviewed[:12]}"]
         m = git_line(where, "rev-parse", f"{m}^1")
     return [f"more than {MAX_MERGES} commits after the reviewed tip {reviewed[:12]}"]
 
@@ -345,7 +500,7 @@ def main(argv: list[str]) -> int:
     parsed = parse_args(argv)
     if parsed is None:
         usage = (
-            "<b2 | wp/<name>> <40-hex sha> [--worktree <path>]"
+            "<b3 | op/b3-<name>> <40-hex sha> [--worktree <path>]"
             " [--reviewed <sha> | --checked <sha>]"
         )
         print(f"usage: ci_wait.py {usage}", file=sys.stderr)
@@ -354,7 +509,7 @@ def main(argv: list[str]) -> int:
     if commit.branch != LEAD_BRANCH:
         here = Path(git_line(Path.cwd(), "rev-parse", "--show-toplevel") or ".")
         where = Path(options.get("--worktree", here))
-        print(f"ancestor: {'yes' if holds_b2(where, commit.sha) else 'no'}")
+        print(f"ancestor: {'yes' if holds_lead(where, commit.sha) else 'no'}")
         reviewed, checked = options.get("--reviewed"), options.get("--checked")
         if failures := return_failures(where, commit, reviewed, checked):
             print(f"return check FAIL: {'; '.join(failures)}")

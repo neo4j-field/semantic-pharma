@@ -48,7 +48,7 @@ BASH_CASES = [
     ("env A=1 codex exec hi", LEAD, None, True),
     ("sh -c 'codex exec hi'", LEAD, None, True),
     ("cd /tmp && ug codex exec", LEAD, None, True),
-    (f"{LEAD}/scripts/b2/codex-run.sh key {SEALED}/briefs/k1.md", LEAD, None, False),
+    (f"{LEAD}/scripts/b2/codex-run.sh key {SEALED}/briefs/k1.md", LEAD, None, True),
     ("git add .", LEAD, None, True),
     ("git add -A", LEAD, None, True),
     ("git add -u", LEAD, None, True),
@@ -632,7 +632,8 @@ IDENTITY_CASES = [
     ({"agent_id": "a1", "agent_type": "builder"}, LEAD, "ls -la", 2),
     ({"agent_id": "a1", "agent_type": "reviewer"}, WPA, "git status", 0),
     ({"agent_id": "a1", "agent_type": "reviewer"}, f"{rules.WP}/agent-b2", "ls", 2),
-    ({"agent_id": "a1", "agent_type": "key-checker"}, VIEW, "ls", 0),
+    ({"agent_id": "a1", "agent_type": "key-checker"}, VIEW, "ls", 2),
+    ({"agent_id": "a1", "agent_type": "question-author"}, VIEW, "ls", 2),
 ]
 
 
@@ -990,7 +991,10 @@ AGENT_OF_CASES = [
     ({}, None, False),
     ({"session_id": "s1"}, None, False),
     ({"agent_id": "a1", "agent_type": "builder"}, "builder", False),
-    ({"agent_id": "a1", "agent_type": "key-checker"}, "key-checker", False),
+    ({"agent_id": "a1", "agent_type": "reviewer"}, "reviewer", False),
+    # The b3 guard refuses the B2 benchmark agents, whose files stay in place.
+    ({"agent_id": "a1", "agent_type": "key-checker"}, None, True),
+    ({"agent_id": "a1", "agent_type": "question-author"}, None, True),
     ({"agent_id": "a1"}, None, True),
     ({"agent_id": "a1", "agent_type": ""}, None, True),
     ({"agent_id": "a1", "agent_type": "Explore"}, None, True),
