@@ -205,6 +205,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (b):** Drop CQ19 from the plan file. That file is outside docs/, so the tag moves, which is the user's call. Then the manifest is rewritten. About 20 to 30 minutes.
   - **Option (c):** Reword CQ19 with the key unchanged. That needs a new reseal and the user's own go, a seq check, a new manifest, and likely a live key check on the reworded question. About 45 to 60 minutes, with a small paid step.
   - **Effect while it waits:** B2.a waits. Nothing else is blocked.
+  - **Answered 2026-11-29 05:18:10Z, user:** Option (a). CQ19 stays in the runs. A docs-only note, committed before any scored run, pre-registers that CQ19 leaves the headline and is reported as its own row. GQ24 and GQ15 stay, and the report discloses them. Then B2.a starts.
 
 ### olliz
 
