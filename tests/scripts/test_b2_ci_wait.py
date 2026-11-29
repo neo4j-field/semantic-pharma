@@ -60,36 +60,44 @@ def _view(status: str, conclusion: str, jobs: list[tuple[str, str]]) -> str:
 
 
 class FakeGh:
-    """Answers gh calls from queues of (exit code, stdout), one per call."""
+    """Answers gh calls from queues of (exit code, output), one per call.
+
+    A failed call's output is its stderr, or "boom\\nmore" when empty.
+    """
 
     def __init__(
-        self, lists: list[tuple[int, str]], views: list[tuple[int, str]]
+        self,
+        lists: list[tuple[int, str]],
+        views: list[tuple[int, str]],
+        limits: list[tuple[int, str]] | None = None,
     ) -> None:
         self.lists: Iterator[tuple[int, str]] = iter(lists)
         self.views: Iterator[tuple[int, str]] = iter(views)
+        self.limits: Iterator[tuple[int, str]] = iter(limits or [])
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(args)
         if args[:2] == ["run", "list"]:
             code, out = next(self.lists)
+        elif args == ["api", "rate_limit"]:
+            code, out = next(self.limits)
         elif "--log-failed" in args:
             log = "".join(f"Tests 0\tTests\tline {n}\n" for n in range(20))
             code, out = 0, log
         else:
             code, out = next(self.views)
-        return subprocess.CompletedProcess(
-            args, code, out, "boom\nmore" if code else ""
-        )
+        if code:
+            return subprocess.CompletedProcess(args, code, "", out or "boom\nmore")
+        return subprocess.CompletedProcess(args, code, out, "")
 
 
 def _wait(gh: FakeGh, step: float = 30) -> tuple[int, list[str], list[str]]:
     ticks = iter(range(0, 100_000, int(step)))
     logged: list[str] = []
     commit = cw.Commit("op/b3-x", SHA)
-    code, lines = cw.wait(
-        gh, commit, logged.append, lambda _: None, lambda: next(ticks)
-    )
+    clocks = cw.Clocks(lambda _: None, lambda: next(ticks))
+    code, lines = cw.wait(gh, commit, logged.append, clocks)
     return code, lines, logged
 
 
@@ -153,6 +161,99 @@ def test_deadline_ends_a_run_that_never_completes() -> None:
     code, lines, _ = _wait(gh, step=600)
     assert code == cw.TIMED_OUT
     assert str(cw.DEADLINE_S) in lines[0]
+
+
+# Recorded gh stderr for a REST call over the limit, and the shape of
+# `gh api rate_limit`, cut to the fields ci_wait reads plus one it ignores.
+RATE_403 = (
+    "HTTP 403: API rate limit exceeded for user ID 1234. If you reach out to"
+    " GitHub Support for help, please include the request ID"
+    " 0000:1111:2222:3333:44444444. (https://api.github.com/repos/o/r/actions/runs)"
+)
+RATE_429 = (
+    "HTTP 429: You have exceeded a secondary rate limit. Please wait a few minutes"
+)
+NOW = 1_764_403_200  # 2025-11-29T08:00:00Z
+
+
+def _limit(remaining: int, reset: int) -> str:
+    core = {"limit": 5000, "used": 5000 - remaining, "remaining": remaining}
+    body = {"resources": {"core": {**core, "reset": reset}}, "rate": core}
+    return json.dumps(body)
+
+
+def _wait_timed(gh: FakeGh) -> tuple[int, list[str], list[float]]:
+    """wait() on a fake clock that only sleeps move, so the deadline is exact."""
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    logged: list[str] = []
+    commit = cw.Commit("op/b3-x", SHA)
+    clocks = cw.Clocks(sleep, lambda: now[0], lambda: NOW + now[0])
+    code, _ = cw.wait(gh, commit, logged.append, clocks)
+    return code, logged, slept
+
+
+@pytest.mark.parametrize(
+    ("stderr", "reset", "nap", "until"),
+    [(RATE_403, NOW + 4000, 3700, "09:01:40Z"), (RATE_429, NOW + 10, 15, "08:00:15Z")],
+)
+def test_a_rate_limit_sleeps_until_the_reset_without_counting(
+    stderr: str, reset: int, nap: float, until: str
+) -> None:
+    assert cw.POLL_S == 60
+    gh = FakeGh(
+        lists=[(1, stderr), (0, json.dumps([_row()]))],
+        views=[(0, _view("completed", "success", []))],
+        limits=[(0, _limit(0, reset))],
+    )
+    code, logged, slept = _wait_timed(gh)
+    assert code == cw.GREEN
+    assert slept == [nap]
+    assert logged[0] == f"rate limited, remaining 0, sleeping until {until}"
+    assert not any("gh failed" in line for line in logged)
+
+
+def test_a_rate_limit_sleep_does_not_count_toward_the_deadline() -> None:
+    long_naps = cw.DEADLINE_S // cw.MAX_SLEEP_S + 1
+    gh = FakeGh(
+        lists=[(1, RATE_403)] * long_naps + [(0, json.dumps([_row()]))],
+        views=[
+            (0, _view("in_progress", "", [])),
+            (0, _view("completed", "success", [])),
+        ],
+        limits=[(0, _limit(0, NOW + 10 * cw.MAX_SLEEP_S))] * long_naps,
+    )
+    code, _, slept = _wait_timed(gh)
+    assert code == cw.GREEN
+    assert sum(slept) > cw.DEADLINE_S
+
+
+def test_a_bad_rate_limit_body_falls_back_to_counting() -> None:
+    gh = FakeGh(
+        lists=[(1, RATE_403)] * cw.GH_FAILURES,
+        views=[],
+        limits=[(0, "{}"), (1, ""), (0, "not json")],
+    )
+    code, logged, slept = _wait_timed(gh)
+    assert code == cw.GH_FAILED
+    assert gh.calls.count(["api", "rate_limit"]) == cw.GH_FAILURES
+    assert sum("gh failed" in line for line in logged) == cw.GH_FAILURES
+    assert slept == [cw.POLL_S] * (cw.GH_FAILURES - 1)
+
+
+def test_a_plain_gh_error_still_stops_after_three() -> None:
+    plain = "HTTP 403: Resource not accessible by integration"
+    gh = FakeGh(lists=[(1, plain)] * cw.GH_FAILURES, views=[])
+    code, logged, _ = _wait_timed(gh)
+    assert code == cw.GH_FAILED == 4
+    assert cw.GH_FAILURES == 3
+    assert ["api", "rate_limit"] not in gh.calls
+    assert len(logged) == cw.GH_FAILURES
 
 
 @pytest.mark.parametrize(

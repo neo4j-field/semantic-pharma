@@ -24,6 +24,12 @@ run prints one line. A red run prints the failed jobs and the last TAIL_LINES
 lines of each one's failed steps. A cancelled run is red too: a newer push to
 the same branch cancels it, so wait for the newer commit instead.
 
+A gh call that fails with HTTP 403 or 429 and names a rate limit is not a gh
+failure. ci_wait asks `gh api rate_limit`, which does not count against the
+limit, logs the reset time and sleeps until RESET_PAD_S after it, at most
+MAX_SLEEP_S at a time. The sleep does not count toward FIND_S or DEADLINE_S.
+When that check fails too, the call counts as a gh failure.
+
 Exit 0 is green, 1 is red, 2 is a bad argument, 3 is no run for the commit
 within FIND_S seconds, 4 is GH_FAILURES gh failures in a row, 5 is a failed
 return check, and 124 is no
@@ -47,11 +53,13 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b3-scratch/ci_wait.log"
 WORKFLOW = "b3.yml"
-POLL_S = 30
+POLL_S = 60
 FIND_S = 180
 DEADLINE_S = 2700
 GH_TIMEOUT_S = 60
 GH_FAILURES = 3
+RESET_PAD_S = 5
+MAX_SLEEP_S = 3700
 TAIL_LINES = 15
 MAX_JOBS = 3
 GREEN, RED, BAD_ARGS, NO_RUN, GH_FAILED, RETURN_FAILED = 0, 1, 2, 3, 4, 5
@@ -105,12 +113,53 @@ class RunView(BaseModel):
     jobs: list[Job]
 
 
+@dataclass(frozen=True)
+class Clocks:
+    """How wait() sleeps and tells time. Tests pass fakes."""
+
+    sleep: Callable[[float], None] = time.sleep
+    monotonic: Callable[[], float] = time.monotonic
+    wall: Callable[[], float] = time.time
+
+
+CLOCKS = Clocks()
+
+
+class RateCore(BaseModel):
+    """The core REST limit in `gh api rate_limit`."""
+
+    model_config = ConfigDict(frozen=True)
+    remaining: int
+    reset: int
+
+
+class RateResources(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    core: RateCore
+
+
+class RateLimit(BaseModel):
+    """`gh api rate_limit`, cut to the core limit."""
+
+    model_config = ConfigDict(frozen=True)
+    resources: RateResources
+
+
 RUNS = TypeAdapter(list[Run])
 Gh = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
 class GhError(Exception):
     """gh exited nonzero. The message holds the start of its stderr."""
+
+
+class RateLimitError(GhError):
+    """gh exited nonzero with HTTP 403 or 429 and a rate limit in its stderr."""
+
+
+def rate_limited(stderr: str) -> bool:
+    text = stderr.lower()
+    return "rate limit" in text and ("http 403" in text or "http 429" in text)
 
 
 def run_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -132,7 +181,8 @@ def gh_out(gh: Gh, args: list[str]) -> str:
     done = gh(args)
     if done.returncode != 0:
         first = (done.stderr.strip().splitlines() or ["no stderr"])[0]
-        raise GhError(f"gh {args[0]} {args[1]} exited {done.returncode}: {first[:200]}")
+        error = RateLimitError if rate_limited(done.stderr) else GhError
+        raise error(f"gh {args[0]} {args[1]} exited {done.returncode}: {first[:200]}")
     return done.stdout
 
 
@@ -167,19 +217,61 @@ def red_report(gh: Gh, run_id: int, view: RunView) -> list[str]:
     return lines
 
 
+def rate_limit_nap(
+    gh: Gh, log: Callable[[str], None], wall: Callable[[], float]
+) -> float | None:
+    """Seconds to sleep through a rate limit, or None when gh cannot say."""
+    try:
+        core = RateLimit.model_validate_json(gh_out(gh, ["api", "rate_limit"]))
+    except (GhError, ValidationError) as err:
+        log(f"rate limit check failed: {str(err)[:200]}")
+        return None
+    now = wall()
+    reset = core.resources.core.reset
+    nap = min(max(reset + RESET_PAD_S - now, 0.0), MAX_SLEEP_S)
+    until = dt.datetime.fromtimestamp(now + nap, dt.UTC).strftime("%H:%M:%SZ")
+    remaining = core.resources.core.remaining
+    log(f"rate limited, remaining {remaining}, sleeping until {until}")
+    return nap
+
+
+def sleep_through_limit(
+    gh: Gh, log: Callable[[str], None], clocks: Clocks, err: Exception
+) -> float | None:
+    """Seconds slept through a rate limit, or None when err is not one or
+    gh cannot say when it resets."""
+    if not isinstance(err, RateLimitError):
+        return None
+    if (nap := rate_limit_nap(gh, log, clocks.wall)) is None:
+        return None
+    before = clocks.monotonic()
+    clocks.sleep(nap)
+    return clocks.monotonic() - before
+
+
+def run_result(
+    gh: Gh, run_id: int, commit: Commit, log: Callable[[str], None]
+) -> tuple[int, list[str]] | None:
+    """(exit code, lines to print) once the run ends, else None."""
+    view = view_run(gh, run_id)
+    log(f"run {run_id} {view.status} {view.conclusion or '-'}")
+    if view.status != "completed":
+        return None
+    if view.conclusion == "success":
+        return GREEN, [f"green: run {run_id}, {commit.branch} at {commit.sha}"]
+    return RED, red_report(gh, run_id, view)
+
+
 def wait(
-    gh: Gh,
-    commit: Commit,
-    log: Callable[[str], None],
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
+    gh: Gh, commit: Commit, log: Callable[[str], None], clocks: Clocks = CLOCKS
 ) -> tuple[int, list[str]]:
     """Poll until the run ends or a limit passes. (exit code, lines to print)."""
-    started = clock()
+    started = clocks.monotonic()
+    paused = 0.0
     run_id: int | None = None
     failures = 0
     while True:
-        elapsed = clock() - started
+        elapsed = clocks.monotonic() - started - paused
         try:
             if run_id is None and (found := find_run(gh, commit)) is not None:
                 run_id = found.id
@@ -189,17 +281,13 @@ def wait(
                     return NO_RUN, [
                         f"no B2 run for {commit.branch} at {commit.sha} in {FIND_S}s"
                     ]
-            else:
-                view = view_run(gh, run_id)
-                log(f"run {run_id} {view.status} {view.conclusion or '-'}")
-                if view.status == "completed":
-                    if view.conclusion == "success":
-                        return GREEN, [
-                            f"green: run {run_id}, {commit.branch} at {commit.sha}"
-                        ]
-                    return RED, red_report(gh, run_id, view)
+            elif (result := run_result(gh, run_id, commit, log)) is not None:
+                return result
             failures = 0
         except (GhError, ValidationError) as err:
+            if (slept := sleep_through_limit(gh, log, clocks, err)) is not None:
+                paused += slept
+                continue
             failures += 1
             log(f"gh failed, {failures} in a row: {str(err)[:200]}")
             if failures >= GH_FAILURES:
@@ -208,7 +296,7 @@ def wait(
             return TIMED_OUT, [
                 f"no result for {commit.branch} at {commit.sha} in {DEADLINE_S}s"
             ]
-        sleep(POLL_S)
+        clocks.sleep(POLL_S)
 
 
 def git(where: Path, *args: str) -> subprocess.CompletedProcess[str]:
