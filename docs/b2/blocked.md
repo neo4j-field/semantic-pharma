@@ -23,21 +23,6 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-### BLK-32 2026-11-29T05:20:49Z B2.a refused at start: the P0 results trip the manifest tree check
-
-**What happened:** At 05:19:29Z the lead ran `bench.py pharma-bench run --plan eval/plans/b2.yaml` on b2 a40a4fb. It exited 2 before any run and spent $0, with `config error: manifest stop: eval/results/p0/audit.jsonl differs from commit e651856…`. The stop is in `_refuse_tree_changes` in `src/pharma_eval/agent/manifest.py`. That check stops on any untracked file outside `docs/` that git does not ignore.
-
-**Why:** The runner writes each phase to `eval/results/<phase>/`, so B2 writes `eval/results/p0/` and `eval/results/b2/`. `.gitignore` at the tag covers only `/eval/results/b2-*/`, which matched the pilot folder `b2-pilot` but matches neither of these. P0 started before its folder existed, so it passed. Every later `run` meets the P0 files, which hold question text. B2.b would meet the B2.a files the same way. The guard is right, and the ignore line has a gap.
-
-**Why the lead cannot fix it:** A `.gitignore` line on b2 would differ from the tag and trip the same check, and nothing outside `docs/` changes after the tag. A local exclude goes in this worktree's git common dir, which is the main checkout's `.git`, and the lead never writes in the main checkout. Moving the tag is not the lead's call.
-
-**Options:**
-- **(a), recommended:** The operator appends two lines to `/Users/ryanknight/projects/neo4j-field/semantic-pharma/.git/info/exclude`: `/eval/results/p0/` and `/eval/results/b2/`. It is local, changes no commit and does not move the tag, and the tracked tree stays the same as `b2-start`. `git ls-files --exclude-standard` honors it, so the check passes. It also keeps the results, which hold question text, out of any `git add`. It applies to every worktree of that repo, the main checkout included, which uses other folder names for its results. The lead then runs `pharma-bench run` once more under the $60 cap. Phase p0 is skipped because its 24 records are ok.
-- **(b):** A kit fix adds the line to `.gitignore`, followed by a new tag and manifest. This moves the tag, and the P0 records carry the old manifest hash. Not recommended.
-- **(c):** Moving `eval/results/p0` out of the tree does not work. `run` would rerun P0, and B2.b would stop the same way.
-
-**Waiting on:** The operator. No other track has work until B2.a runs.
-
 ### BLK-31 2026-11-28T23:39:16Z No deployed governance compile for the arm D guard
 
 **Closed 2026-11-28T23:43:11Z** by the lead, on the operator's answer below.
@@ -310,6 +295,18 @@ No SQL ran, and the script exited 1. The keys work, because the error comes afte
 - **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
+
+### BLK-32 2026-11-29T05:20:49Z B2.a refused at start: the P0 results trip the manifest tree check
+
+**Resolved 2026-11-29T05:27:01Z** by the lead, on daz's ruling stamped 05:33Z, option (a), settled with toq. daz appended `/eval/results/p0/` and `/eval/results/b2/` to the main checkout's `.git/info/exclude`. There was no commit and no tag move. At 05:27:01Z, `git status --short --untracked-files=all eval/results` printed nothing in this tree. The lead runs `pharma-bench run --plan eval/plans/b2.yaml` once more under the $60 cap. P0 is skipped, and C-10 B2.a runs.
+
+**What happened:** At 05:19:29Z the lead ran `bench.py pharma-bench run --plan eval/plans/b2.yaml` on b2 a40a4fb. It exited 2 before any run and spent $0, with `config error: manifest stop: eval/results/p0/audit.jsonl differs from commit e651856…`. The stop is in `_refuse_tree_changes` in `src/pharma_eval/agent/manifest.py`. That check stops on any untracked file outside `docs/` that git does not ignore.
+
+**Why:** The runner writes each phase to `eval/results/<phase>/`, so B2 writes `eval/results/p0/` and `eval/results/b2/`. `.gitignore` at the tag covers only `/eval/results/b2-*/`, which matched the pilot folder `b2-pilot` but matches neither of these. P0 started before its folder existed, so it passed. Every later `run` meets the P0 files, which hold question text. B2.b would meet the B2.a files the same way. The guard is right, and the ignore line has a gap.
+
+**Why the lead could not fix it:** A `.gitignore` line on b2 would differ from the tag and trip the same check, and nothing outside `docs/` changes after the tag. A local exclude goes in this worktree's git common dir, which is the main checkout's `.git`, and the lead never writes in the main checkout. Moving the tag is not the lead's call.
+
+**Options given:** (a) the local exclude, recommended and chosen. (b) a `.gitignore` kit fix with a new tag and manifest. (c) moving `eval/results/p0` out of the tree, which does not work.
 
 ### BLK-17 2026-11-28T16:20:59Z C-1 extract: the lead's session has no Databricks settings
 
