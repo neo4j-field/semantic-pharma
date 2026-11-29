@@ -25,7 +25,8 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 9: the fact score and the old score per arm, each as table 1 gives strict.
 - Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
 - Table 11: strict per arm by author, and a warning per arm ahead on one author only.
-- Table 12: per arm, the strict drift between two sections, and the Genie learning flag.
+- Table 12: per arm, the strict drift between the first section and each later one,
+  and the Genie learning flag.
 - Table 13: failed runs per arm by class, failed quotes, and strict without F1 runs.
 - Table 14: cross-source runs per arm with a route score and with crossing unknown.
 - Table 20: D minus N by skill and by hop count, with win, tie and loss counts.
