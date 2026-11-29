@@ -11,7 +11,7 @@ import pytest
 from pharma_eval.agent import config as agent_config
 from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _registries, print_record
+from pharma_eval.agent.cli import _registries, print_record, read_layer_snapshot
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.cost import Usage, cost_usd
@@ -111,8 +111,8 @@ def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
     return Runner(
         results_dir=tmp_path,
         harness=HarnessConfig(),
-        arm_prompts={Arm.WAREHOUSE: "warehouse"},
-        registries={Arm.WAREHOUSE: _registry()},
+        arm_prompts={Arm.WAREHOUSE: "warehouse", Arm.DATABRICKS: "databricks"},
+        registries={Arm.WAREHOUSE: _registry(), Arm.DATABRICKS: _registry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
         llm=llm,  # type: ignore[arg-type]
         as_of="2026-10-01",
@@ -133,6 +133,32 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
     assert transcript["agent"] == "W" and (tmp_path / record.raw_path).exists()
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
+
+
+def test_arm_d_records_carry_the_layer_snapshot(root: Path, tmp_path: Path) -> None:
+    snapshot = {"layer_snapshot": "sha256:ab", "parts": {}}
+    (tmp_path / "snapshot.json").write_text(json.dumps(snapshot))
+    runner = _runner(root, tmp_path, ScriptedLLM([text_response("")] * 2))
+    runner.layer_snapshot = read_layer_snapshot(list(Arm), tmp_path / "sql/a.sql")
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    specs = [RunSpec("B1", arm, question, 1) for arm in (Arm.DATABRICKS, Arm.WAREHOUSE)]
+    assert [r.layer_snapshot for r in runner.run_all(specs)] == ["sha256:ab", "none"]
+
+
+BAD_SNAPSHOTS = {None: "cannot read", "{secret": "Invalid JSON"}
+BAD_SNAPSHOTS |= {'{"parts": "secret"}': "Field required"}
+BAD_SNAPSHOTS |= {'{"layer_snapshot": "secret"}': "should match pattern"}
+
+
+@pytest.mark.parametrize("text", BAD_SNAPSHOTS)
+def test_a_bad_snapshot_stops_arm_d_setup(tmp_path: Path, text: str | None) -> None:
+    if text is not None:
+        (tmp_path / "snapshot.json").write_text(text)
+    assert read_layer_snapshot([Arm.WAREHOUSE], tmp_path / "sql/a.sql") == "none"
+    with pytest.raises(ConfigError, match=BAD_SNAPSHOTS[text]) as caught:
+        read_layer_snapshot([Arm.DATABRICKS], tmp_path / "sql/a.sql")
+    [message] = str(caught.value).splitlines()
+    assert str(tmp_path / "snapshot.json") in message and "secret" not in message
 
 
 def test_runner_records_tokens_and_genie_latency(
@@ -233,7 +259,7 @@ def test_dry_run_cli(
     assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
     records = read_runs(tmp_path / "runs.jsonl")
     assert {r.arm for r in records} == set(Arm)
-    assert all(r.infra_error is None for r in records)
+    assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")
