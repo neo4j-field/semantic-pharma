@@ -1,8 +1,10 @@
 """Pick the CI mode for one push of b3 or an op/b3-<name> branch.
 
-    python3 scripts/b2/ci_mode.py <branch> < /dev/null >> "$GITHUB_OUTPUT"
+    python3 scripts/b2/ci_mode.py op/b3-<name> < /dev/null >> "$GITHUB_OUTPUT"
+    python3 scripts/b2/ci_mode.py b3 <before> < /dev/null >> "$GITHUB_OUTPUT"
 
-It diffs HEAD against its merge base with b3 and prints `mode=<name>`,
+An op/b3-<name> push diffs HEAD against its merge base with b3. A b3 push diffs
+HEAD against before, the b3 tip the push replaced. It prints `mode=<name>`,
 `script=<path>` and `test=<path>`. The modes:
 
 - docs: every changed path is under docs/;
@@ -11,7 +13,8 @@ It diffs HEAD against its merge base with b3 and prints `mode=<name>`,
   when docs/b3/approval.md does not pin the script and no other tracked file
   under tests/, and no other tracked .py file under scripts/ or src/, names its
   stem as a word;
-- full: the b3 tip, an empty diff and every other diff.
+- full: an empty diff and every other diff, and a b3 push whose before is
+  missing, all zeros, not a full commit hash, or not an ancestor of HEAD.
 
 A rename counts as a delete of the old path and an add of the new one.
 It needs only the standard library, so CI runs it before uv is set up.
@@ -30,6 +33,7 @@ LEAD_BRANCH = "b3"
 APPROVAL = "docs/b3/approval.md"
 # The same pin line that scripts/b2/launch.py checks.
 PIN_LINE = re.compile(r"^[0-9a-f]{64}  (\S+)$", re.MULTILINE)
+SHA = re.compile(r"[0-9a-f]{40}")
 
 
 @dataclass(frozen=True)
@@ -63,8 +67,8 @@ def own_tests(script: str) -> list[str]:
     return [f"tests/scripts/{name}" for name in names]
 
 
-def classify(branch: str, paths: list[str], tree: Tree) -> Mode:
-    if branch == LEAD_BRANCH or not paths:
+def classify(paths: list[str], tree: Tree) -> Mode:
+    if not paths:
         return FULL
     if all(p.startswith("docs/") for p in paths):
         return Mode("docs")
@@ -89,10 +93,27 @@ def _git(root: Path, *args: str) -> str:
     return done.stdout
 
 
-def changed_paths(root: Path) -> list[str]:
-    """The paths HEAD changes since its merge base with b3. A git failure raises."""
-    base = _git(root, "merge-base", LEAD_BRANCH, "HEAD").strip()
+def changed_paths(root: Path, base: str) -> list[str]:
+    """The paths HEAD changes since base. A git failure raises."""
     return _git(root, "diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
+
+
+def branch_base(root: Path) -> str:
+    """An op/b3-<name> branch's merge base with b3. A git failure raises."""
+    return _git(root, "merge-base", LEAD_BRANCH, "HEAD").strip()
+
+
+def lead_base(root: Path, before: str) -> str | None:
+    """before when it is a commit HEAD descends from, else None. A zero, short,
+    unknown or unrelated before, as on a new branch or a force push, is None."""
+    if not SHA.fullmatch(before) or not before.strip("0"):
+        return None
+    done = subprocess.run(
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", before, "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    return before if done.returncode == 0 else None
 
 
 def pinned_paths(root: Path) -> frozenset[str]:
@@ -122,12 +143,16 @@ def disk_tree(root: Path) -> Tree:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
-        print("usage: ci_mode.py <branch>", file=sys.stderr)
+    lead = bool(argv) and argv[0] == LEAD_BRANCH
+    if not argv or len(argv) > (2 if lead else 1):
+        print("usage: ci_mode.py op/b3-<name> | b3 [<before>]", file=sys.stderr)
         return 2
     root = Path.cwd()
-    paths = [] if argv[0] == LEAD_BRANCH else changed_paths(root)
-    mode = classify(argv[0], paths, disk_tree(root))
+    before = argv[1] if len(argv) == 2 else ""
+    base = lead_base(root, before) if lead else branch_base(root)
+    # An unknown b3 base gives no paths, and no paths run in full.
+    paths = [] if base is None else changed_paths(root, base)
+    mode = classify(paths, disk_tree(root))
     sys.stdout.write(mode.lines())
     return 0
 
