@@ -24,6 +24,7 @@ Write the failing test first, then the code.
    - If `src/pharma_eval/scoring/` importing `pharma_eval.agent.manifest` breaks an import contract, stop and report before you change any contract. `pyproject.toml` is not yours.
    - `scripts/live/` does not change, and nothing under `semantic/` changes.
 6. **Added, member quote casefold, daz and toq ruling stamped 03:40Z, logged 2026-11-29T03:17:22Z:** In `_quoted` in `src/pharma_eval/scoring/extract.py`, the per-member check on a list of strings folds NFKC and dashes but does not casefold, while `compare._member` does. So a member given in another case fails the quote check, is extracted once more, and then counts as not given. Add `.casefold()` on both sides of that member comparison only. The plain `quote` path stays case-sensitive, so the existing `"plant zeta shipped", False` row must still hold. Add one row to the existing `QUOTES` table in `tests/pharma_eval/test_extract.py`, where a member in another case than the answer holds. Pay for any line in the same way as rule 5.
+7. **Added, full mypy fix, lead ruling 2026-11-29T03:31:15Z:** `tests/pharma_eval/test_bench.py:176` calls `monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)`, and full mypy fails there, because `pharma_eval.bench` does not export `plans`. Patch the same object through `pharma_eval.agent.plan` instead, imported the way the other tests in that file import their modules, with no change to the check. `tests/pharma_eval/test_bench.py` is in the paths for that line only. `timeout 900 uv run mypy < /dev/null` must end with `Success`.
 
 ## Paths
 
@@ -36,6 +37,7 @@ tests/pharma_eval/test_holdout_audit.py
 tests/scripts/test_live_bench.py
 tests/conftest.py
 tests/pharma_eval/test_extract.py
+tests/pharma_eval/test_bench.py
 ```
 
 `src/pharma_eval/scoring/` outside `cli.py` is for cuts only, except the rule 6 change in `extract.py`. `tests/pharma_eval/test_extract.py` was added at 2026-11-29T03:40Z, for rule 6's row only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
@@ -60,6 +62,14 @@ size estimate: 120 changed lines. Stop and report at 400.
 - **Required, not optional:** The option is required, as the lead ruled at 02:35Z. Do not add a default path or a skip flag.
 - **No live call:** The tests use synthetic files and fakes. Nothing calls a model or a warehouse.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks. Builders never rebase. Do not use `git revert`, because it is not on the allow list. To restore a file, read it with `git show <ref>:<path>` and write it back with the Write tool.
+
+- **Return 1, 2026-11-29T03:31:15Z:** The tip b9f8bf6 is 16 lines over the eval tests budget, 7274 to 7290.
+  - **No budget exception:** The budgets are pinned in `docs/b2/approval.md`, so option (a) is out.
+  - **No conftest move:** Option (c) is out, because it moves counted test code to an uncounted file.
+  - **Test cuts, option (b):** Cut at least 16 eval test lines in this branch's own test files: `test_scoring_cli.py`, `test_scores_report.py`, `test_holdout_audit.py` and `test_extract.py`. Prefer whole-line deletions that remove no check, such as comments, section markers and docstring lines, because a joined line counts as an added test line under the 1.2 ratio. Join lines only while the ratio check still passes. Merging tests that cover different rules is not allowed. Name each cut in the report.
+  - **Size:** The stop is the brief's 400 changed lines, not 1.5 times the estimate.
+  - **mypy:** Rule 7 is added for the `test_bench.py:176` error.
+  - **Return check:** Run `ci_wait.py wp/s-schemas-hash <full sha> --worktree <your worktree> < /dev/null` with no `--checked`, because the branch holds no b2 merge.
 
 ## Key requirements
 
