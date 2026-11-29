@@ -43,14 +43,20 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 
 ## Open
 
+None.
+
+## Closed
+
 - **BLK-5, 2026-11-29T15:53Z, olliz go before merge (lead's own rule, not a hard limit): `op/b3-eval-budget` loosens the merge gate.** `scripts/b2/fast_checks.py` is not pinned, and `docs/b3/approval.md` has no budget rows. So the lead rules this change itself and holds the merge for olliz's go, as if the file were pinned, because the lead is loosening its own gate.
   - **The problem:** Package `eval` stands at 7942 source and 7273 test lines, against budgets of 3400 and 2300. The ratchet therefore fails any net line in `eval`.
   - Three Phase 3 fixes in a row found no honest cuts: `genie-error-sql` (dropped at 15:30Z), `extract-cap` (+19 source, +21 test) and `route-metric-views` (+12 source, +14 test). Their builders would have had to pack lines or cut docstrings that state scoring rules.
   - **The change:** The `eval` budget becomes `(8150, 7600)`, the current count plus about 200 source and 300 test lines of B3 headroom, with a one-line comment. The 1.2 test ratio stays as it is. The brief is `docs/b3/briefs/eval-budget.md`.
   - **16:01Z change:** toq waived the `eval` budget for daz's lenient port, MAIN `bd2eba7a`, which nets +177 source and +183 test lines. The numbers become `(8330, 7790)`, so the port spends none of the B3 headroom.
-  - **Needs:** olliz's go on the reviewed diff, which the lead adds here with the tip SHA once review is APPROVED. toq or olliz may instead say no or name other numbers. Meanwhile `extract-cap` and `route-metric-views` wait, built and unpushed, and every other track goes on.
-
-## Closed
+  - **Reviewed, 2026-11-29T16:09Z:** APPROVED at tip `92489b3b62db9e10acb0f413ceb7a09733c91ce5`, CI 46281815961 green. Review `git diff 704b970d..92489b3b`: it is +11 -2 in `scripts/b2/fast_checks.py` and `tests/scripts/test_b2_fast_checks.py`.
+  - **Needs:** olliz's go on the reviewed diff above.
+  - **Operator, toq, 2026-11-29T16:09Z:** toq sent olliz the reviewed diff, `704b970d..92489b3b` with `(8330, 7790)`, asked for the go, and supports the numbers. If olliz had not answered by toq's 16:43Z check, toq's go would have stood then. The merge order is `eval-budget`, `lenient`, `extract-cap`, then `route-metric-views`. By toq's word, `extract-cap` and `route-metric-views` were pushed to their own origin branches at 16:09Z.
+  - **Closed 2026-11-29T16:12Z, olliz's go, relayed by toq:** GO for `op/b3-eval-budget` at `92489b3b` with `(8330, 7790)`. The lead merges it, then the other three in order.
+  - **olliz's nit, not a blocker:** if the lenient port's real net differs from +177 source and +183 tests, check that it still fits before B3 headroom is spent. The real net is +177 source and +177 tests, because the real-data test drop removed 6 lines. It is under the waiver, so the port spends no headroom.
 
 - **BLK-3, 2026-11-29T09:38Z, editing pinned files:** The plan lets B3 read B2 data, and the guard's `B2_READS` opens Read, Grep and Glob on `eval/results/b2`, `eval/results/p0`, `runs-local/b2`, `eval/questions`, `eval/golden` and `docs/b2` in the B2 tree. But `.claude/settings.json` allows Read only on the B3 sealed folder, there is no `.claude/settings.local.json`, and this session has no Grep or Glob tool. So the lead's Read of the B2 tree's `docs/b2/audit-log.md` was denied by dontAsk. The Phase 3 diagnosis reads the B2 run records and cannot run. `.claude/settings.json` is pinned. **Needs:** the operator adds Read allow rules for the `B2_READS` paths in the B2 tree to a settings file the lead reads, or names another approved way for the lead to read B2 records. Until then the diagnosis waits, and so does Phase 4, whose design rests on it.
   - **Operator ruling, toq, 10:15Z, recorded 10:10Z by the lead's clock:** a user item, because allow rules are a permission edit that toq cannot make. Logged under "### toq" in section 8 of the main `b3-plan`, with options. toq recommends a `settings.local.json` Read rule. Work around it: do the Phase 2 parts and the Phase 3 backlog items that need no B2 records, and leave the diagnosis Blocked on BLK-3.

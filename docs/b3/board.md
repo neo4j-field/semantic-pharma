@@ -2,10 +2,10 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built, unpushed; ratio fits (30 test for 25 source); fails only the `eval` budgets; waits on `eval-budget` (BLK-5) | cc081580 | 0 |
-| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Built, unpushed; waits on `eval-budget` (BLK-5) | 1c1a2c33 | 0 |
-| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | APPROVED at 73ace49f with one nit; nit tip a77eb1c5 waits on CI; then the lenient waiver raise; merge waits for olliz's go (BLK-5) | a77eb1c5 | 1 |
-| op/b3-lenient | Phase 3, backlog 26 (port of daz's lenient scorer, MAIN bd2eba7a) | docs/b3/briefs/lenient.md | src/pharma_eval/scoring/lenient.py, compare.py; tests/pharma_eval/test_lenient.py, test_compare.py (run only) | Briefed 16:01Z | | 0 |
+| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Built; push to its own origin branch asked 16:09Z (toq), no `git merge b3`; ratio fits (30 test for 25 source); fails only the `eval` budgets, so its CI is red until `eval-budget` merges; merges third | cc081580 | 0 |
+| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Built; push to its own origin branch asked 16:09Z (toq), no `git merge b3`; fails only the `eval` budgets, so its CI is red until `eval-budget` merges; merges fourth | 1c1a2c33 | 0 |
+| op/b3-eval-budget | Phase 3, process upkeep | docs/b3/briefs/eval-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | APPROVED at 92489b3b (nit pass plus the waiver raise to (8330, 7790), CI 46281815961 green); merge waits for olliz's go, or toq's go at 16:43Z (BLK-5); merges first | 92489b3b | 1 |
+| op/b3-lenient | Phase 3, backlog 26 (port of daz's lenient scorer, MAIN bd2eba7a) | docs/b3/briefs/lenient.md | src/pharma_eval/scoring/lenient.py, compare.py; tests/pharma_eval/test_lenient.py, test_compare.py (run only) | Built at 530c45b8: exact copy of bd2eba7a plus the real-data test drop; 30 lenient and 76 compare tests pass; fails only the `eval` budgets; unpushed until `eval-budget` merges, then `merge b3`, push and review; merges second | 530c45b8 | 0 |
 
 Totals: not measured yet.
 
@@ -208,6 +208,11 @@ Totals: not measured yet.
     3. **Diagnosis input:** daz's sort and daz's list of real errors go into `docs/b3/b2-diagnosis.md`, by question ID, with no key values.
     4. **Phase 4:** The answer-format fix at the source goes into `docs/b3/benchmark-design.md`, written now by toq's word. Phase 4 itself stays Not started.
   - The pending rescore disclosure for quick from item 26 is dropped. The lenient score replaces it.
+- 2026-11-29T16:06Z `lenient` (the message to the builder said 16:20Z; the time is 16:06Z): the copy is exact at `965b759e`: `git diff bd2eba7a` on the three paths is empty, there were no conflicts, and mypy is clean. `test_compare.py` passed 76. `test_lenient.py` passed 30 and failed 1: `test_the_committed_data_holds_the_b2_codes` reads the real `data/fabric/dbo` parquet. `data/` is not in git on `b3` or MAIN, and CI provides no data. No other repo test reads the real data folder.
+  - Ruling: drop that one test in a second commit. Add no skip and make no other change. The `load_aliases` `tmp_path` tests stay.
+  - This is the one deviation from the straight copy. toq is told, because the test fails wherever `data/` is absent, which includes any MAIN CI.
+  - The builder pushes after `eval-budget` merges.
+- 2026-11-29T16:05Z `lenient`: the builder's `git cherry-pick -x bd2eba7a` was denied, because cherry-pick is not on the allow list in the pinned settings. That is a finding, and the builder did not retry it. Ruling: the outcome toq ruled is a straight copy, so the builder writes each of the three files from `git show bd2eba7a:<path>` with Write. `git diff bd2eba7a -- <paths>` must print nothing. The builder must not use cherry-pick, checkout or restore. The allow-list gap goes under Later.
 - 2026-11-29T16:01Z toq: daz's lenient scorer is MAIN `bd2eba7a`. It is local only and visible through the shared object store. It adds `lenient.py` (+171 lines), a `compare.py` change (+14 -8) and `test_lenient.py` (+183 lines, 31 cases).
   - What changed since toq's last message:
     - The rate width is capped at 0.05 pt.
@@ -221,4 +226,11 @@ Totals: not measured yet.
   - Items 20 and 21 are cut to what lenient does not cover once the port merges.
   - In Phase 4, the pre-registration fixes both strict and lenient scores.
   - `cherry-pick -x` makes the commit message name the local-only MAIN SHA. That names no secret, so it is accepted.
+- 2026-11-29T16:09Z toq: origin/main is `ecb4a4bf`, a docs-only rescore of the B2 report, and `bd2eba7a` is unchanged. Lenient headlines: W 0.882, D 0.934, N 0.934. H1 still fails, and D-N equivalence holds. `git cherry-pick` stays denied by the pinned allow list, so the port stays a byte copy by file. That meets toq's outcome.
+- 2026-11-29T16:09Z `eval-budget` APPROVED at `92489b3b`, with no findings from the nit-pass and waiver review. CI 46281815961 is green. The reviewed SHA went into BLK-5.
+- 2026-11-29T16:09Z `lenient` is built at `530c45b8`. 30 lenient and 76 compare tests pass, and the only fast check failure is the waived `eval` budget. It is unpushed until `eval-budget` merges.
+- 2026-11-29T16:09Z By toq's word, `extract-cap` (`cc081580`) and `route-metric-views` (`1c1a2c33`) are pushed to their own origin branches, with no `git merge b3`. Their CI is red on the `eval` budget until `eval-budget` merges.
+- 2026-11-29T16:09Z GQ17 key check, done offline with `duck.py` over the local `data/`: the key is right. The r1 answers on all three arms name the key's brand as the only one below safety stock. The zero comes from the extract prompt quoting every brand named. No live step is needed. See `docs/b3/b2-diagnosis.md`.
+- 2026-11-29T16:09Z Ruling: the lenient call site, `holds=partial(lenient_holds, aliases=load_aliases(data_dir))`, is in neither `bd2eba7a` nor MAIN. Item 26b `lenient-wire` adds a lenient fact score next to the strict one in `scores.py`. It is briefed after `extract-cap` merges, because it needs `cli.py`.
+- 2026-11-29T16:12Z olliz GO on BLK-5, relayed by toq. BLK-5 is closed. `eval-budget` merges now, then `lenient`, `extract-cap` and `route-metric-views` in that order, each after an asked `git merge b3` and green CI. Per olliz's nit, the lenient real net is +177/+177, under the waiver's +177/+183.
 - 2026-11-29T15:41Z The `relaxed-parse` brief's paths block now names its three test files. Denied call, not retried: `git grep` with a backtick pattern; the lead read the brief with Read.
