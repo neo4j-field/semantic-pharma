@@ -1,6 +1,6 @@
 # B3 plan: a reusable operator kit, the post-B2 fixes, and the LangGraph move
 
-**Status:** Approved, rev 3, 2026-11-29. daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. One scope question stays open in section 8.
+**Status:** Approved, rev 3, 2026-11-29. daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. The user answered the section 8 scope question "yes".
 
 ## Summary
 
@@ -102,7 +102,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - `CLAUDE.md`, `.claude/personas/lead.md`, and `.claude/agents/builder.md`, `key-checker.md` and `question-author.md`;
   - `scripts/b2/worktree.py`, `fast_checks.py`, `ci_wait.py`, `codex-run.sh`, `codex-readcheck.sh` and `wait_b1.py`;
   - `scripts/live/guard.py`.
-  Every b3 session and subagent reads `CLAUDE.md`, the persona and the builder agent. `codex-run.sh` writes to B2's watcher log. Before `start`, each file is retargeted to b3. Benchmark-only scripts and agents are made unreachable instead: the b3 guard refuses them, or the b3 persona and agents stop naming them. The retarget diff for `CLAUDE.md`, the persona and `.claude/agents/` goes to the user unless the user confirms the section 8 question.
+  Every b3 session and subagent reads `CLAUDE.md`, the persona and the builder agent. `codex-run.sh` writes to B2's watcher log. Before `start`, each file is retargeted to b3. Benchmark-only scripts and agents are made unreachable instead: the b3 guard refuses them, or the b3 persona and agents stop naming them. The user approved retargeting paths and names in `CLAUDE.md`, the persona and `.claude/agents/`, as section 8 records. Any other change to those files goes back to the user.
 - [ ] **Rest of the bootstrap:** The same builder adds:
   - a renamed copy of the B2 launcher and watcher, with the `b3` branch, the `b3-lead` and `b3-watcher` tmux names, `runs-local/b3/` state and `docs/b3/` records;
   - a B3 persona that drops the B2 benchmark duties;
@@ -254,7 +254,7 @@ The local exclude lines are removed at the main merge.
 
 ### daz
 
-- **Scope of the guard and settings approval, open:** Does the user's approval of "the b3 guard and settings diff" also cover retargeting paths and names only in `CLAUDE.md`, `.claude/personas/lead.md` and `.claude/agents/`? Until the user says yes, that part of the diff goes back to the user before `start`.
+- **Scope of the guard and settings approval, answered yes, 2026-11-29:** Does the user's approval of "the b3 guard and settings diff" also cover retargeting paths and names only in `CLAUDE.md`, `.claude/personas/lead.md` and `.claude/agents/`? The user answered "yes". Any change to those files beyond paths and names still goes back to the user.
 
 ### toq
 
