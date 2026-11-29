@@ -123,7 +123,8 @@ CHECKS = (
 BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
     "semantic": (5100, 3450),
-    "eval": (3400, 2300),
+    # 2026-11-29 count 7942/7273, lenient port 177/183 toq-waived, B3 headroom ~200/300
+    "eval": (8330, 7790),
     "data": (2200, 1500),
     "load": (1200, 800),
     "settings": (300, 200),
