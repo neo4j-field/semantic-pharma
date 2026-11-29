@@ -67,9 +67,17 @@ def test_package(path: str, expected: tuple[str, str] | None) -> None:
     assert fc.package(path) == expected
 
 
+EVAL_SRC = fc.BUDGETS["eval"][0]
+
+
 @pytest.mark.parametrize(
     ("was", "now", "fails"),
-    [(3000, 3500, True), (3500, 3500, False), (3600, 3500, False), (100, 3300, False)],
+    [
+        (EVAL_SRC - 400, EVAL_SRC + 100, True),
+        (EVAL_SRC, EVAL_SRC, False),
+        (EVAL_SRC + 200, EVAL_SRC + 100, False),
+        (100, EVAL_SRC - 100, False),
+    ],
 )
 def test_budget_fails_only_on_a_rise_over_budget(
     was: int, now: int, fails: bool
