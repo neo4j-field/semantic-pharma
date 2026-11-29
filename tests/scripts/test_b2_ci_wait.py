@@ -34,6 +34,7 @@ def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
     assert cw.BRANCH.fullmatch("b3")
     assert cw.BRANCH.fullmatch("op/b3-x")
     assert "holds\nthe b3 tip" in str(cw.__doc__)
+    assert str(cw.__doc__).startswith("Wait for the B3 CI run")
     for name in ("b2", "wp/x", "op/x", "op/b2-x"):
         assert not cw.BRANCH.fullmatch(name), name
 
@@ -137,7 +138,7 @@ def test_a_run_for_another_commit_does_not_count() -> None:
     gh = FakeGh(lists=[(0, other)] * 20, views=[])
     code, lines, _ = _wait(gh)
     assert code == cw.NO_RUN
-    assert "no B2 run" in lines[0]
+    assert "no B3 run" in lines[0]
 
 
 def test_gh_failures_in_a_row_stop_but_one_does_not() -> None:

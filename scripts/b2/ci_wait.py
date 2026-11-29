@@ -1,4 +1,4 @@
-"""Wait for the B2 CI run on one pushed commit and print its result.
+"""Wait for the B3 CI run on one pushed commit and print its result.
 
     uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
     uv run python scripts/b2/ci_wait.py op/b3-<name> <sha> [--worktree <path>]
@@ -279,7 +279,7 @@ def wait(
                 log(f"no run yet after {elapsed:.0f}s")
                 if elapsed >= FIND_S:
                     return NO_RUN, [
-                        f"no B2 run for {commit.branch} at {commit.sha} in {FIND_S}s"
+                        f"no B3 run for {commit.branch} at {commit.sha} in {FIND_S}s"
                     ]
             elif (result := run_result(gh, run_id, commit, log)) is not None:
                 return result

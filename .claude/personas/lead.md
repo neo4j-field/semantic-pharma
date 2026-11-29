@@ -54,7 +54,7 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
 
 ## Limits
 
-- **Builders at once:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
+- **Builders at once:** At most one builder and one reviewer subagent at once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says.
 - **Agent types:** Start only the two project agent types: `builder` and `reviewer`. The guard hook denies every tool call from any other agent type. That covers built-ins such as `general-purpose` and `Explore`.
 - **One owner per path:** Each open branch owns the paths its brief lists. Do not start a branch that would touch a path another open branch owns.
 - **Heavy checks:** The local fast check holds one of two slots. Exit 3 means none came free. The full suite runs only in CI, never locally.

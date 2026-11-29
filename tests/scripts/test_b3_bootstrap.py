@@ -447,6 +447,13 @@ def test_the_lead_files_name_the_b3_records(rel: str) -> None:
     assert re.findall(records, text) == []
 
 
+# toq's ruled wording. It is the one persona line that may name B2 running.
+LIGHT_LOAD = (
+    "- **Builders at once:** At most one builder and one reviewer subagent at"
+    " once while B2 runs, as the light-load limit in `docs/plans/b3-plan.md` says."
+)
+
+
 def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
     lead = (_ROOT / ".claude/personas/lead.md").read_text()
     for duty in (
@@ -479,9 +486,9 @@ def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
     ):
         assert duty not in lead, duty
     pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
-    assert lead.count(pointer) == 5
-    for line in ("- **Builders at once:** ", "- **On B1:** "):
-        assert f"\n{line}{pointer}\n" in lead, line
+    assert lead.count(pointer) == 4
+    assert f"\n- **On B1:** {pointer}\n" in lead
+    assert f"\n{LIGHT_LOAD}\n" in lead
     builder = (_ROOT / ".claude/agents/builder.md").read_text()
     assert "docs/b2/inputs/" not in builder
     assert builder.count("`docs/b3/inputs/") == 2
@@ -522,7 +529,7 @@ def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
     assert "codex-readcheck.sh" not in lead
     assert "Builds one B3 change" in (_ROOT / ".claude/agents/builder.md").read_text()
     for rel in ("CLAUDE.md", ".claude/personas/lead.md", ".claude/agents/reviewer.md"):
-        text = (_ROOT / rel).read_text()
+        text = (_ROOT / rel).read_text().replace(LIGHT_LOAD, "")
         assert not re.search(
             r"\bB2 (lead|worktree|work|runs|branch)\b|(in|for) B2\.?$", text, re.M
         )

@@ -170,7 +170,8 @@ LEAD_COMMIT_DIRS = ("docs", "eval/questions")
 LATE_COMMIT_DIRS = ("docs",)
 AUTHORS = {"question-author", "key-checker"}
 ISOLATED = {"builder", "reviewer"}
-AGENT_TYPES = AUTHORS | ISOLATED
+# The b3 guard refuses the B2 benchmark agents, so only these may run.
+AGENT_TYPES = ISOLATED
 AGENT_ID = re.compile(r"[A-Za-z0-9]{1,64}")
 SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
