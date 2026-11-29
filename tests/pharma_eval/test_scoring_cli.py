@@ -108,19 +108,6 @@ DONE_ROW = {"run_id": "B1_W_Q1_r3", "values": {}, "failed": [], "calls": 1}
 DONE_ROW["usage"] = asdict(FAKE_USAGE)
 
 
-def _plan(path: Path, name: str = "B1", cap_usd: float = 25) -> Path:
-    phase = {"name": name, "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
-    phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": cap_usd}
-    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
-    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
-    path.write_text(yaml.safe_dump(doc))
-    return path
-
-
-IDS = "new run,run with a row,E1 run,skipped runs,max-calls stop,under the cap,"
-IDS += "run spend at the cap,crosses the cap,earlier rows count"
-
-
 @pytest.mark.parametrize(
     ("kinds", "steps", "max_calls", "cap", "code", "rows", "calls"),
     [
@@ -134,7 +121,7 @@ IDS += "run spend at the cap,crosses the cap,earlier rows count"
         (["e1", "new"], [GOOD, GOOD], 2, 0.205, EXIT_CAP, ["e1"], 1),
         (["done", "new"], [GOOD], 1, 0.205, EXIT_CAP, ["done"], 0),
     ],
-    ids=IDS.split(","),
+    ids="new,has row,E1,skips,max-calls,under cap,at cap,crosses,old rows".split(","),
 )
 def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     root: Path,
@@ -149,9 +136,7 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     rows: list[str],
     calls: int,
 ) -> None:
-    """An E1 run gets no row, so a rerun extracts only that run. Each run costs $0.10
-    and each extraction $0.00674. A section at its plan cap gets no further call."""
-    assert score_cli.EXIT_CAP == EXIT_CAP
+    """An E1 run gets no row, so a rerun extracts only that run."""
     monkeypatch.chdir(root)
     llm = _LLM(list(steps))
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
@@ -170,8 +155,17 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     assert "done" not in kinds or written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
-        new |= {"model": "system.ai.claude-opus-5-5"}
+        new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
+
+
+def _plan(path: Path, name: str = "B1", cap_usd: float = 25) -> Path:
+    phase = {"name": name, "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
+    phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": cap_usd}
+    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
+    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
+    path.write_text(yaml.safe_dump(doc))
+    return path
 
 
 def _sampled(arm: str, rep: int, i: int, infra: str | None = None) -> RunRecord:
@@ -183,7 +177,7 @@ def _sampled(arm: str, rep: int, i: int, infra: str | None = None) -> RunRecord:
 SIZES = {("W", 1): 10, ("N", 1): 10, ("W", 2): 10, ("N", 2): 3}
 SAMPLED = [_sampled(a, s, i) for (a, s), n in SIZES.items() for i in range(n)]
 SAMPLED += [_sampled("N", 2, 9, infra="LLMError: x")]
-SONNET_ROW = DONE_ROW | {"values": {"units": 4217}}
+SONNET_ROW = DONE_ROW | {"values": {"units": 4217}, "usage": asdict(FAKE_USAGE)}
 SONNET_ROW |= {"model": (SONNET := "system.ai.claude-sonnet-5-5")}
 
 

@@ -80,7 +80,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     files = [scores.read_extracts(d / n) for n in ("extract.jsonl", scores.SAMPLE_FILE)]
     used = [(r, e[r.run_id].usage) for e in files for r in records if r.run_id in e]
-    ran, stops = read_runs(d / "runs.jsonl"), list[str]()
+    ran = read_runs(d / "runs.jsonl")
+    stops: list[str] = []
     llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
