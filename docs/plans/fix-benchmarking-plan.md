@@ -402,7 +402,7 @@ So B2 takes about 12 to 16 stages, about 5 to 9 offline and 7 live. Stage L4, th
 
 ### Phase 8: write-up and hand-off
 
-**Status:** In progress, 2026-11-29T11:13:05Z. The C-13 draft is at `docs/b2/write-up.md`. It waits on toq's fairness facts from daz and on daz's word on the CQ19 call. Before this, at 11:07:47Z: The scores are frozen at 10:58:03Z, and the R10 question commit is b2 3ba062fc52b6827f097caa7011c3fdbf73046cb5. C-13 is next. Before this, at 10:56:01Z: C-13 starts from the section notes in `docs/b2/steps.md` and the report. The R10 question commit waits on daz's word that the scores are frozen.
+**Status:** In progress, 2026-11-29T11:14:26Z. The C-13 draft at `docs/b2/write-up.md` has toq's fairness facts. It waits on daz's ruling of how to make the 38-question headline that the CQ19 pre-registration needs, with no code change. Before this, at 11:13:05Z: The C-13 draft is at `docs/b2/write-up.md`. It waits on toq's fairness facts from daz and on daz's word on the CQ19 call. Before this, at 11:07:47Z: The scores are frozen at 10:58:03Z, and the R10 question commit is b2 3ba062fc52b6827f097caa7011c3fdbf73046cb5. C-13 is next. Before this, at 10:56:01Z: C-13 starts from the section notes in `docs/b2/steps.md` and the report. The R10 question commit waits on daz's word that the scores are frozen.
 
 **Goal:** The report is done and one SHA on `b2` is ready for the operator.
 

@@ -6,6 +6,8 @@ The tables come from `eval/results/b2/report.md`, which `pharma-score report` bu
 
 ## Result in brief
 
+This section gives the 39-question "all questions" view. The 38-question headline follows on daz's ruling.
+
 - **H1, a layer beats the warehouse alone:** H1 fails for both layers. D minus W is 0.051 and N minus W is 0.051, and neither passes Holm's correction.
 - **H2, Databricks against Neo4j:** The outcome is "equivalent". D minus N is 0.000, and its 90% range of [-0.051, 0.064] is inside the margin of plus or minus 0.10.
 - **Primary metric:** W scores 0.654, D 0.705 and N 0.705, strict, over 39 scored questions and 78 runs per arm.
@@ -26,7 +28,8 @@ The tables come from `eval/results/b2/report.md`, which `pharma-score report` bu
 ### CQ19 and the headline
 
 - **Pre-registration:** CQ19 was pre-registered at commit 5663382, before the first B2.a run, to leave the headline, which would then count 38 questions. A fresh sealed review rated it ambiguous, high. CQ19 stayed in both sections on every arm and was scored as usual.
-- **What the tables cover:** The tagged report code has no step that leaves one question out. So every table below covers all 39 scored questions, CQ19 included. No code outside `docs/` changes on b2 after the tag, so the 38-question tables with their ranges are post-B2 backlog, like the relaxed rescore.
+- **What the tables cover:** Every table below covers all 39 scored questions, CQ19 included. It is the secondary "all questions" view. The tagged report code has no step that leaves one question out.
+- **Headline, pending:** The 38-question headline tables, with their ranges, Holm p and win, tie and loss counts, come next, on daz's ruling of how to make them with no code change. No range or p-value in them is typed by hand.
 - **CQ19's own row:** CQ19 scored strict 0 on all 6 of its runs. So its strict mean is 0.000 on W, 0.000 on D and 0.000 on N.
 - **Effect on the headline:** CQ19 ties on every paired comparison. Leaving it out changes no win or loss count. Each arm mean and each paired gap would rise by a factor of 39/38, and no gap would change sign.
 
@@ -58,7 +61,10 @@ The tables come from `eval/results/b2/report.md`, which `pharma-score report` bu
 
 ### Other
 
-- **toq's fairness facts:** These are in MAIN `docs/runs/b2-report.md` section 6. The lead could not read that file from this session.
+- **toq's fairness facts:** These come word for word from MAIN `docs/runs/b2-report.md` section 5, Method, as daz relayed them at 11:14Z.
+  - "Each arm answers the same questions with the same model and the same limits. Only the tools differ. A fixed scorer checks each answer against a key written and sealed before the runs."
+  - "Prompts: Within an arm, every question gets the same system prompt. Across arms the prompts differ only in the tool paragraph. Arm D adds 6 tool lines to arm W's prompt, and arm N adds 3."
+  - "Identities: Each run signs in as one business role, either supply planner or market access. Each question maps to the same role on every arm."
 - **B1 rescore:** The C-1 B1 rescore used the old scorer, so B1 and B2 scores are not directly comparable. A new B1 rescore needs a holdout folder and a manifest for `b1_schemas` first, because the schemas hash check now refuses it on b2. It is post-B2 backlog.
 - **More detail:** The full set of disclosures is in `docs/b2/steps.md` and in MAIN `docs/runs/b2-report.md` section 6.
 
@@ -398,7 +404,7 @@ The report's table 19 is the dated list in `docs/b2/design.md` section 11.4, und
 | Date | Change | Source |
 |---|---|---|
 | 2026-11-29 | B2.a waited after P0 for toq's review and a fresh sealed question review, then started on daz's go. | daz rulings 05:05Z and 05:18Z |
-| 2026-11-29 | CQ19 was pre-registered out of the headline before B2.a. The tagged report code cannot leave one question out, so the tables cover 39 questions, and CQ19's row and effect are given above. | daz ruling 05:18Z, commit 5663382; lead call at C-13 |
+| 2026-11-29 | CQ19 was pre-registered out of the headline before B2.a. The headline counts 38 questions, and the 39-question tables are the secondary view. | daz ruling 05:18Z, commit 5663382; daz at C-13, 11:14Z |
 | 2026-11-29 | The untracked results folders were added to the main checkout's local git exclude, with no commit and no tag move. | BLK-32, daz ruling 05:33Z; BLK-33 |
 | 2026-11-29 | The C-10 and C-11 records landed late, in e9b15c0, after the `docs/b2/` edit deny was lifted. | daz ruling 07:58Z |
 | 2026-11-29 | One query-history read ran for arm D. Its audit copy was not adopted, because it cross-attributed Genie statements to W and N runs. | user approval via daz 08:05Z, daz rulings 08:08Z, 08:10Z and 10:21Z |
