@@ -122,7 +122,8 @@ CHECKS = (
 # Package: (source budget, test budget). None means no budget.
 BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
-    "semantic": (5100, 3450),
+    # 2026-11-29 11756 +102: uc-context only
+    "semantic": (11858, 3450),
     # 2026-11-29 8194/7524 +10%: drift-sections, context-cost/-ratios/-precision only
     "eval": (8557, 7922),
     "data": (2200, 1500),
