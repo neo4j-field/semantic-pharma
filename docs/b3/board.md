@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-leak-scan-dropped | Phase 3, backlog 8 (Leak scan) | docs/b3/briefs/leak-scan-dropped.md | scripts/b2/leak_scan.py | builder started | - | 0 |
+| op/b3-key-check-entry | Phase 3, backlog 9 (Key check) | docs/b3/briefs/key-check-entry.md | scripts/live/deploy_layers.py | builder starting | - | 0 |
 
 Totals: not measured yet.
 
@@ -114,3 +114,18 @@ Totals: not measured yet.
   - `leak_scan.py` skips a file with `dropped: true` before the set split.
   - Three new `ROWS` cases: dropped exit 0, live exit 1, only dropped exit 2.
   - `leak_scan.py` is not pinned. Estimate 20 lines.
+- 2026-11-29T14:37Z The `b3` push run for the `validator` merge `1798dbb8` is green, 46273745566. The `leak-scan-dropped` builder has started, and the brief commit `836bb4ec` is green, 46273929297.
+- 2026-11-29T14:42Z `leak-scan-dropped` returned at `c875231a`, +35 -12, with no cuts. The diff is 47 lines against an estimate of 20, mostly test rows and a docstring reflow, well under the 400 stop line. The return check is ok and CI run 46274097674 is green. A fresh reviewer has started.
+- 2026-11-29T14:44Z `leak-scan-dropped` review of `c875231a`: CHANGES REQUESTED, one must fix.
+  - The finding: the `text |= {"dropped": True}` line in `tests/scripts/test_leak_scan.py` is a strict mypy error, `dict[str, str]` against `bool`.
+  - The fast check's kit mypy and branch CI do not cover `tests/`, so only stage mypy would catch it.
+  - The finding has gone to the builder word for word as fix round 1, with a file-level `uv run mypy` added.
+  - Reviewer worktree: `agent-a3499f2fd65f0c4a1`.
+  - The `key-check-entry` brief (backlog 9) has been drafted, and is not committed yet.
+- 2026-11-29T14:48Z `leak-scan-dropped` round 1 at `e6253cfd`: return check ok, CI 46274506648 green, APPROVED with no must fix or nit.
+  - Builder mypy on the test file: `Success: no issues found in 1 source file`.
+  - No pinned path. Merged as `68ad35c6`, with worktrees and branch removed.
+  - Counts: 1 fix round, 0 exit 3s, 0 denied calls, 0 `git merge b3` commits.
+- 2026-11-29T14:48Z `key-check-entry` brief committed (backlog 9).
+  - Ruling: the entry point is one `--key-check-only` argument on the approved `deploy_layers.py`, not a new `scripts/live/` file. A new live script is not on the approved allow list, which is a stop rule.
+  - Every guard and shared-warehouse refusal stays in front of the key check. `deploy_layers.py` is not pinned. Estimate 60 lines.

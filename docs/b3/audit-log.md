@@ -53,6 +53,7 @@
 - 2026-11-29T14:28Z Merged `op/b3-report-wording` at f291cbe4 as `98647b79`: APPROVED in round 1 plus one nit pass, CI 46272656634 green, +54 -54. Seed list item Report wording is done. Later: the `report.py` module docstring still says "90% range". It is not rendered.
 - 2026-11-29T14:36Z Merged `op/b3-validator` at aef2ebc0 as `1798dbb8`: APPROVED in round 0, CI 46273369270 green, +8 -2. The seed list item Validator is done.
 - 2026-11-29T14:37Z Ruling: the seed list item Manifest (backlog 7) is already covered by `test_manifest_file_is_validated`, so it closes with no branch. Brief `leak-scan-dropped` (backlog 8) written.
+- 2026-11-29T14:48Z Merged `op/b3-leak-scan-dropped` as `68ad35c6`: reviewed tip `e6253cfd`, APPROVED in round 1, CI 46274506648 green. The seed list item Leak scan is done. Brief `key-check-entry` (backlog 9) written. Ruling: the key check becomes an argument on the approved script, not a new live script.
 
 ## Later
 
@@ -68,3 +69,6 @@
 - 2026-11-29T12:24Z From the `go-rules` reviewer and builder: the H2 end in `report.py` lost its `inside` name in the line cuts and reads worse; `go_rules` could filter phases in the `sections` comprehension; the `Go` type comment still says "the rule that fails" where the value is now "<section> <rule>"; constants packed in pairs to pay lines are a little harder to find.
 - 2026-11-29T12:36Z From the `holdout-audit` reviewer and builder: an empty `runs.jsonl` would also get the "every run is a holdout run" line; the summary counts holdout runs from each run's latest attempt while `_agent_inputs` reads every attempt; no test checks that an all-holdout batch's eval run files go unscanned; one `PASSES` row's question value has no effect.
 - 2026-11-29T12:40Z From the `layer-snapshot` brief: the Neo4j arm has no layer snapshot, so its records keep `none`. A restart does not compare the snapshot of earlier records with the current one, as it does for `manifest_hash`.
+- 2026-11-29T14:44Z From the `leak-scan-dropped` reviewer:
+  - `QuestionFile.dropped: bool` uses pydantic's lax mode, so `dropped: "yes"` or `1` counts as dropped. `check_questions.py` would reject both values.
+  - A known gap: on a branch, nothing type checks `tests/`. The fast check's kit mypy covers only `scripts/b2`, `scripts/live` and `.claude/hooks`, and branch CI runs no full mypy. A test-file type error shows up only in stage mypy. Until then, a brief that touches tests asks for a file-level `uv run mypy <test file>`.
