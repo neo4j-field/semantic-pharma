@@ -20,6 +20,8 @@ describe_table samples.
 - sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
 - gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.
 - gov04_sandbox: the audit's POL-GOV-04 hits on a sandbox schema.
+- lenient_fact_score, lenient_strict: the fact score and strict under
+  ``lenient.lenient_holds``, with the alias tables the caller loads.
 
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
@@ -36,6 +38,7 @@ import json
 import random
 import sys
 from collections.abc import Iterable, Mapping, Sequence
+from functools import partial
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -49,9 +52,11 @@ from pharma_eval.scoring.audit_models import Violation
 from pharma_eval.scoring.auditor import gov04_kinds
 from pharma_eval.scoring.compare import _statements, score_run, unparsed
 from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.lenient import Aliases, lenient_holds
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
+NO_ALIASES = Aliases({})
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
 Schema = tuple[AnswerSchema, RouteKey | None]
@@ -117,19 +122,27 @@ def genie_missing(record: RunRecord) -> bool:
 
 
 def _scored(
-    record: RunRecord, schema: Schema, extraction: Extraction | None, genie: Sent
+    record: RunRecord,
+    schema: Schema,
+    extraction: Extraction | None,
+    genie: Sent,
+    aliases: Aliases,
 ) -> dict[str, Any]:
     if record.infra_error or record.context_too_long:
         verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
-        return {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        return row | {"lenient_fact_score": 0.0, "lenient_strict": 0}
     answer_schema, route_key = schema
     values = extraction.values if extraction else {}
     sql = [s.sql for s in record.executed_sql if s.agent_written]
     run = score_run(answer_schema, values, sql)
+    holds = partial(lenient_holds, aliases=aliases)
+    lenient = score_run(answer_schema, values, sql, holds=holds)
     bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
     sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
     # Each RunScore field named like a scores column fills that column.
     row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    row |= {"lenient_fact_score": lenient.fact_score, "lenient_strict": lenient.strict}
     row |= {"lookups": len(run.lookups)}
     row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if route_key is not None:
@@ -140,16 +153,17 @@ def _scored(
     return row
 
 
-def score_row(
+def score_row(  # noqa: PLR0913, PLR0917
     record: RunRecord,
     schema: Schema,
     extraction: Extraction | None,
     audit: Mapping[str, Any],
     genie: Mapping[str, Sent],
+    aliases: Aliases,
 ) -> dict[str, Any]:
     sent = genie.get(record.run_id, ())
     # Each RunRecord field named like a scores column fills that column.
-    row = vars(record) | _scored(record, schema, extraction, sent)
+    row = vars(record) | _scored(record, schema, extraction, sent, aliases)
     row |= {"question": record.question_id, "agent": record.arm.value}
     row |= {"transcript": record.transcript_path, "raw": record.raw_path}
     row |= {"governance_violations": audit.get("violation_count")}
@@ -173,13 +187,16 @@ def write_scores(  # noqa: PLR0913
     audits: Mapping[str, Mapping[str, Any]],
     *,
     genie: Mapping[str, Sent] = {},
+    aliases: Aliases = NO_ALIASES,
 ) -> list[dict[str, Any]]:
     """Write scores.csv. schemas is keyed by question id, the rest by run id."""
     runs = latest_runs(records)
     if missing := sorted({r.run_id for r in runs if needs_extract(r)} - set(extracts)):
         raise ConfigError(f"runs {missing} have no row in extract.jsonl")
     found = ((r, extracts.get(r.run_id), audits.get(r.run_id, {})) for r in runs)
-    rows = [score_row(r, schemas[r.question_id], x, a, genie) for r, x, a in found]
+    rows = [
+        score_row(r, schemas[r.question_id], x, a, genie, aliases) for r, x, a in found
+    ]
     sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
     bad = sum(not _statements(text) for text in sql)
     sys.stderr.write(f"sql unparsed: {bad} of {len(sql)} statements\n")

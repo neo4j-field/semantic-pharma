@@ -234,7 +234,7 @@ The new columns follow the original ones.
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
 
-`NEW_SCORES_COLUMNS` in `src/pharma_eval/records.py` gives every new column in order. The `src/pharma_eval/scoring/scores.py` docstring describes the score columns.
+`NEW_SCORES_COLUMNS` in `src/pharma_eval/records.py` gives every new column in order. The `src/pharma_eval/scoring/scores.py` docstring describes the score columns. The `lenient_fact_score` and `lenient_strict` columns score the same run under the lenient rule in `src/pharma_eval/scoring/lenient.py`.
 
 ### Statistics
 
