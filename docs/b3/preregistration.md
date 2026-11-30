@@ -195,7 +195,7 @@ Every row outside the tested family is descriptive. Each gets its gap and 95% ra
 
 **D minus N by skill group:** These are 3 descriptive rows, one each for the raw-schema, Graph and Databricks groups, each with its gap and range and no p-value. They come from the same runs. They replace decision 11's "T minus N per skill group". This is gogogo's C4, accepted by olliz at about 01:20Z. B3's report shows them, and their report code is a B3 item before the batch tag. At about 01:08Z, toq offered to show these rows in B3's report and not wait for B4. The user said "yes let's do that". This takes their code back out of cut 1 and overrides olliz's ruling on seq's N3, which had put the rows in B4's report. olliz set 4 conditions:
 - **Ranges:** Each group's range comes from that group's slice of the same stratified resamples, with the same seed. There is no second seed stream.
-- **Descriptive only:** The rows have no p and sit outside the Holm 6. Each is labelled "descriptive, about 30 per group, not tested". At n = 30 and a spread of 0.324, a group's range is about ±0.12 wide.
+- **Descriptive only:** The rows have no p and sit outside the Holm 6. Each is labelled "descriptive, about 30 per group, not tested". At n = 30, a group's range is about ±0.12, if the group's own spread is near 0.324.
 - **Skill group and missing runs:** The skill group is read from the frozen pool file, under the pool hash. Missing runs follow the brief's leave-out rule, not `_question_means`.
 - **Test:** One test checks that the 3 rows come out, and that the pooled D minus N row is the same with or without them.
 
