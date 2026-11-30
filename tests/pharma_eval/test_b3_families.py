@@ -80,9 +80,9 @@ def test_family_b_gaps_and_medians_leave_out_f1_runs() -> None:
     assert got["recorded cost N - W"][3:9] == cost
     assert [got[c][1] for c in report.MEDIANS] == [
         "20.000",
-        "20.000",
         "0.020",
         "200.000",
+        "20.000",
     ]
 
 

@@ -166,10 +166,9 @@ PRECISION_HEAD = ["arm", "runs with context", "metadata precision"]
 PRECISION_HEAD += ["runs with no context"]
 FAMILY_ROWS = "A1LDW A2LNW A3LKW A4LDN A5LDK A6LNK -SDN -CNW -XNW -CKW -PDW -PNW -RDW"
 FAMILY_ROWS += " -RNW"  # the tested six, then descriptive rows with no id
-COLUMN = dict(L="lenient_strict", S="latency_s", C="recorded cost", X="context")
+MEDIANS = ("latency_s", "recorded cost", "context", "model_turns")
 EVENTS = ("policy_break", "over_refusal")
-COLUMN |= dict(zip("PR", EVENTS, strict=True))
-MEDIANS = ("latency_s", "model_turns", "recorded cost", "context")
+COLUMN = dict(zip("LSCXPR", ("lenient_strict", *MEDIANS[:3], *EVENTS), strict=True))
 AIMING = "The authors were aimed using W's misses on the dev questions. So the pool "
 AIMING += "leans toward what W gets wrong, which favours the layers against W in the "
 AIMING += "directional rows. The pool is also kept inside what B2's layers serve. W's "
@@ -430,7 +429,7 @@ def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
 
 def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
     """The B3 rows. metrics maps a run id to its peak context and priced total."""
-    m = {i: {"context": str(c), MEDIANS[2]: str(k)} for i, (c, k) in metrics.items()}
+    m = {i: {"context": str(c), MEDIANS[1]: str(k)} for i, (c, k) in metrics.items()}
     got = [{**r, **m[r["run_id"]]} for r in rows]
     kept = [r for r in got if r["failure"] != FAILURES[0]]
     pairs = {f: _paired(kept if f.column in MEDIANS else got, f) for f in family_rows()}
