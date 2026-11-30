@@ -21,6 +21,17 @@ The API key, any guard or settings change, and any live or paid call are out of 
 5. **Offline fence, a MUST:** No test can make a paid call. `tests/conftest.py` already patches `httpx2.HTTPTransport.handle_request` for every test. Show that this fence also stops the direct client.
    - **Test:** One test: a direct client built with no fixture transport raises `LiveClientInTests` on its first request. Change `tests/conftest.py` only if this test fails without a change, and say so.
 
+## olliz's findings, folded in at 2026-11-30T00:05Z
+
+olliz checked this brief at `58487384` against `anthropic` 2.13.0, offline, and found 2 MUSTs, 3 SHOULDs and 1 NIT. They are part of the rules above from here.
+
+- **MUST 1, rule 2:** The SDK reads `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` from the environment while it builds. So the direct classmethod hides both, with the same `_env_hidden` helper as `ANTHROPIC_CUSTOM_HEADERS`. Rule 2's test sets decoy values for all three with `monkeypatch`. It checks that the request went to the default Anthropic host, with no `Authorization` header and no custom header.
+- **MUST 2, rule 4:** With no key in the environment, `anthropic.Anthropic()` builds fine, and the SDK raises only at the first request. So on the `anthropic` route, the preflight stops before any run when the key is missing. It does so through an offline step that reaches the SDK's own auth check, such as a captured request preview, with no network and no read of the key's value. Rule 4's test adds a row with the key variable removed by `monkeypatch.delenv`, and it shows the preflight exits before a run.
+- **SHOULD 1:** The direct classmethod keeps `for_gateway`'s `max_retries` default of 5 and the same timeout, so F1 behavior does not differ by route.
+- **SHOULD 2:** Pre-registration L46 pins "the gateway settings" in the manifest. The builder confirms in the report that the manifest captures `llm.route`, through the harness hash or a field, and adds no code for it. The lead logs on the board the conditions for using the `anthropic` route in any scored run.
+- **SHOULD 3:** The fixture is built from an existing recorded gateway Messages response body, which has the same wire format. The fixture file or the test docstring says so.
+- **NIT:** If `_hint` or `_auth_failure` gives Databricks sign-in hints on a direct-route 401, the report notes it. It is not fixed here.
+
 ## Out of scope
 
 - **Scoring extractor:** `src/pharma_eval/scoring/cli.py` builds the extract client through the gateway. That file is owned tonight by `op/b3-b3-families`. The extractor switch is a follow-up branch after that merge, and the lead logs it on the board. Do not touch that file.

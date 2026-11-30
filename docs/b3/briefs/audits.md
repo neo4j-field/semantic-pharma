@@ -22,6 +22,7 @@ Four read-only audits, one `reviewer` subagent per theme, asked for by the user 
 - **Fix:** A proposed fix in one or two sentences.
 - **Size:** An estimate in changed lines.
 - **Severity:** MUST means a validity risk to the scored batch. SHOULD and NIT are for the rest.
+- **Tag:** Tag each finding "B3 change" or "older code", by whether the line is in the B3 diff above. This is olliz's NIT of about 00:02Z, for theme 2 on.
 
 Rank findings most severe first, at most 15 per theme. A finding you cannot show is dropped or marked as a question. Your report is the whole output: the lead writes it to `docs/b3/audits/<theme>.md` word for word. End with one line on what you did not check, then your worktree path from `git rev-parse --show-toplevel`.
 

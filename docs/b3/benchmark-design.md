@@ -5,7 +5,7 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 - **How it started:** It began with the answer format contract, by toq's ruling of 2026-11-29T15:55Z, made at the user's request. The tuned arm D plan joined it at 16:22Z, by plan rev 7.
 - **What was added:** At 2026-11-29T19:28Z the lead added the arms, the model list, the question pool, power and size, and the tuned layer plan.
 - **The user's decisions, rev 10:** At about 20:35Z, in a dialog, the user set the main model to Sonnet and the weaker model to Haiku. The user also cut the arms to 5 and fixed the size at 60 questions. toq relayed the decisions, and the lead updated the Arms, Model list, Size and Cost sections at 20:36Z.
-- **Draft status:** Every number below stays a draft until seq reviews this file and the diagnosis. The pool does not freeze, and the pre-registration is not fixed, before that review.
+- **Review status:** seq reviewed this file and the diagnosis at `5fd9132d`. The lead folded in seq's findings at 2026-11-30T00:01Z, with toq's ruling on DS8 and olliz's rulings on DS7 to DS9 of about 00:00Z. The pre-registration is fixed at version 1.3. It settles the three questions this file once left open for seq.
 
 ## Answer format contract
 
@@ -18,11 +18,11 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 
 **B2 evidence:**
 
-- daz hand-sorted the B2 extracts. Most strict-0 runs gave a right answer in a format the scorer rejects: W 16 of 25, D 16 of 21 and N 17 of 21.
-- `GQ24` is a sign error, and `b2_D_GQ24_r1` and `b2_N_GQ24_r1` scored differently with the same figures. See `docs/b3/b2-diagnosis.md`.
+- daz hand-sorted the B2 extracts on the 38 headline questions. Most strict-0 runs gave a right answer in a format the scorer rejects: W 16 of 25, D 16 of 21 and N 17 of 21.
+- `b2_D_GQ24_r1` and `b2_N_GQ24_r1` carry the same figures with the same sign, and they scored differently. daz lists GQ24 as a sign error against the key. Both answers carry that sign, so it does not explain why D scored 1 and N scored 0. See `docs/b3/b2-diagnosis.md`.
 - For B2's answers, the B2 report uses daz's lenient score, which replaces O-16. Backlog item 26 ports it onto `b3`. Its rules cover code-to-name aliases, digits-only keys, a fixed list of date formats, a rate tolerance of half a unit of the last stated digit with a 0.1 pp floor, and the first number after a digit-free lead-in.
 
-**Both scores pre-registered:** By toq's ruling of 2026-11-29T16:01Z, the Phase 4 pre-registration fixes both the strict and the lenient score for every hypothesis. Lenient is strict OR lenient, so it never turns a pass into a fail. On B2, it flipped 48 runs from 0 to 1, and the headline moved to W 0.882, D 0.934 and N 0.934.
+**Both scores pre-registered:** By toq's ruling of 2026-11-29T16:01Z, the Phase 4 pre-registration fixes both the strict and the lenient score for every hypothesis. Lenient is strict OR lenient, so it never turns a pass into a fail. On B2, it flipped 48 runs from 0 to 1. On the 38 headline questions, the headline moved to W 0.882, D 0.934 and N 0.934.
 
 **Why at the source:** Each scorer rule accepts one more format after the fact. A stated format removes the miss before the run, so a format miss stops looking like a wrong answer.
 
@@ -54,15 +54,15 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | K, knowledge only | W's tools, plus the shared business knowledge as plain text in the prompt | The content without a platform |
 
 **K, knowledge only:**
-- **What it gets:** The text is rendered once from the knowledge both layers load, the files that `load_knowledge()` reads. It has no platform and no tool beyond W's. The rendered text is hashed, and the pre-registration names the hash.
-- **B2 evidence:** Hypothesis 2 held. D and N tie on 34 of 39 questions, and Table 24 lists the same open knowledge items on both platforms. If the content does the work, K should match D and N. CQ01 is the one B2 case where the knowledge changed the SQL. There, both layer arms left out a deprecated table that W used.
+- **What it gets:** The text is rendered from the knowledge both layers load, the files that `load_knowledge()` reads. It is rendered from the one knowledge commit after tuning ends, as pre-registration L38 and L220 say, so K carries the same tuned knowledge as D and N. It has no platform and no tool beyond W's. The rendered text is hashed, and the hash fills the pre-registration's K text hash slot.
+- **B2 evidence:** Hypothesis 2 held. D and N tie on 34 of 39 questions, and Table 24 lists the same open knowledge items on both platforms. If the content does the work, K should match D and N. CQ01 is the one B2 case where the knowledge changed the SQL. W combined a deprecated archive table with the current one. N never queried it. D queried it on both runs and still scored 1.
 
 **Dropped arms:** The user dropped G, Genie only, and R, graph only, at about 20:35Z. No B3 arm takes away the agent's own SQL.
 
 ## Model list
 
 - **Main model:** The main model is `claude-sonnet-5-5`, on all 5 arms. B2's Table 18 and the C-12 second model both used it. It is not the B2 model, so B2's Opus numbers are descriptive context only.
-- **Weaker model:** The weaker model is `claude-haiku-5-5`, on W, tuned D and N. If tuned D is not ready by the batch, Haiku runs untuned D in its place.
+- **Weaker model:** The weaker model is `claude-haiku-5-5`, on W, tuned D and N. If tuned D fails the pre-registration's readiness test, which is one status for both models, both models run untuned D in its place. A1 and B1 to B4 then drop.
 - **Haiku prices:** `eval/config/haiku/harness.yaml` comes from main `34c012f5`. A prompt over 100K tokens is priced at Haiku's higher rates, $0.50 in and $2.50 out per million tokens, so the records stop undercounting those calls. That is one small branch, `haiku-harness`.
 - **B2 evidence:** Hypothesis 4 held for Opus. On B2's 5 C-12 questions, Sonnet scored 0.800 on W, D and N alike, against Opus's 0.800, 0.800 and 0.700, at under half the cost per run. Five questions are too few to show whether a weaker model needs the layer more.
 - **Live check:** Whether the AI Gateway serves each model is a live check for "After B3".
@@ -70,17 +70,21 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 ## Question pool
 
 **Discriminating questions:**
-- **The rule:** Each candidate runs once on arm W in a trial on the main model, Sonnet. A candidate W gets right is dropped. Only W's trial result is used, so the layer arms never shape the pool. The trial is a live step for "After B3".
-- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So the W gaps, tuned D, N and K each minus W, are conditional on a pool selected by W. The pre-registration says so. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N and N minus K.
+- **The rule:** Each candidate runs once on arm W in a trial on the main model, Sonnet. A candidate W gets right is dropped. W gets it right when `lenient_strict` is 1 on its trial run, as pre-registration L83-84 says. An F1 trial run is retried under B2 section 10, and the candidate is kept if it still fails. Only W's trial result is used, so the layer arms never shape the pool. The trial is a live step for "After B3".
+- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So every row against W is conditional on a pool selected by W, and the report labels each one. That covers A3, A4 and A5, B6, B7 and B8, and C1 to C4. It also covers B5, C1 and C3 when untuned D stands in for tuned D. The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the C1 to C4 label says that W's side of those rows is selected on the outcome they measure. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N and N minus K.
 - **B2 evidence:** W was right on both runs of 24 of 39 questions, and every arm got the same score on 32 of 39. A layer beat W on only 5. The authors' `w_answerable: false` tag did not predict a W miss, because W scored 0.538 on those 13.
 
-**Platform-specific questions:** The mix is fixed before the pool freezes. Each question carries one skill tag. Per-skill results are descriptive only, because about 20 questions cannot show a 0.13 gap.
+**Skill strata:** The three parts below are the pre-registration's skill strata. Each question belongs to one stratum, and the draw takes 20 scored questions from each, 60 in all. The candidate count per stratum fills the pre-registration's "Candidate pool hash, count and skill mix" slot at the candidate freeze.
 
-| Part | Share | Targets |
+| Stratum | Scored | Targets |
 |---|---|---|
-| Raw schema misleads | 34 | Knowledge the warehouse cannot show, such as a deprecated table, an unratified definition or a filter rule. CQ01 is the B2 model |
-| Graph | 33 | Multi-step paths, lineage and impact across 4 or more systems |
-| Databricks | 33 | Complex governed metrics and time grains in metric views |
+| Raw schema misleads | 20 | Knowledge the warehouse cannot show, such as a deprecated table, an unratified definition or a filter rule. CQ01 is the B2 model |
+| Graph | 20 | Multi-step paths, lineage and impact across 4 or more systems |
+| Databricks | 20 | Complex governed metrics and time grains in metric views |
+
+**Skill tags:** Each question also carries one skill tag, such as B2's C1 to C6 and S1 to S7. Tags are not strata. Per-tag and per-stratum results are descriptive only, because about 20 questions cannot show a 0.13 gap.
+
+**Allowed but restricted-looking questions:** No share is set for questions that are allowed but look restricted. C3 and C4 are expected to move to descriptive under the k = 5 rule, or to be inconclusive if tested. B2 had one over-refusal, and the W trial keeps W's over-refusals in the pool. Authors still tag every such question. If 5 or more reach the scored pool, C3 and C4 are tested as written, with the event counts and the selection label beside them. This is olliz's ruling on seq's DS7, of about 00:00Z.
 
 **Format:** Every question states its answer format under the answer format contract above. Every set fact uses the fact prompt rule.
 
@@ -90,13 +94,16 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 - **Disagreements:** A disagreement goes to seq. So does a key that an offline DuckDB check against the data rejects.
 - **B2 evidence:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. On GQ17, the cause was the extract prompt, not the key.
 
-**Candidates:** About 130 candidates make a scored pool of 60.
-- **Survival:** If the authors aim at W misses, about half should survive the trial. In B2, without aiming, W missed at least one run on 15 of 39 questions, about 38%.
-- **Other drops:** seq's ambiguity and key review drops a few more. So does the text-similarity check against B2's questions and the dev questions.
+**Candidates:** Each skill stratum holds ceil(25 / s) candidates at the candidate freeze, at least 60 and at most 80. s is W's per-run miss rate under `lenient_strict` on B2's 38 headline questions, computed offline from the B2 records before authoring starts. At s = 0.38, a stratum holds 66 candidates, with about a 90% chance of 20 survivors. This is olliz's ruling on seq's DS9, of about 00:00Z.
+- **Survival guess:** A run is a miss when `lenient_strict` is not 1, the trial's own rule. seq's 38% counts a question as missed when W missed at least one of its 2 runs, which overstates a single trial run's miss rate, so it is not used for s.
+- **The cap:** If s is below 0.31, the cap of 80 binds and the pool may come out short. The pre-registration's short-stratum rule then records the final n. A short stratum costs power only, never validity.
+- **No dry run:** There is no W dry run to calibrate s. It is a paid step and adds a stage.
+- **Other drops:** seq's ambiguity and key review covers all candidates, blind to the trial, and its drops are made at or before the candidate freeze, as pre-registration L92 says. The text-similarity drops, against B2's questions and the dev questions, are made at or before the candidate freeze too. The pre-registration has no slot for a drop after the trial, so a later drop would be a choice made after results are seen. Authors write enough that the count still holds after these drops.
+- **Slot note:** s, the formula and each stratum's count are a planning note beside the pre-registration's candidate pool slot. They change no pre-registration rule.
 
 **Tonight:** The pool waits for the next session, by the lead's call of 19:28Z. It cannot be whole before 02:00Z, for three reasons:
 - The Codex half waits for "After B3" and its own go.
-- The count and the mix are drafts until seq reviews them.
+- The candidate count waits on s, which the lead computes offline before authoring starts.
 - The W trial is a live step.
 
 ## Power and size
@@ -111,7 +118,8 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
   - N minus W;
   - K minus W;
   - N minus K.
-- **Haiku's 3 gaps:** Haiku runs only W, tuned D and N, so its family has tuned D minus N, tuned D minus W and N minus W. If Haiku runs untuned D in place of tuned D, the same 3 gaps use untuned D.
+- **Haiku's 3 gaps:** Haiku runs only W, tuned D and N, so its family has tuned D minus N, tuned D minus W and N minus W.
+- **If tuned D is not ready:** Readiness is one status for both models. If tuned D fails the pre-registration's readiness test, both models run untuned D. Its gaps then use untuned D on both models, and tuned D minus untuned D drops from Sonnet's family, with A1 and B1 to B4.
 - **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48. At 0.05/3, it is 2.39 plus 0.84, which is 3.23.
 - **Holm families:** Each model is its own Holm family, so Haiku's 3 gaps add no correction to Sonnet's.
 
@@ -126,9 +134,10 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 **Size:** The user fixed the size at 60 scored questions with 2 replicates. At B2's largest spread of 0.280, Sonnet's detectable gap is 3.48 × 0.280 / √60, about 0.13. Haiku's is 3.23 × 0.280 / √60, about 0.12. This replaces the 0.10 power target and the fixed-budget fallback.
 - **Larger spread:** A pool aimed at W misses should widen the spread. At B2's pilot spread of 0.35, 60 questions detect about 0.16 on Sonnet.
 - **More replicates:** More replicates shrink only the within-question part of the spread, so the size stays at 2 replicates.
-- **Recheck:** The lead recomputes the spreads from the lenient scores in `scores.csv`. The pre-registration records them with the detectable gaps. The size stays at 60.
+- **Recheck:** The lead recomputes the spreads from both B2 score files: strict from `scores.csv` and lenient from `scores-lenient.csv`. The pre-registration's rechecked spreads slot records both with their detectable gaps, as planning figures only. The size stays at 60.
+- **Lenient spreads:** seq computed them on the 38 headline questions at `5fd9132d`: D minus W 0.194, N minus W 0.226 and D minus N 0.201. The detectable gaps on Sonnet at 60 questions are about 0.09, 0.10 and 0.09.
 
-**Runs:** Sonnet runs 60 questions × 2 replicates × 5 arms, which is 600 scored runs. Haiku runs 60 × 2 × 3, which is 360. The W trial adds about 130 runs on Sonnet. The total is about 1,090 runs.
+**Runs:** Sonnet runs 60 questions × 2 replicates × 5 arms, which is 600 scored runs. Haiku runs 60 × 2 × 3, which is 360. The W trial adds one Sonnet run per candidate: 198 at s = 0.38, and 180 to 240 within the per-stratum bounds. The total is about 1,160 runs at s = 0.38.
 
 **Cost:** These are list-price estimates built from the platform cost per run that daz measured for B2. B2's runs were at Opus prices, so each row scales B2's model share by its own model's prices, as the Sonnet and Haiku notes below say. The model share comes from the billing reads, which bill at 1.651 times the runner's prices.
 
@@ -140,8 +149,10 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | Haiku, W | 120 | $0.061 | $7 |
 | Haiku, tuned D | 120 | $0.125 | $15 |
 | Haiku, N | 120 | $0.051 | $6 |
-| W trial, Sonnet | 130 | $0.195 | $25 |
-| **Total** | **1,090** | | **about $190** |
+| W trial, Sonnet, at s = 0.38 | 198 | $0.195 | $39 |
+| **Total** | **1,158** | | **about $205** |
+
+- **W trial range:** The trial row scales with the candidate count. At 180 to 240 runs, it costs about $35 to $47.
 
 - **Sonnet:** Its rows halve B2's Opus model share, at Sonnet's $2 and $10 against Opus's $4 and $20 per million tokens. They keep B2's warehouse and Genie share.
 - **Haiku:** Its rows take one 40th of B2's Opus model share, at $0.10 and $0.50 per million tokens. They keep the same warehouse and Genie share, so the warehouse and Genie make up most of each Haiku run's cost. Calls over 100K tokens cost more, but B2's peak context per run was 16k to 28k tokens, so the estimate leaves that tier out.
@@ -155,17 +166,18 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 
 **Rules:**
 - **Dev questions only:** Gaps are found on the dev questions only, never on scored or pool questions. The file records each gap, the fix for each layer, and the hours each fix took.
-- **One budget:** D and N get the same tuning budget, as the fairness rule in the tuned arm D plan says.
-- **Item 19:** Backlog item 19 waits for toq's ruling on whether a change to both layers' YAML counts as tuning.
+- **One cap:** D and N each get the same hours cap, the pre-registration's hours cap slot. olliz sets it before any tuning starts, as pre-registration L35 and L212 say.
+- **Item 19:** Backlog item 19, whether a change to both layers' YAML counts as tuning, is ruled on before tuning starts, as pre-registration L216 says.
 - **Deploys:** The redeploy and every live call wait for "After B3".
 
 **Fix 1:** Fix 1, the `uc_get_context` tool, is the first D fix. It is offline code on `op/b3-uc-context`. Its hours are in the board's fix 1 lines.
 
-## Open for seq
+## Closed questions for seq
 
-- **The tested gaps:** Are Sonnet's 6 gaps, Haiku's 3 and the per-model Holm split right?
-- **Spread:** The size is fixed at 60. Is 0.280 the right spread for stating the detectable gap, or should it use the pilot's 0.35?
-- **W bias:** Is the W-selected pool's bias on the W gaps acceptable as a stated condition?
+The pre-registration settles the three questions this file left open for seq:
+- **The tested gaps:** Holm runs per model, with the family tables at pre-registration L110-116.
+- **Spread:** The spread is a planning figure only, at pre-registration L225-227.
+- **W bias:** The W-selected pool is a stated condition, at pre-registration L137, widened in version 1.3 to every row against W.
 
 ## Tuned arm D plan
 
@@ -176,12 +188,12 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | Part | D | N | Note |
 |---|---|---|---|
 | Model time | 50.3 s | 34.1 s | 7.5 turns at 6.7 s against 5.8 turns at 5.9 s |
-| Genie | 8.6 s | none | 0.32 calls a run at 27 s each, slowest 62 s. All 24 runs with a Genie call were fully right |
+| Genie | 8.6 s | none | 0.32 calls a run at 27 s each, slowest 62 s. 14 of the 24 runs with a Genie call were fully right. The 10 misses are all on the 9 all-fail questions |
 | `describe_table` | 6.5 s | 3.4 s | 4.2 calls against 2.8 |
 | `uc_*` functions | 5.6 s | 0.4 s | `uc_check_policy` 2.7 s a call against 0.56 s for `check_policy`. `uc_trace_supply_exposure` 13 s a call |
 | `run_sql` | 10.4 s | 9.4 s | D is faster per call, 1.9 s against 2.6 s, so the SQL is not the cause |
 
-The parts sum to about 34 s, because N's own `get_context` and `check_policy` time offsets them. The biggest part is model time from extra turns, so fewer turns is the main lever. The lead reruns daz's timing script, `semantic-pharma-b3-scratch/tool_time.py`, on the archived B2 records to confirm these numbers before the pre-registration fixes them.
+The parts sum to about 34 s, because N's own `get_context` and `check_policy` time offsets them. The biggest part is model time from extra turns, so fewer turns is the main lever. The lead reruns daz's timing script, `semantic-pharma-b3-scratch/tool_time.py`, on the archived B2 records to confirm these numbers before tuning starts.
 
 **Candidate fixes, in order of the time each can save:**
 
@@ -192,8 +204,8 @@ The parts sum to about 34 s, because N's own `get_context` and `check_policy` ti
 
 **Warehouse:** A serverless or warmed warehouse is an infrastructure change, not layer tuning. If the design uses one, every SQL arm runs on the same warehouse setup. The report shows the warehouse change apart from the layer change. It is a live step after B3, with its own cost estimate.
 
-**Fairness:** D and N get the same tuning budget, recorded as hours plus a list of changes, as the tuned layer plan item says. The pre-registration fixes this before any scored run. Tuning uses only the dev questions, never scored or pool questions. Fixes 2 and 3 build example SQL and precomputed tables, which can encode answers. So the pool's text-similarity check runs against the dev questions too, and seq reviews each fix's example SQL and tables for overlap with the pool.
+**Fairness:** D and N get the same hours cap, the pre-registration's hours cap slot, which olliz sets before any tuning starts. Each layer's hours and list of changes fill the hours used slot at the batch tag. Tuning uses only the dev questions, never scored or pool questions. Fixes 2 and 3 build example SQL and precomputed tables, which can encode answers. So the pool's text-similarity check runs against the dev questions too, and seq reviews each fix's example SQL and tables for overlap with the pool.
 
 **Arms and comparisons:** The B3 batch adds an untuned D arm on the same B3 pool, with the B2 layer as deployed. The pre-registered paired gaps are tuned D against untuned D, N and W, all within the B3 batch. B2's D numbers appear only as descriptive context, because B2 ran other questions. Context and cost metrics 1, 2 and 7 apply to tuned D as well, so a turn saving that costs tokens shows up.
 
-**Power and size:** The untuned D arm is one more arm in the run count. With the knowledge-only arm, tuned D and untuned D, Sonnet runs on 5 arms. Haiku runs on W, tuned D and N. The size is fixed at 60 questions, as Power and size above says.
+**Power and size:** The untuned D arm is one more arm in the run count. With the knowledge-only arm, tuned D and untuned D, Sonnet runs on 5 arms. Haiku runs on W, tuned D and N. If tuned D fails the readiness test, which is one status for both models, both models run untuned D, and A1 and B1 to B4 drop. The size is fixed at 60 questions, as Power and size above says.

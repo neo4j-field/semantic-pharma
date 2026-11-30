@@ -46,7 +46,7 @@ The B3 batch tests the hypotheses in `docs/b3/preregistration.md`, in families A
    - **The k = 5 rule:** A family C row whose base has fewer than 5 questions is descriptive and outside Holm's correction. The over-refusal base is the questions with an `over_refusal` value.
    - **Test:** One table-driven test that covers a question left out of an over-refusal row, a row moved by the k = 5 rule, and the counts.
 7. **The notes:**
-   - **The selection note:** The section prints the selection note beside A3, A4 and A5.
+   - **The selection note:** The section prints the selection note beside every row against W, as pre-registration version 1.3's "Selection condition" lists them: A3, A4 and A5, B6, B7 and B8, and C1 to C4, plus B5, C1 and C3 when untuned D stands in. The C1 to C4 rows also print version 1.3's family C line, that the trial keeps W's policy breaks and over-refusals.
    - **The cost note:** It prints the line that the bill is about 1.651 times the recorded cost beside every family B cost row.
    - **Their source:** Both are named constants, in the wording of `docs/b3/preregistration.md`.
    - **No test:** These need no test of their own. Rule 5's test reads the cost line.
@@ -93,14 +93,15 @@ size estimate: 260 changed lines.
 | `eval` tests: rules 1 to 6 and 8, table-driven, at most 1.2 times source | +103 | +130 |
 | Docs, not counted | +6 | +6 |
 
-- **Budget:** `eval-budget-5` raises `eval` from `(8596, 7948)` to `(8691, 8061)`, unless olliz sets other numbers. That is about 10% over the estimate, +95 source and +113 test lines. The 25% margin column is not the limit. It merges before this branch starts.
+- **Budget:** `eval-budget-5` raises `eval` from `(8596, 7948)` to `(8691, 8061)`. olliz gave GO on those numbers at about 00:02Z. That is about 10% over the estimate, +95 source and +113 test lines. It merges before this branch starts.
+- **olliz's pre-approved follow-up raise:** If the fast check fails on the `eval` line budget alone, stop unpushed and report the counts. olliz pre-approved one follow-up raise, with no new review, when all three hold: added source is at most +108 and added tests at most +130, the ratio is 1.2 or less, and the diff is under 390 lines. The lead then briefs that raise to your measured counts exactly and asks you to `git merge b3`. Outside those three, the stop stands.
 - **Ratio:** The 1.2 test ratio applies. Test lines are at most 1.2 times source lines. If the ratio fails, stop and report the added source and test lines and the diff size. Any waiver is olliz's, before the merge.
 - **Stops:** Before any code, read the counts at your base from the fast check. If the work does not fit the new budget, or the diff passes 390 changed lines, stop and report the counts. Do not touch `scripts/b2/fast_checks.py`.
 
 ## Rulings already made
 
 - **The scope:** The rows are exactly the pre-registration's families A to C. The descriptive tables stay as they are.
-- **The rules' source:** Rules 1, 2, 3, 5 and 6 follow `docs/b3/preregistration.md` version 1.2, which closes seq's M1, M5, M6, S2, S-a and S-d, and the one readiness status.
+- **The rules' source:** Rules 1, 2, 3, 5 and 6 follow `docs/b3/preregistration.md` version 1.2, which closes seq's M1, M5, M6, S2, S-a and S-d, and the one readiness status. Rule 7 follows version 1.3, which widens the selection note and changes report wording only.
 - **No model setting:** The arm set and the readiness input decide each model's families, under rule 1. The readiness input is the one input the pre-registration names, so it is not a new setting. It is olliz's SHOULD from about 23:16Z, with its 23:18Z follow-up.
 - **Offline only:** No live calls, gateway calls or live runs.
 - **No new dependency:** If one seems needed, stop. That is a hard limit.

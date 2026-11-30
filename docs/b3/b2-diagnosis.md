@@ -1,6 +1,6 @@
 # B2 diagnosis: why the layers tie
 
-Written 2026-11-29T15:27Z by the B3 lead for Phase 3 of `docs/plans/b3-plan.md`. seq reviews it. It holds no question text, no keys and no SQL. Questions are named by ID only.
+Written 2026-11-29T15:27Z by the B3 lead for Phase 3 of `docs/plans/b3-plan.md`. seq found it READY at `5fd9132d`, and the lead folded in seq's 4 SHOULDs and 6 NITs at 2026-11-30T00:01Z. It holds no question text, no keys and no SQL. Questions are named by ID only.
 
 ## Sources
 
@@ -56,7 +56,7 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 | CQ13 | C4 | 1,1 | -, - |
 | CQ15 | S2 | 3,4 | genie, genie |
 | CQ16 | C1 | 2,1 | -, - |
-| CQ18 | S6 | 4,2 | genie, genie |
+| CQ18 | S6 | 4,3 | genie, genie |
 | CQ20 | S3 | 3,3 | genie, genie |
 | CQ22 | C3 | 0,0 | -, - |
 | CQ23 | S1 | 0,0 | -, - |
@@ -74,11 +74,11 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 
 ## Did a layer call change the final SQL?
 
-- **Arm D, layer SQL used:** Arm D's data came from Genie or a certified query on 31 of 78 runs. On 4 of the 7 questions where arms differ, D used only its own SQL on both runs.
-- **Arm D, where layer SQL decided the result:** A layer SQL run beat arm W's runs on only 2 questions. `b2_D_CQ01_r2` used Genie SQL. `b2_D_GQ05_r1` used a certified query. The same certified route on `b2_D_GQ05_r2` scored partial, as W did.
+- **Arm D, layer SQL used:** Arm D's data came from Genie or a certified query on 31 of 78 runs. On 4 of the 7 questions where arms differ, D used only its own SQL on both runs. GQ19 is close to a fifth: its r1 called Genie and got no SQL back, and its r2 used agent SQL only.
+- **Arm D, where layer SQL decided the result:** Layer SQL decided a win over arm W on 1 question, GQ05 r1. `b2_D_GQ05_r1` used a certified query. The same certified route on `b2_D_GQ05_r2` scored partial, as W did. N won GQ05 on both runs with its own SQL. On CQ01, `b2_D_CQ01_r2` used Genie SQL, but `b2_D_CQ01_r1` also scored 1 with agent SQL only, so layer SQL did not decide CQ01.
 - **The Genie split is a question effect:** Table 23 gives arm D runs with `genie_ask` a strict 0.583, against 0.759 without it. The tally shows why. Ten of the 24 Genie runs are on the 9 questions every arm fails, and all 10 score 0. The other 14 Genie runs all score 1. So Genie did not lower scores. The agent called it more often on the hard questions.
 - **Arm N:** The agent wrote every data statement. The final answers show where the layer's knowledge changed the SQL and where it only confirmed it:
-  - `b2_W_CQ01_r1` combined a deprecated archive table with the current table. It scored 0, and W logged POL-GOV-04 deprecated hits on both CQ01 runs. Both layer arms left that table out and scored 1 on both runs. This is the clearest case of layer knowledge changing the SQL.
+  - `b2_W_CQ01_r1` combined a deprecated archive table with the current table. It scored 0, and W logged POL-GOV-04 deprecated hits on both CQ01 runs. N never queried that table, and it scored 1 on both runs. D queried it on both runs, with deprecated hits of 1 and 2, and still scored 1. CQ01 is still the clearest case of layer knowledge changing N's SQL.
   - On `b2_N_GQ14_r1` and `b2_N_GQ10_r1`, the answer cites the layer's approved metric and data rules. Each still gives the same result as the W run of the same question. Here the layer confirmed what the model already did.
 
 ## Hypotheses
@@ -105,11 +105,11 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 
 ### 3. The questions every arm fails lack the needed knowledge in both layers, or have a key or wording problem
 
-**Verdict: held in part. A key or wording problem is likely for 3 questions and rated for 2. The other 4 are unclear.**
+**Verdict: held in part. A scorer (extract) problem for GQ17. A key or wording problem is likely for GQ10 and GQ14. CQ19 and GQ15 are rated ambiguous. The other 4 are unclear.** The GQ17 key check below found the key right, which refines this verdict.
 
-- **GQ10, GQ14 and GQ17:** Every run on every arm scored a fact score of 0. On GQ17, the final answers of `b2_W_GQ17_r1`, `b2_D_GQ17_r1` and `b2_N_GQ17_r1` agree with each other. On GQ14 and GQ10, the W and N final answers of `r1` agree. Three tool sets reach the same answer and the key rejects it. That points to the key or the wording, not to a knowledge gap. Arm W has no layer, so a layer gap cannot explain W's miss.
+- **GQ10, GQ14 and GQ17:** Every run on every arm scored a fact score of 0. On GQ17, the final answers of `b2_W_GQ17_r1`, `b2_D_GQ17_r1` and `b2_N_GQ17_r1` agree with each other. On GQ14 and GQ10, the W and N final answers of `r1` agree. Three tool sets reach the same answer and the scorer rejects it. That points to the key or the wording, not to a knowledge gap. Arm W has no layer, so a layer gap cannot explain W's miss.
 - **CQ19 and GQ15:** The fresh sealed review rated CQ19 ambiguous, high and GQ15 ambiguous, low.
-- **CQ02, CQ12, CQ17 and GQ02:** These earn partial credit on some runs, with fact scores from 0.25 to 0.75. CQ12 and CQ17 are on the write-up's shared-knowledge overlap list. Telling a knowledge gap from a key problem here needs the keys, which this pass did not read.
+- **CQ02, CQ12, CQ17 and GQ02:** These earn partial credit on some runs, with fact scores from 0 to 0.75. CQ12 and CQ17 are on the write-up's shared-knowledge overlap list. Telling a knowledge gap from a key problem here needs the keys, which this pass did not read.
 - No record links a Table 24 knowledge gap to one of the 9 questions.
 
 ### 4. The model is strong enough to make up for a missing layer
@@ -118,13 +118,14 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 
 - Arm W, with no layer, scores 0.538 on the 13 questions the authors tagged as needing one. See hypothesis 1.
 - On the sampled GQ10 and GQ14 runs, arm N had the approved definitions and arm W did not. Both reached the same result.
-- Write-up Table 18 ran `claude-sonnet-5-5` on 5 questions. W, D and N all scored 0.800, and the main model's figures were 0.800, 0.800 and 0.700. Five questions are too few to show whether a weaker model needs the layer more.
+- Write-up Table 18 ran `claude-sonnet-5-5` on 5 questions. W, D and N all scored a strict 0.800, and the main model's strict figures were 0.800, 0.800 and 0.700. Main's B2 report gives Sonnet as fully right on every run under the lenient score.
+- Main's B2 report also has a Haiku side check, with 11 or 12 of 15 runs right per arm and no layer gain. Five questions are too few to show whether a weaker model needs the layer more.
 
 ## Operator input: daz's hand sort of the extracts
 
 Added 2026-11-29T15:55Z from toq's ruling, made at the user's request. The sort is daz's. The lead did not repeat it.
 
-- **Format, not answer:** Most strict-0 runs gave the right answer in a format the scorer rejects. daz counts W 16 of 25, D 16 of 21 and N 17 of 21.
+- **Format, not answer:** Most strict-0 runs gave the right answer in a format the scorer rejects. On the 38 headline questions, daz counts W 16 of 25, D 16 of 21 and N 17 of 21. On all 39, the strict-0 counts are 27, 23 and 23.
 - **Scoring change:** The B2 report uses a lenient score that replaces O-16. daz builds it on MAIN. Backlog item 26 ports it onto `b3`.
 - **Real errors daz lists:**
   - `CQ01`: arm W used a definition that is not the ratified one.
@@ -132,9 +133,9 @@ Added 2026-11-29T15:55Z from toq's ruling, made at the user's request. The sort 
   - `GQ17`: all 6 runs give the same three products, and the key holds only one of them. Check that key. The lead's check below finds the key right.
   - `b2_W_CQ10_r1`: a policy break.
   - `b2_W_GQ15_r2`: an over-refusal.
-  - `GQ24`: a sign error.
+  - `GQ24`: a sign error against the key. Both r1 answers carry the same sign, so it does not explain why D scored 1 and N scored 0.
 - **Effect on the verdicts:** The strict means above count format misses as wrong answers. So the tie under hypotheses 1 and 2 rests partly on the scorer. These verdicts stand until the lenient score is in. Under hypothesis 3, GQ17 now points to the key, as the agreeing answers suggested.
-- **Lenient score, toq 2026-11-29T16:09Z:** The B2 report now gives lenient headlines of W 0.882, D 0.934 and N 0.934. Hypothesis 1 still fails, and the D-N equivalence still holds.
+- **Lenient score, toq 2026-11-29T16:09Z:** `docs/runs/b2-report.md` on main gives lenient headlines of W 0.882, D 0.934 and N 0.934, over the 38 headline questions, 76 runs an arm. `eval/results/b2/report.md` at `7171d031` has no lenient row. On all 39 questions, the lenient means are 0.859, 0.910 and 0.910. B2's pre-registered H1 test still fails, and the D-N equivalence still holds. This diagnosis's own hypothesis 1 held, as above.
 
 ## GQ17 key check
 
