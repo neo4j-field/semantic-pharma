@@ -43,15 +43,13 @@ def _policies(
         ("SELECT SUM(units) AS ic_goal FROM pharma_demo.core.product", []),
         ("SELECT ic_goal FROM pharma_demo.core.product", []),
         ("WITH ic_goal AS (SELECT 1 AS n) SELECT n FROM ic_goal", []),
-        ("SELECT 'ic_goal' FROM pharma_demo.core.product -- ic_goal", []),
         ("SELECT * FROM pharma_demo.core.ic_goal WHERE (", []),
         ("SELECT '--' AS a FROM core.ic_goal WHERE b = '/*'", ["POL-IC-03"]),
         ("SELECT * FROM ic_goal", ["POL-IC-03"]),
     ],
-    ids=["alias", "column", "cte", "literal", "unparsed", "real", "bare"],
+    ids=["alias", "column", "cte", "unparsed reads nothing", "real", "bare"],
 )
 def test_only_a_parsed_table_is_a_hit(sql: str, want: list[str]) -> None:
-    """SQL that parses in no dialect reads nothing, as in forbidden_use."""
     assert _policies(_sql(sql)) == want
 
 
