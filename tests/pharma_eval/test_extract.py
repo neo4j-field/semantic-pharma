@@ -84,7 +84,6 @@ def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
 
 @pytest.mark.parametrize("arm", list(Arm))
 def test_scrub_yaml_lists_every_arm_tool(root: Path, arm: Arm) -> None:
-    """arms.yaml lists only the tools an arm adds to the base three."""
     tools = load_arms_config(root / "eval/config/arms.yaml")[arm].tools
     scrubbed = Scrubber.load(root / "eval/grader/scrub.yaml").tools
     assert [t.name for t in tools if t.name not in scrubbed] == []

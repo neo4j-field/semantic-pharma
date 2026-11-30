@@ -51,8 +51,7 @@ def _policies(
     ids=["alias", "column", "cte", "literal", "unparsed", "real", "bare"],
 )
 def test_only_a_parsed_table_is_a_hit(sql: str, want: list[str]) -> None:
-    """A name that is not a table sqlglot finds gives no hit. So does SQL that parses
-    in no dialect, which reads nothing, as in forbidden_use."""
+    """SQL that parses in no dialect reads nothing, as in forbidden_use."""
     assert _policies(_sql(sql)) == want
 
 

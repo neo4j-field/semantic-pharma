@@ -63,8 +63,8 @@ Schema = tuple[AnswerSchema, RouteKey | None]
 Schemas = Mapping[str, Schema]
 Sent = Sequence[ExecutedStatement]
 # Empty for an infra or too-long run, a question with no route key or no audit row.
-MAY_BE_ABSENT: tuple[str, ...] = ("policy_break", "over_refusal", "lookups", "failed_quotes")
-MAY_BE_ABSENT += ("route_recall", "decoy_use", "crossing")
+MAY_BE_ABSENT: tuple[str, ...] = ("policy_break", "over_refusal", "lookups")
+MAY_BE_ABSENT += ("failed_quotes", "route_recall", "decoy_use", "crossing")
 MAY_BE_ABSENT += ("gov04_deprecated", "gov04_sandbox")
 
 

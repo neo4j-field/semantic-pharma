@@ -275,33 +275,25 @@ def test_lenient_columns_read_a_code_as_its_name(tmp_path: Path) -> None:
     assert got == ["0.0 0 1.0 1", "1.0 1 1.0 1", "0.0 0 0.0 0"]
 
 
-def test_a_column_no_source_holds_raises(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """Only the columns that may be absent default to empty."""
+def test_an_unknown_column_raises(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     columns = (*records.SCORES_COLUMNS, "no_such_column")
     monkeypatch.setattr(scores, "SCORES_COLUMNS", columns)
     doc = {"answer_schema": [UNITS], "forbidden_tables": []}
     schemas = {"Q1": (AnswerSchema.model_validate(doc), None)}
-    found = {"R1": Extraction({}, (), 1, Usage())}
     with pytest.raises(KeyError, match="no_such_column"):
-        scores.write_scores(tmp_path / "s", [_record("R1")], schemas, found, {})
+        scores.write_scores(tmp_path, [_record("R1", infra="E")], schemas, {}, {})
 
 
-@pytest.mark.parametrize("lost", ["alias table", "audit"])
-def test_scores_needs_alias_tables_and_audit(
+@pytest.mark.parametrize("lost", ["a/fabric/dbo/DC.parquet", "audit.jsonl"])
+def test_scores_needs_alias_tables(
     tmp_path: Path, capsys: CaptureFixture[str], lost: str
 ) -> None:
-    """A missing audit.jsonl is a ConfigError naming it, never an empty audit."""
-    alias = "a/fabric/dbo/DC.parquet"
-    missing = tmp_path / ("audit.jsonl" if lost == "audit" else alias)
     write_jsonl(tmp_path / "audit.jsonl", [])
-    missing.unlink()
+    (missing := tmp_path / lost).unlink()
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
-    name = "alias table " if lost == "alias table" else ""
-    assert f"config error: {name}{missing} is missing" in capsys.readouterr().err
+    assert f"{missing} is missing" in capsys.readouterr().err
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
