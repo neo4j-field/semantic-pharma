@@ -67,23 +67,23 @@ def test_package(path: str, expected: tuple[str, str] | None) -> None:
     assert fc.package(path) == expected
 
 
-EVAL_SRC = fc.BUDGETS["eval"][0]
+INFRA_SRC = fc.BUDGETS["infra"][0]
 
 
 @pytest.mark.parametrize(
     ("was", "now", "fails"),
     [
-        (EVAL_SRC - 400, EVAL_SRC + 100, True),
-        (EVAL_SRC, EVAL_SRC, False),
-        (EVAL_SRC + 200, EVAL_SRC + 100, False),
-        (100, EVAL_SRC - 100, False),
+        (INFRA_SRC - 400, INFRA_SRC + 100, True),
+        (INFRA_SRC, INFRA_SRC, False),
+        (INFRA_SRC + 200, INFRA_SRC + 100, False),
+        (100, INFRA_SRC - 100, False),
     ],
 )
 def test_budget_fails_only_on_a_rise_over_budget(
     was: int, now: int, fails: bool
 ) -> None:
-    base = Counter({("eval", "src"): was, ("scripts", "src"): 0})
-    head = Counter({("eval", "src"): now, ("scripts", "src"): 99999})
+    base = Counter({("infra", "src"): was, ("scripts", "src"): 0})
+    head = Counter({("infra", "src"): now, ("scripts", "src"): 99999})
     assert bool(fc.budget_failures(base, head)) is fails
 
 
@@ -198,9 +198,12 @@ def test_the_semantic_test_budget_only_warns() -> None:
     assert lines[-1] == "CLEAN"
 
 
-def test_scripts_tests_have_no_budget() -> None:
-    base = Counter({("scripts", "tests"): 0})
-    head = Counter({("scripts", "tests"): 99999})
+@pytest.mark.parametrize(
+    "key", [("scripts", "tests"), ("eval", "src"), ("eval", "tests")]
+)
+def test_entries_with_no_budget_never_fail(key: tuple[str, str]) -> None:
+    base = Counter({key: 0})
+    head = Counter({key: 99999})
     assert fc.budget_failures(base, head) == []
 
 
