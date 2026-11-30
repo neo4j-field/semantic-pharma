@@ -4,9 +4,9 @@
 
 Only the user approves this record. After the user's word, toq changes the status line to `**Status:** APPROVED` and commits it. The launch script's `setup` and `start` refuse until the line reads that way and every hash below matches.
 
-This record pins only the guard, the settings, CI, the launcher and the plan. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
+This record pins only the guard, the settings, CI and the launcher. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
 
-Plan ticks change the plan's hash, so toq re-pins docs/plans/b3-plan.md before any `launch.py start` or restart.
+The plan, docs/plans/b3-plan.md, is not pinned. The user unpinned it on 2026-11-30 in toq's session, so the lead's plan ticks need no re-pin.
 
 ## Pinned files
 
@@ -21,7 +21,6 @@ a834c39a52b1fbb173dc76fb610ade6e32ebf508744297f3924b29968965a56d  .claude/settin
 eab9be0f1b751d6ad6548dfa1a9437858aa072670f5bec0caa145602ab1539b5  .github/workflows/b2.yml
 4c4401ff8b810f2c81b1f9b4244071299aae6b775ec7c87eaa2cfd4334284431  .github/workflows/b3.yml
 cb6d476b32bb11b8bc9d98306cd271dc83084b47ef9e3b29e78f1900fbddf37e  eval/config/batches/b3.yaml
-80412017c669d6f31db3773a25ed05df9464ad4c500a17a74681b9376e81fc17  docs/plans/b3-plan.md
 1d41d7461f6d15e02fb130afc75da43f03cb3f5e23467ab044e72204d3f07b75  scripts/b2/batch_config.py
 baa6825efb415c189e3353be007b9462e79828bd3fc64ef1c8d9c03db49ab0bf  scripts/b2/ci_mode.py
 f391b4095a6de36a2bcf79a560d7256756e5852f8df8be93205d0ca37bae8e27  scripts/b2/codex-run.sh
@@ -73,6 +72,8 @@ The dialog answers:
 > - On rev 5: "Approve rev 5"
 
 B approved by the user directly in toq's session, 2026-11-29 ~09:05Z: 'toq: B approved'
+
+The plan unpin, approved by the user directly in toq's session, 2026-11-30 ~16:45Z: 'change to stop pinning is approved.'
 
 ### Plan dialogs with olliz, relayed from olliz's dialog record
 

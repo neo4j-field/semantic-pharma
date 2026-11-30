@@ -749,9 +749,7 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
     text = launch.APPROVAL.read_text()
     assert launch.APPROVED in text.splitlines()
     assert "**Status:** DRAFT" not in text.splitlines()
-    # Plan ticks drift the plan pin until toq re-pins it; every other pin holds.
-    plan_drift = "docs/plans/b3-plan.md does not match its pinned hash"
-    assert [f for f in launch.hash_failures() if f != plan_drift] == []
+    assert launch.hash_failures() == []
     hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
     # A classifier change must run in full, and launch catches drift in it.
@@ -760,8 +758,8 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
     kit += ["eval/config/batches/b3.yaml", "scripts/b2/batch_config.py"]
     # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
     ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
-    # The approved plan, rev 5, is pinned so a drift in its text is caught.
-    want = {*hooks, ".claude/settings.json", *kit, *ci, "docs/plans/b3-plan.md"}
+    # The plan is not pinned: the user unpinned it on 2026-11-30.
+    want = {*hooks, ".claude/settings.json", *kit, *ci}
     assert {path for _, path in launch.HASH_LINE.findall(text)} == want
     assert "CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`." in text
     headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
@@ -792,9 +790,9 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
         '"Approve rev 5"',
         "B approved by the user directly in toq's session, 2026-11-29 ~09:05Z:"
         " 'toq: B approved'",
-        "pins only the guard, the settings, CI, the launcher and the plan.",
-        "Plan ticks change the plan's hash, so toq re-pins docs/plans/b3-plan.md"
-        " before any `launch.py start` or restart.",
+        "pins only the guard, the settings, CI and the launcher.",
+        "The plan, docs/plans/b3-plan.md, is not pinned.",
+        "'change to stop pinning is approved.'",
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
