@@ -21,18 +21,21 @@ CHECK_TAGS = {"purpose": "gateway-check"}
 def model_client(harness: HarnessConfig, *, max_tokens: int) -> AnthropicMessagesClient:
     """The client for harness.yaml llm.route. The gateway sends llm.endpoint and the
     Anthropic API sends harness.yaml model."""
-    settings = {"effort": harness.effort, "thinking_display": harness.thinking_display}
     match harness.llm.route:
         case LLMRoute.GATEWAY:
             return AnthropicMessagesClient.for_gateway(
                 Gateway.from_env(harness),
                 model=harness.llm.endpoint,
                 max_tokens=max_tokens,
-                **settings,
+                effort=harness.effort,
+                thinking_display=harness.thinking_display,
             )
         case LLMRoute.ANTHROPIC:
             return AnthropicMessagesClient.for_anthropic(
-                model=harness.model, max_tokens=max_tokens, **settings
+                model=harness.model,
+                max_tokens=max_tokens,
+                effort=harness.effort,
+                thinking_display=harness.thinking_display,
             )
 
 

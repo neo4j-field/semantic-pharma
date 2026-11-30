@@ -17,6 +17,7 @@ from .test_scores_report import CALM, PAIRS, _report_args
 
 PREREG = dict(A1="DW", A2="NW", A3="KW", A4="DN", A5="DK", A6="NK")
 Values = Mapping[str, Sequence[Sequence[object]]]
+Scores = Mapping[str, Sequence[Sequence[int]]]
 Metrics = Mapping[str, tuple[float, float]]
 
 
@@ -41,7 +42,8 @@ def _cells(rows: Rows, m: Metrics | None = None) -> dict[str, list[str]]:
 
 ONE, ZERO = [[1]] * 12, [[0]] * 12
 FRAGILE, NONE = "passes, not robust to strict scoring", "no difference shown"
-METHOD = [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A1", "passes")]
+METHOD: list[tuple[Scores, Scores | None, str, str]] = []
+METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A1", "passes")]
 METHOD += [(dict(W=ONE, K=ONE, D=ZERO, N=ONE), None, "A1", "fails")]
 METHOD += [(dict(W=ZERO, K=ZERO, D=ZERO, N=[[1], *ZERO[1:]]), None, "A2", NONE)]
 METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A4", "differs, D higher")]
@@ -50,7 +52,7 @@ METHOD += [(METHOD[0][0], dict.fromkeys("WKDN", ZERO), "A1", FRAGILE)]
 
 
 @pytest.mark.parametrize(("lenient", "strict", "row", "want"), METHOD)
-def test_family_a(lenient: Values, strict: Values | None, row: str, want: str) -> None:
+def test_family_a(lenient: Scores, strict: Scores | None, row: str, want: str) -> None:
     pairs = zip(_rows(lenient), _rows(strict or lenient), strict=True)
     got = _cells([r | {"strict": s["strict"]} for r, s in pairs])
     tested = [f for f in family_rows() if f.id != "-"]
@@ -89,7 +91,7 @@ def test_family_b_gaps_and_medians_leave_out_f1_runs() -> None:
 BREAKS = {"N": [[True]] + [[False]] * 5, "W": [[True]] * 3 + [[False]] * 3}
 COUNTS = [("policy_break N - W", ["6", "N 6, W 6", "-0.333", "Events: N 1, W 3."])]
 COUNTS += [("over_refusal N - W", ["3", "N 3, W 3", "-0.333", "Events: N 1, W 2."])]
-REFUSE = dict(N=[[1], [0], [0], [0], [""], [""]], W=[[1], [1], [0], [""], [""], [""]])
+REFUSE: Values = dict(N=[[1], [0], [0], [0], [""], [""]], W=[[1], [1], [0], [""], [""], [""]])
 
 
 @pytest.mark.parametrize(("row", "want"), COUNTS)

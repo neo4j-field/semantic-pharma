@@ -159,14 +159,12 @@ def _direct_sdk(transport: httpx2.BaseTransport | None, max_retries: int) -> Any
     headers, host and bearer token are hidden while it builds, so none reach it."""
     import anthropic
 
-    http_kwargs = {} if transport is None else {"transport": transport}
     with ExitStack() as hidden:
         for name in DIRECT_HIDDEN_ENV:
             hidden.enter_context(env_hidden(name))
-        return anthropic.Anthropic(
-            http_client=anthropic.DefaultHttpxClient(**http_kwargs),
-            max_retries=max_retries,
-        )
+        http = anthropic.DefaultHttpxClient
+        client = http() if transport is None else http(transport=transport)
+        return anthropic.Anthropic(http_client=client, max_retries=max_retries)
 
 
 @dataclass(frozen=True)
