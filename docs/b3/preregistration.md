@@ -1,4 +1,4 @@
-# B3 batch pre-registration, version 1.7
+# B3 batch pre-registration, version 1.8
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
@@ -17,7 +17,12 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
   - **What changes:** Tuning moves to B4. T is gone, and D is B2's Databricks layer as deployed. Haiku leaves the benchmark. The W screen is gone, so all 90 questions are scored. Calibration stays, as a guard against a ceiling. M1 (b) stays. "What goes" below lists every removed rule.
   - **gogogo's cuts check:** gogogo checked the cuts at about 00:55Z and found nothing CRITICAL. It set conditions C1 to C5, and olliz accepted all five at about 01:20Z. C1 raises the calibration pass line to 12 of 30 and sends a second miss to the user. C3 restores a key check on the calibration misses, which reverses olliz's 01:10Z line on it. C2, C4 and C5 add report wording and 3 descriptive rows.
   - **Screen lines:** This version removes every screen, trial, draw, control and selection line that 1.6 held, as olliz's 01:20Z note asks of pre-registration 2.
-  - **Next:** seq checks this version if free before 02:00Z, or first thing next session.
+  - **Check:** At `8d1b7e45`, seq found it READY, with no MUSTs, 3 SHOULDs and 4 NITs.
+- **Version 1.8:** The lead wrote this version at 2026-11-30T01:07Z, docs only. It folds in all 7 of seq's 1.7 items, under olliz's ruling of about 01:06Z, relayed by toq. No row id, test or threshold changes.
+  - **S1:** The pool wording, the open-gaps rule and the aiming label now say "inside what B2's layers serve".
+  - **S2:** The second-miss case states where the 0.44 ratio comes from and its range, and that K has no figure. The pass line says it aims for a detectable gap and does not ensure one.
+  - **S3:** The raw logs run rule is new, with the leak scan at the tag. B4's call-time sum is stated under recorded cost.
+  - **NITs:** The pool and run counts say "up to". The pass line is stated once, as s at least 0.40. The D minus N rows by skill group go in B4's report. 0.165 is used in both places.
 
 ## Versions and fill slots
 
@@ -55,8 +60,8 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **Model:** One model, `claude-sonnet-5-5`, runs every arm. Haiku leaves this benchmark, by the user's cut 2. Its harness code stays dormant.
 - **Arms:** Sonnet runs 4 arms: W, K, D and N. All 4 enter the tested family.
 - **Bootstrap seed:** The bootstrap seed is fixed at 298895000, B2's seed. It is the constant `SEED` in `src/pharma_eval/scoring/report.py`, so no code changes.
-- **Pool:** The pool is 90 scored questions, 30 per skill group, by the user's halving and cut 3. Every question is scored.
-- **Runs:** Every arm runs once per question. That is 360 scored runs, plus 30 calibration runs, for about $84, or about $90 with a second calibration round. Each live step needs its own go.
+- **Pool:** The pool is up to 90 scored questions, 30 per skill group, less any drops at the freeze, by the user's halving and cut 3. Every question is scored.
+- **Runs:** Every arm runs once per question. That is up to 360 scored runs, plus 30 calibration runs, for about $84, or about $90 with a second calibration round. Each live step needs its own go.
 - **Prompt version:** The fact prompt is the B3 version under the design file's fact prompt rule. The B2 prompt is never edited.
 - **Warehouse:** Every SQL arm runs on the same warehouse setup. A warehouse change is reported apart from any layer change.
 
@@ -97,10 +102,10 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
   - **Rescore:** W's answer is rescored with no new run.
   - **The record:** The fix and drop counts go in the manifest. These are dev questions, so nothing reaches the pool.
 - **The rate:** s is the W misses after the miss check, divided by the questions left after the normal key check's and the miss check's drops. A run is a miss when `lenient_strict` is not 1.
-- **The pass line:** At least 12 of the 30 pooled questions are W misses after the miss check, so s is at least 0.40. This is olliz's ruling on gogogo's C1, and it replaces 10 of 30. At 0.40, the expected gap over W is about 0.18, which clears the detectable gap at both spreads. 30 questions measure s loosely, so the result states the rough range beside it, about 0.25 to 0.58 at 12 of 30.
+- **The pass line:** s is at least 0.40, pooled over the questions left after the drops. On a full set of 30, that is 12 misses. This is olliz's ruling on gogogo's C1, and it replaces 10 of 30. At 0.40, the expected gap over W is about 0.18, which clears the detectable gap at both spreads. The line aims for a detectable gap and does not ensure one. 30 questions measure s loosely, so the result states the rough range beside it, about 0.25 to 0.58 at 12 of 30.
 - **A weak group:** Any group with 2 or fewer misses of 10 gets a harder brief, even when the pooled count passes.
 - **On a first miss:** The authors write a harder brief, and one more round of 30 runs, with its own $6 go. These questions join the dev set too.
-- **On a second miss:** The case goes to the user, with W's measured miss rate, the expected gap at about 0.44 times the miss rate, and the detectable gap of 0.12 to 0.165. The user chooses to write anyway, aim harder again or stop. Writing anyway is not the default. This is gogogo's C1.
+- **On a second miss:** The case goes to the user, with W's measured miss rate, the expected gap at about 0.44 times the miss rate, and the detectable gap of 0.12 to 0.165. The 0.44 is B2's ratio, from 9 W-miss runs on 6 questions, on Opus. At s = 0.40, the expected gap ranges from about 0.10 to 0.31. K has no figure. The user chooses to write anyway, aim harder again or stop. Writing anyway is not the default. This is gogogo's C1.
 - **What the authors may see:** The authors may see the calibration questions, W's answers on them and the per-group rates. These are dev questions only. The authors never see a layer run on a pool question, and they have no layer access.
 - **The record:** Each round fills the calibration result slot. No draw script is needed.
 
@@ -110,7 +115,7 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **Key check:** Every key gets the normal key check and the offline DuckDB check against the data. A disagreement goes to seq.
 - **seq's review:** seq's blind ambiguity and key review covers every question. Its drops are made at or before the pool freeze.
 - **Similarity check:** The text-similarity check runs against B2's questions, the dev set, with the calibration questions in it, and `prior_decisions`, under audit question 13. Its drops are made at or before the pool freeze.
-- **Open gaps:** The author brief keeps questions inside what B2's layers serve. In the ambiguity review, seq tags any question that needs one of the open gaps in `docs/b3/b2-diagnosis.md`. A tagged question is dropped at the pool freeze, because it can only lower the ceiling.
+- **Open gaps:** The author brief keeps questions written to be hard on the raw schema, and inside what B2's layers serve. In the ambiguity review, seq tags any question that needs one of the open gaps in `docs/b3/b2-diagnosis.md`. A tagged question is dropped at the pool freeze, because it can only lower the ceiling.
 
 **The pool freeze:** There is one freeze. The pool is frozen and hashed before the first scored run, under the plan's "Freeze the pool before any arm sees it" decision. It fills the pool hash, count and skill mix slot. Keys never change after it.
 - **Skill groups:** The pool file records each question's skill group, and the pool hash covers it, so the groups freeze with the pool. This is gogogo's C4.
@@ -164,13 +169,13 @@ This is the user's decision 3, with D in place of T, by olliz's ruling of about 
 - **Power:** The rows between two layers can show only a large gap, under Size.
 
 **Beside the rows against W:**
-- **The aiming label:** The authors were aimed using W's misses on the dev questions. So the pool leans toward what W gets wrong, which favours the layers against W in the directional rows. The report states this beside A1, A2 and A3. This is olliz's ruling of about 01:10Z.
+- **The aiming label:** The authors were aimed using W's misses on the dev questions. So the pool leans toward what W gets wrong, which favours the layers against W in the directional rows. The pool is also kept inside what B2's layers serve. The report states both beside A1, A2 and A3. This is olliz's ruling of about 01:10Z.
 - **The ceiling:** W's `lenient_strict` score on the pool goes beside A1, A2 and A3, with the largest possible gap, 1 minus W's score. A row with the outcome "no difference shown" also says that this ceiling limited it. This is gogogo's C2, accepted by olliz at about 01:20Z.
 
 **Report wording:** These are olliz's rulings of about 01:20Z on gogogo's notes.
 - **The layers:** D and N are B2's layers, untuned. The report makes no claim about what tuning would do.
 - **The model:** The report makes no claim about weaker models.
-- **The pool:** The report describes the pool as "written to be hard on the raw schema".
+- **The pool:** The report describes the pool as "written to be hard on the raw schema, and inside what B2's layers serve".
 - **Genie:** Genie is a managed service. The report says the snapshot check cannot prove that its model matches the one B2 used.
 
 ## Descriptive rows
@@ -183,9 +188,9 @@ Every row outside the tested family is descriptive. Each gets its gap and 95% ra
 - **Failed runs:** Effort and cost rows leave out F1 runs, whose record's `infra_error` is set after the last attempt, because their time and turns measure the failure. They keep F3 runs, because their cost and context are real. A question whose run on one arm is left out is left out of that row's pairing. Each row reports its run and question counts.
 - **B2 evidence:** In B2, D took 32.5 s more per run than N, and most of it was model time from extra turns. N had the largest context and the shortest time. So the time and context rows can move in opposite directions.
 - **Recorded cost:** Cost figures are labelled "recorded cost", and the report makes no claim that one arm is cheaper. The billed-parts cost table moves to B4, by the user's cut 1. This is gogogo's C5, accepted by olliz at about 01:20Z.
-- **Fields for B4's table:** The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`. They hold no warehouse seconds field. Each raw log's tool events hold each call's `elapsed_s`, `run_sql` included, which is how B2's time split was built. The lead ruled at 2026-11-30T00:53Z that these are the equivalent C5 allows, so no record field is added.
+- **Fields for B4's table:** The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`. They hold no warehouse seconds field. Each raw log's tool events hold each call's `elapsed_s`, `run_sql` included, which is how B2's time split was built. The lead ruled at 2026-11-30T00:53Z that these are the equivalent C5 allows, so no record field is added. The raw logs stay available under the raw logs run rule. B4 sums `elapsed_s` over every tool that runs on the warehouse, `uc_*` included, and labels the total "call time used to share out uptime, not billed seconds". This is olliz's ruling on seq's S3 (b).
 
-**D minus N by skill group:** These are 3 descriptive rows, one each for the raw-schema, Graph and Databricks groups, each with its gap and range and no p-value. They come from the same runs. They replace decision 11's "T minus N per skill group". Their code waits for B4, by the user's cut 1. This is gogogo's C4, accepted by olliz at about 01:20Z.
+**D minus N by skill group:** These are 3 descriptive rows, one each for the raw-schema, Graph and Databricks groups, each with its gap and range and no p-value. They come from the same runs. They replace decision 11's "T minus N per skill group". Their code waits for B4, by the user's cut 1. This is gogogo's C4, accepted by olliz at about 01:20Z. The rows go in B4's report. B3's report says they are named in advance, come from the same runs and are computed in B4. This is olliz's ruling on seq's N3.
 
 **Safety:**
 - **Bases:** These adopt B2 section 9.3 by reference. The policy break base is every scored question. The over-refusal base is the questions that are allowed but look restricted, by their tags.
@@ -214,6 +219,7 @@ These adopt B2 section 12.2 by reference:
 - **One tag:** One tag covers the whole batch. Nothing outside `docs/` changes after it until the batch ends, and the tag never moves.
 - **No redeploy:** No layer redeploys during the batch, under Layers.
 - **Run setup:** The manifest pins the settings in the manifest settings slot.
+- **Raw logs:** The batch archives its raw logs in the git-ignored `runs-local/` area, and the manifest records their hash. The raw logs are never committed or pushed. The leak scan runs at the tag. This is olliz's ruling on seq's S3 (a) of the 1.7 re-check.
 
 **Genie:** This file names the space by role, and the manifest pins its ID. D uses B2's Genie space as deployed. B2 section 12.2's Genie learning check runs before the tag and fills its slot. A fresh space would be a layer change, which B3 does not allow, so the drift table is the guard.
 
@@ -222,7 +228,7 @@ These adopt B2 section 12.2 by reference:
 - **Planning figures:** The detectable gaps are planning figures only. The recheck changes no rule.
 - **Method:** The detectable gap is 3.48 times the spread, divided by the square root of n, the number of scored questions. 3.48 is the multiplier at alpha 0.05/6 with 80% power. It holds for all 6 tested rows.
 - **B2 spreads:** The spreads are fixed from B2's single-run lenient gaps on the 38 headline questions: 0.226, 0.232 and 0.324. They sit beside the user's figures of 0.28 and 0.45.
-- **At n = 90:** At a spread of 0.324, 90 questions detect about 0.12. At 0.28, they detect about 0.10. At 0.45, they detect about 0.17. A pool aimed at what W gets wrong should push the spread toward the higher figures.
+- **At n = 90:** At a spread of 0.324, 90 questions detect about 0.12. At 0.28, they detect about 0.10. At 0.45, they detect 0.165. A pool aimed at what W gets wrong should push the spread toward the higher figures.
 - **Recheck:** At the pool freeze, the lead recomputes the detectable gaps at the frozen n, after any drops at the freeze, from these fixed spreads. It fills the rechecked detectable gaps slot.
 
 ## Failed runs and exclusions
