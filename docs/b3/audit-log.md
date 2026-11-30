@@ -200,6 +200,13 @@
   - In `WITH ic_goal AS (SELECT * FROM ic_goal)`, the inner real name is skipped as a CTE name.
   - `docs/pipeline.md` does not say that `scores` stops when `audit.jsonl` is missing.
 
+- 2026-11-30T15:35Z From the `extract-check` review, APPROVED at `ecfad730` with plain nits, merged as is:
+  - The `cli.py` module docstring does not list `extract-check.csv`.
+  - `scrubber, rows = Scrubber.load(SCRUB), list[dict[str, object]]()` should be two plain assignments.
+  - The `noqa: PLR0915` on `build_parser` could go if the help text moved inline.
+  - The item is an unsalted hash of a run id such as `p0_W_Q00_r1`, so anyone who can read `runs.jsonl` can recover the arm. The blind reader must get only the sheet, never the run records. A salt kept from the reader would close this.
+  - A duplicate item in `extract-check.csv` lets the last verdict win silently.
+  - The sheet shows fact names, which the extractor never sees. A name that hints at the question would show that hint to the reader.
 - 2026-11-30T14:38Z From the `eval-budget-retire` builder: the builder agent file points to a Grep tool that builder sessions do not have, so builders use `git grep`. The fast check also prints no per-package line counts, only `ok line budgets`, so a brief cannot ask a builder for them. Both are setup or script changes outside O6's scope.
 
 - 2026-11-30T01:24Z From the `b3-families` round 3 review, for the D−N by skill group follow-up branch, which owns `scoring/report.py` next:
