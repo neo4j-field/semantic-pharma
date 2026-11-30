@@ -47,6 +47,17 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 - 2026-11-29T17:20:23Z notification idle_prompt session 988294bf: Claude is waiting for your input
 - 2026-11-29T17:24:00Z notification idle_prompt session 988294bf: Claude is waiting for your input
 - 2026-11-29T17:25:17Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T17:30:44Z to 2026-11-30T16:23:17Z: 72 more `notification idle_prompt session 988294bf: Claude is waiting for your input` lines. The lead's call at 16:30Z on 2026-11-30: from here on, idle notices are copied as one count line per stage, and every other line word for word.
+- 2026-11-29T19:49:43Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 24 minutes
+- 2026-11-29T20:49:51Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 10 minutes
+- 2026-11-29T21:29:57Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 11 minutes
+- 2026-11-29T21:50:00Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 10 minutes
+- 2026-11-29T22:30:05Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 11 minutes
+- 2026-11-29T22:55:09Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 10 minutes
+- 2026-11-29T23:30:14Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 11 minutes
+- 2026-11-29T23:50:18Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 11 minutes
+- 2026-11-30T01:30:34Z watcher: stall: semantic-pharma-b3-scratch/toq-b3-checks.log has no new line for 11 minutes
+- 2026-11-30T02:15:40Z watcher: stage O5 done
 
 ## Open
 
