@@ -29,7 +29,11 @@ src/pharma_eval/agent/cli_check.py
 tests/conftest.py
 tests/pharma_eval/test_scoring_cli.py
 docs/evaluation.md
+docs/pipeline.md
+docs/architecture.md
 ```
+
+The lead added `docs/pipeline.md` and `docs/architecture.md` at 16:14Z for the nit pass only. Their lines that say the extractor always goes through the AI Gateway, or uses no Anthropic API key, must name the route instead.
 
 Touch no other file. Touch `cli_check.py` only if the import contracts refuse `scoring` importing it. Then move `model_client` to `src/pharma_eval/agent/llm.py`, say so, and stop to ask the lead to add that path. In `docs/evaluation.md`, extend the `route` paragraph `direct-api` added: the extractor follows the same setting.
 
