@@ -7,16 +7,27 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from pytest import MonkeyPatch
+from pytest import CaptureFixture, MonkeyPatch
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import SCORES_COLUMNS
 from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import OUTSIDE, Rows, families, family_rows, holm
+from pharma_eval.scoring.report import (
+    GROUP_NOTE,
+    NOT_COMPUTED,
+    OUTSIDE,
+    SKILL_GROUPS,
+    Rows,
+    families,
+    family_rows,
+    holm,
+)
 from pharma_eval.scoring.scores import CHECK_FILE, SAMPLE_FILE, check_item, write_jsonl
+from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
-from .test_scores_report import CALM, PAIRS, _report_args
+from .scores_fixtures import QIDS
+from .test_scores_report import CALM, PAIRS, _cell, _report_args
 
 PREREG = dict(A1="DW", A2="NW", A3="KW", A4="DN", A5="DK", A6="NK")
 Values = Mapping[str, Sequence[Sequence[object]]]
@@ -36,11 +47,31 @@ def _rows(values: Values, cols: str = "lenient_strict strict") -> list[dict[str,
     ]
 
 
-def _cells(rows: Rows, m: Metrics | None = None) -> dict[str, list[str]]:
-    """Table rows by id, by "measure a - b" with no id, or by measure for a median."""
-    lines = families(rows, m or dict.fromkeys((r["run_id"] for r in rows), (0, 0)))
+def _cells(
+    rows: Rows, m: Metrics | None = None, groups: Mapping[str, str] | None = None
+) -> dict[str, list[str]]:
+    """Table rows by id, by "measure a - b" with no id, by measure for a median, or by
+    skill group. By default the groups take turns, from raw-schema at Q00."""
+    turns = {(q := r["question"]): SKILL_GROUPS[int(q[1:]) % 3] for r in rows}
+    m = m or dict.fromkeys((r["run_id"] for r in rows), (0, 0))
+    lines = families(rows, m, groups or turns)
     cut = (c for line in lines if len(c := line[2:-2].split(" | ")) > 1)
     return {f"{c[2]} {c[1]}" if c[0] == "-" else c[0]: c for c in cut}
+
+
+def _gap(a: Sequence[Sequence[int]], b: Sequence[Sequence[int]]) -> np.ndarray:
+    """Per question both arms ran, a's mean minus b's."""
+    pairs = zip(a, b, strict=True)
+    return np.array([np.mean(x) - np.mean(y) for x, y in pairs if x and y])
+
+
+def _two_sided(boots: np.ndarray) -> float:
+    return min(1.0, 2 * min(float(np.mean(boots <= 0)), float(np.mean(boots >= 0))))
+
+
+def _range(values: np.ndarray, boots: np.ndarray) -> str:
+    low, high = np.quantile(boots, [0.025, 0.975])
+    return f"{values.mean():.3f} [{low:.3f}, {high:.3f}]"
 
 
 ONE, ZERO = [[1]] * 12, [[0]] * 12
@@ -52,16 +83,20 @@ METHOD += [(dict(W=ZERO, K=ZERO, D=ZERO, N=[[1], *ZERO[1:]]), None, "A2", NONE)]
 METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A4", "differs, D higher")]
 METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ONE), None, "A4", NONE)]
 METHOD += [(METHOD[0][0], dict.fromkeys("WKDN", ZERO), "A1", FRAGILE)]
+CEILING = dict(W=[[1], *ZERO[1:]], K=ZERO, D=[[], *ONE[1:]], N=ZERO)
+METHOD += [(CEILING, None, "A1", "passes")]
 
 
 @pytest.mark.parametrize(("lenient", "strict", "row", "want"), METHOD)
 def test_family_a(lenient: Scores, strict: Scores | None, row: str, want: str) -> None:
+    """12 questions put 4 in each skill group, so every row resamples unstratified.
+    The last case's ceiling counts W's Q00, which arm D lacks."""
     pairs = zip(_rows(lenient), _rows(strict or lenient), strict=True)
     got = _cells([r | {"strict": s["strict"]} for r, s in pairs])
     tested = [f for f in family_rows() if f.id != "-"]
     assert [(f.id, f.a + f.b) for f in tested] == [*PREREG.items()]
-    gaps = [np.mean(lenient[f.a], 1) - np.mean(lenient[f.b], 1) for f in tested]
-    want_p = [f"{p:.4f}" for p in holm([report._p(g) for g in gaps])]
+    gaps = [_gap(lenient[f.a], lenient[f.b]) for f in tested]
+    want_p = [f"{p:.4f}" for p in holm([_two_sided(_cell(g)[1]) for g in gaps])]
     assert [got[i][7] for i in PREREG] == want_p  # lenient p only
     assert {c[7] for i, c in got.items() if " - " in i} == {"-"}  # no id, no p
     assert got[row][8] == want
@@ -108,17 +143,78 @@ def test_family_c_bases_and_events(row: str, want: list[str]) -> None:
     assert [*got[3:5], got[5].split(" [")[0], got[9]] == want
 
 
-@pytest.mark.parametrize(("extra", "shown"), [("", False), ("K", True)])
-def test_report_adds_the_families_only_for_arm_k(
-    tmp_path: Path, monkeypatch: MonkeyPatch, extra: str, shown: bool
+FIVES = [q % 3 for q in range(15)]  # 5 questions in each skill group
+SMALL = [0] * 6 + [1] * 5 + [2] * 4  # Databricks holds 4 questions
+ZERO15 = [[0]] * 15
+
+
+def _groups(layout: Sequence[int]) -> dict[str, str]:
+    return {f"Q{q:02d}": SKILL_GROUPS[g] for q, g in enumerate(layout)}
+
+
+@pytest.mark.parametrize(("layout", "stratified"), [(FIVES, True), (SMALL, False)])
+def test_b3_rows_resample_inside_skill_groups(
+    layout: list[int], stratified: bool
 ) -> None:
+    """D - N is 1 on the raw-schema questions and 0 elsewhere. With 5 per group each
+    resample keeps every group's count, so A4's range collapses to its gap and its p
+    is 0. With a group of 4, every row resamples unstratified."""
+    gap = np.array([float(g == 0) for g in layout])
+    lenient = dict(W=ZERO15, K=ZERO15, N=ZERO15, D=[[int(v)] for v in gap])
+    got = _cells(_rows(lenient), groups=_groups(layout))["A4"]
+    boots = np.full(1, gap.mean()) if stratified else _cell(gap)[1]
+    assert got[5:7] == [_range(gap, boots), f"{_two_sided(boots):.4f}"]
+
+
+@pytest.mark.parametrize("layout", [FIVES, SMALL])
+def test_d_minus_n_by_skill_group(layout: list[int]) -> None:
+    """N lacks Q14, so A4 and the Databricks row pair 14 and 4 questions. Each group's
+    gap and range come from its slice of A4's own resamples."""
+    d, n = np.random.default_rng(7).integers(0, 2, (2, 15))
+    lenient = dict(W=ZERO15, K=ZERO15, D=[[int(v)] for v in d])
+    lenient["N"] = [*([int(v)] for v in n[:14]), []]
+    got = _cells(_rows(lenient), groups=(groups := _groups(layout)))
+    labels, gap = np.array(list(groups.values())[:14]), (d - n)[:14]
+    rows = [got[g][1:] for g in SKILL_GROUPS]
+    if layout == SMALL:
+        assert rows == [["-", NOT_COMPUTED, GROUP_NOTE]] * 3
+        return
+    idx = report._draw(labels)
+    assert (labels[idx] == labels).all()  # each column stays in its group
+    pooled = gap[idx].mean(axis=1)
+    at = {g: labels == g for g in SKILL_GROUPS}
+    slices = {g: gap[idx[:, m]].mean(axis=1) for g, m in at.items()}
+    weighted = sum(m.sum() * slices[g] for g, m in at.items()) / gap.size
+    assert pooled == pytest.approx(weighted)
+    assert got["A4"][3:6:2] == ["14", _range(gap, pooled)]
+    cells = [[str(m.sum()), _range(gap[m], slices[g]), GROUP_NOTE] for g, m in at.items()]
+    assert rows == cells
+
+
+ARM_K = [("", QIDS, True), ("K", (), True), ("K", ["S40"], False)]
+
+
+@pytest.mark.parametrize(("extra", "bare", "built"), ARM_K)
+def test_report_adds_the_families_only_for_arm_k(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
+    extra: str,
+    bare: Sequence[str],
+    built: bool,
+) -> None:
+    """A B2 folder builds with no skill_group. A B3 folder needs one per question."""
     one = SimpleNamespace(peak_context=1.0, total=2.0)
     monkeypatch.setattr(report, "table_25", lambda _d, _rows, _prices: [])
     priced = lambda _d, rows, _p: {r["run_id"]: (0, one, one) for r in rows}  # noqa: E731
     monkeypatch.setattr(report, "_priced", priced)
-    score_main(_report_args(tmp_path, CALM | dict.fromkeys(extra, PAIRS)))
-    text = (tmp_path / "report.md").read_text()
-    assert ("## B3 families" in text, "## Extractor check" in text) == (shown, shown)
+    strict = CALM | dict.fromkeys(extra, PAIRS)
+    code = score_main(_report_args(tmp_path, strict, bare=bare))
+    named = "questions ['S40'] have no skill_group" in capsys.readouterr().err
+    assert (code, named) == ((0, False) if built else (EXIT_CONFIG, True))
+    text = (tmp_path / "report.md").read_text() if built else ""
+    heads = ("## B3 families", "## Extractor check", "## D - N by skill group")
+    assert [h in text for h in heads] == [extra == "K" and built] * 3
 
 
 GOOD = "item,verdict\na,right\nb,wrong\n"
