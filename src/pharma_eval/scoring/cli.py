@@ -9,8 +9,9 @@ pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-hist
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
 pharma-score holdout-audit --results-dir <d>
 
-extract calls the AI Gateway once per run that needs it, until the run's section spends
-its --plan cap; nothing else calls a model.
+extract calls the model once per run that needs it, until the run's section spends
+its --plan cap; nothing else calls a model. The calls go on the route harness.yaml
+llm.route names, the AI Gateway or the Anthropic API, as the runs' calls do.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
 file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
 report also reads the design and C-1 docs, the parity files, extract-sample.jsonl,
@@ -29,12 +30,10 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from pharma_eval.agent.cli_check import model_client
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
-
-# tests/conftest.py patches Gateway here to refuse live clients.
-from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import cap_stop, load_plan
 from pharma_eval.records import read_runs
@@ -56,13 +55,7 @@ EXIT_CAP = 4  # the cap stop code, as pharma_eval.bench.EXIT_CAP, which sits abo
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
-    return AnthropicMessagesClient.for_gateway(
-        Gateway.from_env(harness),
-        model=harness.llm.endpoint,
-        max_tokens=harness.max_tokens,
-        effort=harness.effort,
-        thinking_display=harness.thinking_display,
-    )
+    return model_client(harness, max_tokens=harness.max_tokens)
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
@@ -104,7 +97,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 print(f"{record.run_id}: {exc}", file=sys.stderr)
                 continue
             row = asdict(extraction) | {"run_id": record.run_id}
-            row["model"] = harness.llm.endpoint
+            row["model"] = llm.model
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
             used.append((record, extraction.usage))
@@ -236,7 +229,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         sha = "run manifest; the folder holding --schemas must match its holdout_sha256"
         p.add_argument("--manifest", type=Path, required=True, help=sha)
 
-    what = "blind extractor over the final answers; calls the AI Gateway"
+    what = "blind extractor over the final answers; calls the model on the route "
+    what += "harness.yaml llm.route names"
     p = sub.add_parser("extract", help=what)
     schema_folder(p)
     cap = "the most runs this run may extract. When more runs need it, it extracts "
