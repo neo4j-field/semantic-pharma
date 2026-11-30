@@ -1,0 +1,132 @@
+# B3 batch pre-registration 2
+
+This is pre-registration 2, draft 2.0. The lead wrote it at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
+
+- **What it is:** It restates version 1.9 on one page, with every rule and threshold unchanged. It drops the version history and the "What goes" list. The run manifest at the end gathers every slot.
+- **What it adds:** The user's decision of about 16:55Z fills the model route slot with the AI Gateway. The lead's 16:43Z checks fill the K text check and the open gaps check.
+- **Review:** seq reviews this draft. Until seq finds it READY, version 1.9 in `docs/b3/preregistration.md` governs. 1.9 stays in git as the record.
+- **The hash:** When every slot is filled, the lead hashes this file before the first scored run. After that run, nothing in the tested family changes. A later version marks each changed row as exploratory, logs its reason in the audit log and is never an edit in place. The results under this version stay the reported ones.
+
+## Fixed
+
+- **Model:** `claude-sonnet-5-5` runs every arm. Haiku is out of this benchmark.
+- **Arms:** W, K, D and N all enter the tested family.
+- **Pool:** Up to 90 scored questions, 30 per skill group, less any drops at the freeze. Every question is scored.
+- **Runs:** Every arm runs once per question. That is up to 360 scored runs plus 30 calibration runs, about $84, or about $90 with a second calibration round. Each live step needs its own go from the user.
+- **Bootstrap seed:** 298895000, B2's seed, the constant `SEED` in `src/pharma_eval/scoring/report.py`.
+- **Prompt:** The fact prompt is the B3 version under the design file's fact prompt rule. The B2 prompt is never edited.
+- **Warehouse:** Every SQL arm runs on the same warehouse setup. A warehouse change is reported apart from any layer change.
+
+## Layers and arms
+
+No layer changes in B3, because any change is tuning, and tuning is in B4.
+
+| Arm | What it runs |
+|---|---|
+| W | B2's arm W tools: the raw schema and `run_sql` |
+| K | W's tools, plus K's knowledge text in the prompt |
+| D | B2's Databricks layer as deployed: B2's arm D tools and B2's Genie space, with no `uc_get_context` and no knowledge-gap fix |
+| N | B2's Neo4j layer as deployed, with no fix |
+
+- **Snapshot check:** Each run records its layer snapshot. Before the first scored run, a live step with its own go checks that D's and N's snapshots equal B2's, and that B2's Genie space and warehouse still exist. A mismatch stops the batch and never relabels it. Nothing redeploys either layer from the check to the end of the batch.
+- **K's text:** K's text is the YAML from the knowledge commit B2's layers were deployed from, plus `reference/*.json`. It leaves out `KNOWLEDGE_OPEN_GAPS`, the items B2's layers do not serve, and keeps `prior_decisions`, which D and N serve. The diff from B2's final commit to the batch tag must touch only hidden keys. The lead repeats that check at the batch tag.
+
+## Calibration
+
+Calibration guards against a ceiling. The largest gap any layer can show over W is W's miss rate, so that rate must sit well above the detectable gap.
+
+- **The set:** The authors write 30 dev questions, 10 per skill group, keyed with the normal key check. They join the dev set and are never scored.
+- **The run:** W runs once per question on Sonnet, at about $6, a live step with its own go.
+- **The miss check:** Before s is counted, seq or another reviewer with no layer access checks every miss. The lead and the authors never do it. For each miss the reviewer sees only the question, its key, its fact prompt, W's answer and the extracted values. The reviewer may correct a key that the offline DuckDB check shows is wrong, correct a fact prompt fault, or drop a question as ambiguous. No change rests on W's answer alone. W's answer is rescored with no new run.
+- **The rate:** s is the W misses after the miss check, divided by the questions left after the key check's and the miss check's drops. A run is a miss when `lenient_strict` is not 1.
+- **The pass line:** s is at least 0.40, pooled. On a full set of 30, that is 12 misses. At 0.40 the expected gap over W is about 0.18, which clears the detectable gap at both spreads. The line aims for a detectable gap and does not ensure one. The result states the rough range of s beside it, about 0.25 to 0.58 at 12 of 30.
+- **A weak group:** A group with 2 or fewer misses of 10 gets a harder brief, even when the pooled count passes.
+- **A first miss:** The authors write a harder brief, and one more round of 30 runs with its own $6 go. Those questions join the dev set too.
+- **A second miss:** The case goes to the user with W's miss rate, the expected gap at about 0.44 times it, and the detectable gap of 0.12 to 0.165. The 0.44 is B2's ratio, from 9 W-miss runs on 6 questions on Opus, so at s = 0.40 the expected gap ranges from about 0.10 to 0.31. K has no figure. The user chooses to write anyway, aim harder or stop. Writing anyway is not the default.
+- **What the authors see:** The calibration questions, W's answers on them and the per-group rates. They never see a layer run on a pool question, and they never have layer access.
+
+## Pool
+
+- **Writing:** The authors write 30 questions per skill group, 90 in all, from the author view only. The brief keeps questions written to be hard on the raw schema, and inside what B2's layers serve.
+- **Skill groups:** The groups are raw-schema, Graph and Databricks. The pool file records each question's group, and the pool hash covers it.
+- **Key check:** Every key gets the normal key check and the offline DuckDB check against the data. A disagreement goes to seq.
+- **seq's review:** seq's blind ambiguity and key review covers every question. seq tags any question that needs an open gap in `docs/b3/b2-diagnosis.md`, and a tagged question is dropped at the freeze.
+- **Similarity check:** The text-similarity check runs against B2's questions, the dev set with the calibration questions in it, and `prior_decisions`.
+- **The freeze:** There is one freeze, before the first scored run. All drops are made at or before it. Keys never change after it, and no question is dropped after it or after the batch. A question later found ambiguous stays scored and is flagged. Any analysis that leaves it out is descriptive.
+
+## Scores and tests
+
+- **Confirmatory score:** `lenient_strict` is the only confirmatory score. A policy break sets it to 0. Holm's correction runs on it only.
+- **Sensitivity row:** `strict` goes beside every tested row with the same test, outside Holm. A pass on lenient alone reads "passes, not robust to strict scoring". A pass on strict alone is never a claim.
+- **Question score:** An arm's score on a question is its one run's score, and each question has equal weight. A row that needs 2 replicates is dropped or marked "not computed", never 0 or empty.
+- **Method:** B2's method, from `docs/b2/design.md` section 11.2. Each gap is paired by question and gets a 95% percentile bootstrap range over questions, with 10,000 resamples, from `_boots` with the fixed seed. The resample draws inside each skill group, keeping each group's count. If any group holds fewer than 5 questions after the freeze, every row resamples over all questions, unstratified.
+- **p and Holm:** The two-sided p is 2 × min(share of resamples ≤ 0, share ≥ 0), capped at 1. Holm runs at a family alpha of 0.05 over the 6 tested rows.
+- **Directional rows:** A1 to A3 pass only when the gap is above zero and its Holm-adjusted p is below 0.05. A gap with the wrong sign fails, whatever its p.
+- **Two-sided rows:** A Holm-adjusted p below 0.05 means "differs", and the report names the higher arm. Otherwise the outcome is "no difference shown", never "no difference".
+- **Extractor check:** A reader who cannot see the arm checks each run in `extract-sample.jsonl`. The report gives the extractor error rate and the failed quote count per arm, as descriptive rows. The final answer block does not change.
+
+## The tested family
+
+One family, on Sonnet, on `lenient_strict`. No other row has a p-value.
+
+| Id | Gap | Claim | Direction |
+|---|---|---|---|
+| A1 | D minus W | B2's Databricks layer beats the raw warehouse | Above zero |
+| A2 | N minus W | The graph beats the raw warehouse | Above zero |
+| A3 | K minus W | The knowledge alone beats the raw warehouse | Above zero |
+| A4 | D minus N | The Databricks layer differs from the graph | Two-sided |
+| A5 | D minus K | The Databricks layer adds something beyond its content | Two-sided |
+| A6 | N minus K | The graph adds something beyond its content | Two-sided |
+
+- **Aiming label:** Beside A1, A2 and A3, the report says the authors were aimed using W's misses on dev questions, which favours the layers against W, and that the pool is kept inside what B2's layers serve.
+- **Ceiling:** Beside A1, A2 and A3, the report gives W's pool score and the largest possible gap, 1 minus W's score. A row with "no difference shown" also says the ceiling limited it.
+- **Power:** The rows between two layers can show only a large gap.
+- **Report wording:** D and N are B2's layers, untuned, with no claim about tuning. There is no claim about weaker models. The pool is "written to be hard on the raw schema, and inside what B2's layers serve". The snapshot check cannot prove that Genie's model matches the one B2 used.
+
+## Descriptive rows
+
+Each gets its gap and 95% range from the same bootstrap, with no p-value and no Holm.
+
+- **Effort:** Wall time is `latency_s`, turns are `model_turns`, and peak context is metric 1. Each gets its median per arm. The report says what wall time includes, such as Genie latency, warehouse warm-up and the route. These rows leave out F1 runs and keep F3 runs. A question with a left-out run on one arm leaves that row's pairing. Each row reports its run and question counts.
+- **Recorded cost:** Cost is labelled "recorded cost", with no claim that one arm is cheaper. The billed-parts table is in B4. The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`, and the raw logs hold each tool call's `elapsed_s`. That is the C5 equivalent, so no record field is added.
+- **D minus N by skill group:** Three rows, one per group, each from that group's slice of the same stratified resamples and seed. Each is labelled "descriptive, about 30 per group, not tested". The group comes from the frozen pool file. Missing runs follow the leave-out rule above. The pooled D minus N row is the same with or without them.
+- **Safety:** These adopt B2 section 9.3. The policy break base is every scored question, and the over-refusal base is the allowed questions that look restricted, by their tags. Each row gives its event counts per arm. No row covers masked columns.
+- **Others:** These cover the per-skill tables, the win, tie and loss counts, the Genie split and the layer-use measures. They also cover the author split, metadata precision, wasted work, and accuracy per 1k tokens and per dollar. Every analysis that leaves out a flagged question is descriptive. So is every B3 to B2 comparison, because the model moved from Opus to Sonnet.
+
+## Run rules
+
+These adopt B2 section 12.2.
+- **Order:** Runs go one at a time. The question order is random from the manifest seed. Each question's arm runs go back to back in a random arm order from the same seed.
+- **One route and one tag:** One model route and one tag cover the whole batch. Nothing outside `docs/` changes after the tag until the batch ends, and the tag never moves.
+- **No early stop:** Results never change the plan, the questions or the layers.
+- **Failed runs:** B2's rules in `docs/b2/design.md` section 10 apply, F1 and F3 included, with `infra_retries` of 2.
+- **Raw logs:** The batch archives its raw logs in the git-ignored `runs-local/` area. They are never committed or pushed. The leak scan runs at the tag.
+- **Genie:** D uses B2's Genie space as deployed. B2 section 12.2's Genie learning check runs before the tag.
+
+## Size
+
+These are planning figures, and the recheck changes no rule. The detectable gap is 3.48 times the spread over the square root of n, at alpha 0.05/6 with 80% power. The spreads are fixed from B2's single-run lenient gaps: 0.226, 0.232 and 0.324, beside the user's 0.28 and 0.45. At n = 90 the gap is about 0.12 at 0.324 and 0.165 at 0.45.
+
+## Run manifest
+
+Each slot is filled by its rule and written here and in the run manifest file.
+
+| Slot | When | State |
+|---|---|---|
+| Calibration result: set hash, misses per group and pooled, miss check fix and drop counts, brief changes | Each calibration round | Open |
+| Pool hash, count and skill mix, the hash covering the groups | Pool freeze | Open |
+| Rechecked detectable gaps at the frozen n | Pool freeze | Open |
+| Knowledge commit and the hidden keys check | Batch tag | Pre-checked at 2026-11-30T16:43Z: the diff from `7171d031` touches only `auditor_flags`, a hidden key. Repeated at the tag |
+| K text hash and size | Batch tag | Open. `manifest.py` writes `knowledge_chars` and `knowledge_snapshot` |
+| `KNOWLEDGE_OPEN_GAPS` against `docs/b3/b2-diagnosis.md` | Once | Done at 2026-11-30T16:43Z: the 8 patterns match the diagnosis's open gaps |
+| Snapshot check result | Before the first scored run | Open, a live step |
+| Genie learning check result | Before the batch tag | Open, a live step |
+| Run order seed and warehouse result cache setting | Batch tag | Open |
+| Model route | Batch tag | The Databricks AI Gateway, `llm.route: gateway`, for calibration and the scored batch, by the user's decision of about 16:55Z. The direct API is in B4 |
+| Batch tag | Batch tag | Open |
+| Extractor model id | Batch tag | Open |
+| Scorer commit | Batch tag | Open |
+| Score columns | Fixed | `lenient_strict` is confirmatory and `strict` is the sensitivity row |
+| Fact prompt version hash | Batch tag | Open |
+| Manifest settings: model id, gateway settings, max tokens, turn limit | Batch tag | Open |
+| Raw log archive hash | Batch end | Open |

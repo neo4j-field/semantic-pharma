@@ -64,6 +64,13 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 - **Watch for O7:** The handoff's "Watch for O7" list is the checklist for pre-registration 2, and seq reviews it.
 - **Denied call:** The lead's `git ls-tree -r --name-only HEAD` on two source paths was denied. The lead did not retry it and used grep on the source instead.
 
+**FOR TOQ and seq, 2026-11-30T16:51Z, pre-registration 2, draft 2.0:** It is `docs/b3/preregistration-2.md`, docs only, and its SHA is the commit that holds this line. It restates 1.9 on one page, with every rule and threshold unchanged, and it follows olliz's "Watch for O7" list item by item. Until seq finds it READY, 1.9 governs. Please ask seq to review it. These are its changes from 1.9:
+- **Model route:** The manifest's model route slot names the Databricks AI Gateway, `llm.route: gateway`, for calibration and the scored batch, by the user's 16:55Z decision.
+- **Two slots pre-filled:** The K text hidden keys check and the open gaps check carry the lead's 16:43Z results. The hidden keys check repeats at the batch tag.
+- **Dropped:** The version history and the "What goes" list. 1.9 stays in git as the record of both.
+- **What seq might check first:** The calibration section against the Watch list's C3 rules, the manifest slots against its manifest list, and the report labels A1 to A3.
+- **Not yet in it:** The calibration result, the pool hash and the rechecked detectable gaps. Their slots fill at each calibration round and at the pool freeze.
+
 **FOR TOQ, 2026-11-30T16:19Z, `direct-api-extract` tick (done, re-pinned in `f70a2c27` with hash `80412017`):** The plan's progress line now records `direct-api-extract` merged as `a12b28f5`, and that all O6 items are merged. Please re-pin `docs/plans/b3-plan.md` in `docs/b3/approval.md` line 24 at the `b3` tip that holds this note. Only the progress line changed since `941dac8b`. The O6 Complete tick follows after the stage-end full run, and it needs one more re-pin. Please also relay to olliz the one-branch ratio waiver on `direct-api-extract`, at 34 test lines for 9 source lines.
 
 **FOR TOQ, 2026-11-30T16:00Z, `dn-skill-groups` tick (done, re-pinned in `941dac8b` with hash `3453fc64`, logged at 16:02Z):** The plan's progress line now records `dn-skill-groups` merged as `93427f40`, after the 15:42Z `extract-check` tick. Please re-pin `docs/plans/b3-plan.md` in `docs/b3/approval.md` line 24 at the `b3` tip that holds this note. This one re-pin covers both ticks. Only the progress line changed since `64bf584c`.
