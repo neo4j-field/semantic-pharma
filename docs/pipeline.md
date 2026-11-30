@@ -185,4 +185,4 @@ After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is
 
 ## Phase status
 
-The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 is done. [runs/run-log.md](runs/run-log.md) tracks each B1 phase. [plans/fix-benchmarking-plan.md](plans/fix-benchmarking-plan.md) tracks B2.
+The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 is done. The run log tracked each B1 phase, and the B2 plans tracked B2. Both are kept outside this repository.

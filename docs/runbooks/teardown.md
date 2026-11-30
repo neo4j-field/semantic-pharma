@@ -40,7 +40,7 @@ This procedure deletes every resource and all cloud data. Results in `eval/resul
 
 ### 1. Save the results
 
-Git does not track `eval/results/` or `runs-local/` yet. The phase results for P0 to B1 live in `runs-local/`. Copy both somewhere safe before you start. Commit any freeze records in `docs/archive/b1/` that are still uncommitted.
+Git does not track `eval/results/` or `runs-local/` yet. The phase results for P0 to B1 live in `runs-local/`. Copy both somewhere safe before you start.
 
 ```bash
 cp -R eval/results ~/semantic-pharma-results-$(date +%Y%m%d)

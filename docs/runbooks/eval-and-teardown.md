@@ -1,6 +1,6 @@
 # Runbook: run the evaluation, then stop cost and tear down
 
-The benchmark phases P0, P1, MB1 and B1 run through the phase scripts, as [docs/archive/b1/runbook.md](../archive/b1/runbook.md) describes. This runbook is the reference for the manual commands.
+The benchmark phases P0, P1, MB1 and B1 run through the phase scripts. This runbook is the reference for the manual commands.
 
 This runbook runs the agent evaluation from pilot to report. It then stops the cloud bill each day and deletes every resource at the end. Run every command from the repository root.
 
@@ -173,11 +173,11 @@ The pilot must end with zero infra failures. This command lists every attempt th
 jq -r 'select(.infra_error) | "\(.run_id)  \(.infra_error)"' eval/results/PILOT/runs.jsonl
 ```
 
-Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in [run-log.md](../runs/run-log.md). Run the pilot again under a new batch name, such as `PILOT2`, until it is clean.
+Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in the run log. Run the pilot again under a new batch name, such as `PILOT2`, until it is clean.
 
 ### 7. Freeze
 
-The freeze has no single command. Record these three values in [run-log.md](../runs/run-log.md).
+The freeze has no single command. Record these three values in the run log.
 
 - **Arm D hash:** The arm D hash is `layer_snapshot` in `semantic/databricks/snapshot.json`.
 - **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`. The N hash is not recorded here. It comes from the reset before step 10 and is written to the batch freeze file.
@@ -245,11 +245,11 @@ uv run pharma-neo snapshot
 - **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
 - **Step 7:** Step 7 freezes the commit only.
-- **B1 slice reference:** The arm N reference hash is the before-batch snapshot of the `~/b1-aura.sh` build from the frozen commit. It is recorded in `docs/archive/b1/B1-slice.md`. The operator records `aura-1.id` after that build and runs the host compare first.
+- **B1 slice reference:** The arm N reference hash is the before-batch snapshot of the `~/b1-aura.sh` build from the frozen commit. It is recorded in the B1 slice record. The operator records `aura-1.id` after that build and runs the host compare first.
 - **Later batches:** Each later scored batch runs this reset before step 10. The reset wipes, builds from the frozen commit, then takes a snapshot. The snapshot hash must equal the B1 slice reference. A mismatch stops the batch.
 - **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
 - **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
-- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/archive/b1/B1-slice.md`.
+- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, the B1 slice record.
 - **Hash check:** Each later freeze file, `docs/freeze/<batch>.md`, records the hash that `pharma-neo snapshot` prints here as its before-batch hash. That hash must equal the frozen N hash. A mismatch stops the batch.
 
 ### 10. Run the full batch
@@ -431,7 +431,7 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `runs.jsonl: runs [...]: holdout question id, run not flagged holdout` or `runs.jsonl: runs [...]: run flagged holdout, id not in the holdout questions`, from `pharma-score holdout-audit`, exit 1 | A run's holdout flag does not match the holdout question files. The flag comes from the question file's top-level `holdout: true`. The audit writes nothing. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in [run-log.md](../runs/run-log.md). |
+| `runs.jsonl: runs [...]: holdout question id, run not flagged holdout` or `runs.jsonl: runs [...]: run flagged holdout, id not in the holdout questions`, from `pharma-score holdout-audit`, exit 1 | A run's holdout flag does not match the holdout question files. The flag comes from the question file's top-level `holdout: true`. The audit writes nothing. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in the run log. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
 | The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
 | `ERROR: workspace delete needs FABRIC_WORKSPACE_ID`, exit 2 | `FABRIC_WORKSPACE_ID` is empty. The delete never finds the workspace by name. | Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. Set it in `.env`, then run the delete again. |

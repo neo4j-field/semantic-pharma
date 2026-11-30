@@ -101,18 +101,28 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
     assert plan.harness == Path("eval/config/sonnet/harness.yaml")
 
 
-def test_the_haiku_plan_reruns_c12_from_the_committed_questions(root: Path) -> None:
+B2_SCORED = Path("docs/b2/questions/scored.yaml")
+
+
+def test_the_haiku_plan_reruns_c12_from_the_b2_questions(root: Path) -> None:
     [c12] = load_plan(root / "eval/plans/c12.yaml").phases
     plan = load_plan(root / "eval/plans/haiku.yaml")
     [haiku] = plan.phases
     assert plan.harness == Path("eval/config/haiku/harness.yaml")
     assert plan.manifest == Path("runs-local/haiku/haiku-manifest.json")
-    assert (plan.questions, plan.holdout_dir) == ([], Path("docs/b2/questions"))
-    assert plan.holdout_questions == [Path("docs/b2/questions/scored.yaml")]
+    assert (plan.questions, plan.holdout_dir) == ([], B2_SCORED.parent)
+    assert plan.holdout_questions == [B2_SCORED]
     assert (haiku.name, haiku.cap_usd) == ("haiku", 1.66)
     same = ("sections", "questions", "arms", "seed", "workers")
     assert [getattr(haiku, f) for f in same] == [getattr(c12, f) for f in same]
-    scored = load_questions(root / "docs/b2/questions/scored.yaml", holdout=True)
+
+
+def test_the_haiku_questions_are_in_the_local_b2_keys(root: Path) -> None:
+    # The B2 keys are git-ignored, so this runs only where they are on disk.
+    if not (root / B2_SCORED).is_file():
+        pytest.skip(f"{B2_SCORED} is git-ignored and not on this machine")
+    [haiku] = load_plan(root / "eval/plans/haiku.yaml").phases
+    scored = load_questions(root / B2_SCORED, holdout=True)
     assert set(haiku.questions) <= {q.id for q in scored.questions}
 
 

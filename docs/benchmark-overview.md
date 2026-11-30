@@ -47,7 +47,7 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **Databricks:** 29 tables with 873,161 rows load into the Unity Catalog catalog `pharma_demo`. The biggest are `clmlns_adj` with 322,726 rows, `rxt_wkly` with 259,059 rows and `pathpt_lvl` with 128,961 rows.
 - **Fabric:** 14 tables with 64,511 rows load into the `SUPPLY_DEMO` Lakehouse. The biggest is `BOM_FLAT_LEGACY` with 33,604 rows.
 - **Knowledge files:** Six small JSON files of about 6 KB hold contracts, lead times, prices, substitutes, service regions and prior decisions.
-- **Neo4j graph:** The built graph on Aura has 4,264 nodes and 14,863 relationships, as recorded in `docs/archive/b1/B1-slice.md`.
+- **Neo4j graph:** The built graph on Aura has 4,264 nodes and 14,863 relationships, as recorded in the B1 slice record.
 - **Databricks layer:** `pharma-dbx deploy` adds reference tables, 11 metric views, 4 UC functions, governance controls and one Genie space. It copies only small reference sets from the warehouse.
 - **Load time:** The 2026-11-25 logs show the Databricks load took about 2 minutes 20 seconds. The Fabric load took about 5 minutes. On 2026-11-25 each verify run took 20 seconds to under 2 minutes.
 - **Layer build time:** The time to deploy the Databricks layer and build the graph is not confirmed.
@@ -85,7 +85,7 @@ Each estimate below uses the B1S basis in section 5: 61 to 134 seconds and $0.29
 
 ## 8. Run plan
 
-The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `pharma-bench run --plan` runs every phase from its plan file, and the live script `scripts/live/bench.py` starts it. The [run log](runs/run-log.md) records each phase as it runs.
+The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `pharma-bench run --plan` runs every phase from its plan file, and the live script `scripts/live/bench.py` starts it. The run log records each phase as it runs. It is kept outside this repository.
 
 | Phase | Batch | Runs | Time | Cost | Approval asks for |
 |---|---|---|---|---|---|
@@ -99,35 +99,35 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 
 - **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
 - **Arm D redeploy:** Before P0, the live script `scripts/live/deploy_layers.py` redeploys arm D. Each phase then checks the live Genie space before its first paid call. The script refuses the shared warehouse, deploys both layers in four calls and then checks the question keys live.
-- **Run log:** The [Setup section](runs/run-log.md#setup) records the tag, both redeploy approvals and the Genie check.
+- **Run log:** The run log's Setup section records the tag, both redeploy approvals and the Genie check.
 
 ### P0
 
 - **Size:** P0 is batch `SMOKE3`, with 9 runs. It takes 9 to 20 minutes and costs $2.60 to $4.02. The approval asks for $6.20.
 - **Plan:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
 - **Reset and cap:** P0 resets the Aura graph once, before block 1. Its cap is $6.
-- **Run log:** The [P0 section](runs/run-log.md#p0) records the phase.
+- **Run log:** The run log's P0 section records the phase.
 
 ### P1
 
 - **Size:** P1 is batch `PILOT`, with 42 runs. It takes 43 to 94 minutes and costs $12.14 to $18.78. The approval asks for $22.92.
 - **Plan:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
 - **Cap:** P1's cap is $22.
-- **Run log:** The [P1 section](runs/run-log.md#p1) records the phase.
+- **Run log:** The run log's P1 section records the phase.
 
 ### MB1
 
 - **Size:** MB1 is batch `MB1`, with 36 runs in 2 blocks. It takes 37 to 80 minutes and costs $10.40 to $16.09. The approval asks for $30.79.
 - **Plan:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
 - **Reset and cap:** MB1 resets the Aura graph once, before block 1. Its cap is $15 per block.
-- **Run log:** The [MB1 section](runs/run-log.md#mb1) records the phase, block by block.
+- **Run log:** The run log's MB1 section records the phase, block by block.
 
 ### B1
 
 - **Size:** B1 is batch `B1`, with 180 runs in 3 blocks. It takes 3.1 to 6.7 hours and costs $52.01 to $80.47. The approval asks for $93.96.
 - **Plan:** B1 runs all 20 questions on every arm in 3 blocks of one replicate. One script run does all 3 blocks. Its report is the benchmark result.
 - **Reset and cap:** B1 resets the Aura graph once, before block 1. Its cap is $30 per block.
-- **Run log:** The [B1 section](runs/run-log.md#b1) records the phase, block by block.
+- **Run log:** The run log's B1 section records the phase, block by block.
 
 ### Rules for every phase
 
@@ -141,7 +141,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 ### Where the results go
 
 - **Batch results:** Each batch writes to `$SCRATCH/results/<BATCH>/`. `SCRATCH` is one attempt folder, `runs-local/set-<N>`, which git ignores. It holds `runs.jsonl`, `transcripts/`, `raw/`, `grades.jsonl`, `audit.jsonl`, `scores.csv` and `report.md`. Where the results are committed after B1 is not ruled yet.
-- **Freeze files:** The freeze input hashes go in `$SCRATCH/freeze/<BATCH>.inputs.sha256`. The freeze records for P1, MB1 and B1 are in `docs/archive/b1/`.
+- **Freeze files:** The freeze input hashes go in `$SCRATCH/freeze/<BATCH>.inputs.sha256`. The freeze records for P1, MB1 and B1 are kept with the run log.
 - **Phase logs:** Each phase logs to `$SCRATCH/<PHASE>/`.
 - **Formats:** The results stay JSONL and CSV. The format for an agent-analysis export is chosen after B1.
 
@@ -169,4 +169,4 @@ The benchmark is fair when every arm gets the same questions, the same setup and
 - **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` on main hold the harness settings.
 - **Run plan:** `pharma-bench run --plan` and `scripts/live/bench.py` hold the exact phase steps, caps and checks.
 - **Data figures:** `data/manifest.json` and `data/load-logs/` in this repo give the row counts and load times.
-- **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/archive/b1/B1-slice.md` records that slice.
+- **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. The B1 slice record holds that slice.
