@@ -40,12 +40,15 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
   strict per 1k billed tokens and per dollar; wasted work; r1 and r2 consistency;
   platform cost from compute_usd; metadata precision.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
+- B3 only, after the families: the extractor check, per arm the blind reader's wrong
+  verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import re
 from collections import Counter, defaultdict
@@ -177,6 +180,10 @@ LIMITED = " This ceiling limited it."
 WALL = "Wall time includes Genie latency, warehouse warm-up and the route."
 FAMILY_HEAD = ["row", "gap", "measure", "questions", "runs", "mean [95 percent range]"]
 FAMILY_HEAD += ["p", "Holm p", "outcome", "notes"]
+CHECKED = f"A blind reader checked each run in {scores.SAMPLE_FILE}. The error rate "
+CHECKED += "is wrong over sampled. Failed quotes count over all the arm's runs."
+CHECK_HEAD = ["arm", "sampled runs", "wrong verdicts", "error rate", "failed quotes"]
+NOT_CHECKED = "not checked"
 
 
 @dataclass(frozen=True)
@@ -457,11 +464,54 @@ def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str
 
 
 def b3_families(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
-    """The families for a folder with arm K, none for a B2 folder."""
+    """The families and the extractor check for a folder with arm K, none for B2."""
     if Arm.KNOWLEDGE not in {r["agent"] for r in rows}:
         return []
     priced = _priced(d, rows, prices).items()
-    return families(rows, {i: (c.peak_context, k.total) for i, (_, c, k) in priced})
+    metrics = {i: (c.peak_context, k.total) for i, (_, c, k) in priced}
+    return families(rows, metrics) + extractor_check(d, rows)
+
+
+class CheckVerdict(BaseModel, frozen=True, extra="forbid"):
+    """One row of the blind reader's extract-check.csv."""
+
+    item: str
+    verdict: Literal["right", "wrong"]
+
+
+def read_verdicts(path: Path, items: Iterable[str]) -> dict[str, bool]:
+    """Whether the extraction of each sampled item is wrong, from the reader's file."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        try:
+            got = [CheckVerdict.model_validate(r) for r in csv.DictReader(handle)]
+        except ValidationError as exc:
+            why = "has a row that is not an item with a right or wrong verdict"
+            raise ConfigError(f"{path} {why}: {exc}") from exc
+    wrong, items = {v.item: v.verdict == "wrong" for v in got}, set(items)
+    if unknown := sorted(wrong.keys() - items):
+        raise ConfigError(f"{path} has unknown items {unknown}")
+    if missing := sorted(items - wrong.keys()):
+        raise ConfigError(f"{path}: sampled items {missing} have no verdict")
+    return wrong
+
+
+def extractor_check(d: Path, rows: Rows) -> list[str]:
+    """Per arm, its sampled runs, wrong verdicts and error rate, and its failed quotes
+    over all its runs. With no verdict file, the error cells read not checked."""
+    runs = scores.read_jsonl(d / scores.SAMPLE_FILE)
+    sampled, path = {scores.check_item(i): i for i in runs}, d / scores.CHECK_FILE
+    wrong = read_verdicts(path, sampled) if path.exists() else None
+    body: list[list[Any]] = []
+    for arm in sorted({r["agent"] for r in rows}):
+        got = [r for r in rows if r["agent"] == arm]
+        ids = {r["run_id"] for r in got}
+        items = [k for k, i in sampled.items() if i in ids]
+        bad = [wrong[k] for k in items] if wrong is not None else []
+        errors = [sum(bad), _mean(bad)] if wrong is not None else [NOT_CHECKED] * 2
+        quotes = sum(int(r["failed_quotes"] or 0) for r in got)
+        body.append([arm, len(items), *errors, quotes])
+    lines = ["", "## Extractor check", "", f"{CHECKED} {OUTSIDE}", ""]
+    return lines + _table(CHECK_HEAD, body)
 
 
 def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
