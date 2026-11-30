@@ -3,7 +3,7 @@
 This is pre-registration 2, draft 2.1. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
 
 - **What it is:** It restates version 1.9 on one page, with every rule and threshold unchanged. It drops the version history and the "What goes" list. The run manifest at the end gathers every slot.
-- **Draft 2.1:** The lead wrote it at 2026-11-30T17:12Z, from seq's O7 review under toq's rulings. It restores four 1.9 rules that draft 2.0 dropped, by seq's M1: the D minus N conditions, B4's call time rule with the raw log hash, the manifest settings and the scorer's lenient rules. It adds seq's N1 to N3: the version rule before the hash, a Genie space ID slot and the batch's harness file.
+- **Draft 2.1:** The lead wrote it at 2026-11-30T17:02Z, from seq's O7 review under toq's rulings. It restores four 1.9 rules that draft 2.0 dropped, by seq's M1: the D minus N conditions, B4's call time rule with the raw log hash, the manifest settings and the scorer's lenient rules. It adds seq's N1 to N3: the version rule before the hash, a Genie space ID slot and the batch's harness file.
 - **What it adds:** The user's decision of about 16:55Z fills the model route slot with the AI Gateway. The lead's 16:43Z checks fill the K text check and the open gaps check.
 - **Review:** seq reviews this draft. Until seq finds it READY, version 1.9 in `docs/b3/preregistration.md` governs. 1.9 stays in git as the record.
 - **Before the hash:** A toq ruling or a user decision before the hash lands as version 2.x, with its reason in the audit log.
