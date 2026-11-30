@@ -271,6 +271,7 @@ The new columns follow the original ones.
     - **SQL tables:** These are the tables each agent-written `executed_sql` statement reads, as the route score parses them. A certified query use reads the tables of its file.
     - **Names:** Both sides compare as casefolded `catalog.schema.table` names. A metric view stands for its source tables in `eval/config/metric_view_sources.yaml`, on both sides. A context name with fewer than three parts is an error.
 - **Table 18, second-model side comparison:** Table 18 compares the `c12` folder beside the results folder with this folder, on the questions both ran. Besides the strict means, four columns give the mean cost per run and the mean peak context tokens, each for the second model's runs and for the main model's runs on the same questions. Both come from each folder's raw logs, as table 25 reads them. Each folder's runs are priced at their own model. With no `c12` folder, the table says so.
+- **B3 families:** A results folder with arm T or K gets a "B3 families" section after table 25. A B2 folder's report does not change. The section gives the family A to C rows of `docs/b3/preregistration.md` on the arms the folder holds. Only the accuracy gaps among W, K, T and N are tested, with one Holm step over the six. Every other row is descriptive.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 
 ### Fairness rules

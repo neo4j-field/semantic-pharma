@@ -50,7 +50,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -164,6 +164,20 @@ UNMEASURED = (
 PRECISION = "Metadata precision: the share of a run's context tables that its SQL read."
 PRECISION_HEAD = ["arm", "runs with context", "metadata precision"]
 PRECISION_HEAD += ["runs with no context"]
+# The B3 families: row, measure and the gap's two arms. T is tuned D, D untuned D.
+FAMILY_ROWS = "A1 L TD,A2 L TN,A3 L TW,A4 L NW,A5 L KW,A6 L NK,A7 L TK,B1 S TD,B2 M TD"
+FAMILY_ROWS += ",B3 C TD,B4 X TD,B5 S TN,B6 C NW,B7 X NW,B8 C KW,C1 P TW,C2 P NW"
+FAMILY_ROWS += ",C3 R TW,C4 R NW"
+COLUMN = dict(L="lenient_strict", S="latency_s", M="model_turns", C="cost")
+COLUMN |= dict(X="context", P="policy_break", R="over_refusal")
+SELECTION = "The pool drops candidates that Sonnet's W gets right in the trial. So "
+SELECTION += "every row against W is conditional on a pool selected by W."
+FAMILY_C = "The trial keeps W's policy breaks and over-refusals, because each is a W "
+FAMILY_C += "miss. So W's side of this row is selected on the outcome it measures."
+BILL = "Cost: the bill is about 1.651 times the recorded cost. That uplift was "
+BILL += "measured on Opus."
+FAMILY_HEAD = ["row", "gap", "measure", "questions", "runs", "mean [95 percent range]"]
+FAMILY_HEAD += ["p", "Holm p", "outcome", "notes"]
 
 
 @dataclass(frozen=True)
@@ -368,6 +382,94 @@ def consistency(got: Rows) -> tuple[str, int]:
         strict[r["question"]][r["replicate"]] = float(r["strict"])
     same = [s["1"] == s["2"] for s in strict.values() if {"1", "2"} <= s.keys()]
     return (f"{np.mean(same):.3f}" if same else "n/a"), len(same)
+
+
+@dataclass(frozen=True)
+class FamilyRow:  # one pre-registered row: the gap a minus b of a scores column
+    id: str
+    column: str
+    a: Arm
+    b: Arm
+
+
+def family_rows(arms: set[str]) -> list[FamilyRow]:
+    """The pre-registered rows whose two arms the folder holds."""
+    split = (row.split() for row in FAMILY_ROWS.split(","))
+    return [FamilyRow(i, COLUMN[m], *map(Arm, p)) for i, m, p in split if {*p} <= arms]
+
+
+def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
+    """The gap per question both arms have a set value on, and per arm those values."""
+    got: dict[tuple[str, str], list[float]] = defaultdict(list)
+    read: Callable[[str], float] = is_true if f.id[0] == "C" else float
+    for r in rows:
+        if r["agent"] in (f.a, f.b) and r[f.column]:
+            got[r["agent"], r["question"]].append(float(read(r[f.column])))
+    both = sorted({q for _, q in got if (f.a, q) in got and (f.b, q) in got})
+    gap = np.array([np.mean(got[f.a, q]) - np.mean(got[f.b, q]) for q in both])
+    return gap, [[v for q in both for v in got[x, q]] for x in (f.a, f.b)]
+
+
+def _p(gap: np.ndarray) -> float:
+    boots = _boots(gap)
+    return min(1.0, 2 * float(min(np.mean(boots <= 0), np.mean(boots >= 0))))
+
+
+def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
+    """A gap against W passes or fails, above zero. Others differ or not."""
+    if f.b == Arm.WAREHOUSE:
+        return "passes" if p < ALPHA and gap.mean() > 0 else "fails"
+    higher = f.a if gap.mean() > 0 else f.b
+    return f"differs, {higher} higher" if p < ALPHA else "no difference shown"
+
+
+def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, p: float, h: float) -> list[str]:
+    """A tested row's p, Holm p h, outcome, and its strict test outside Holm's step."""
+    s = _paired(rows, replace(f, column="strict"))[0]
+    strict, out = _outcome(f, s, sp := _p(s)), _outcome(f, gap, h)
+    out += ", not robust to strict scoring" * (out[0] in "pd" and out != strict)
+    note = f"Strict, outside Holm's correction: {strict}, p {sp:.4f}."
+    return [f"{p:.4f}", f"{h:.4f}", out, note]
+
+
+def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
+    """Families A to C. metrics maps a run id to its peak context and priced total.
+    Only A's gaps among W, K, T and N are tested, with one Holm step over the six."""
+    m = {i: dict(context=str(c), cost=str(k)) for i, (c, k) in metrics.items()}
+    got = [{**r, **m[r["run_id"]]} for r in rows]
+    kept = [r for r in got if r["failure"] != FAILURES[0]]
+    found = family_rows(arms := {r["agent"] for r in got})
+    pairs = {f: _paired(kept if f.id[0] == "B" else got, f) for f in found}
+    tested = [f for f in found if f.id[0] == "A" and {f.a, f.b} <= {*"WKTN"} <= arms]
+    raw = {f: _p(pairs[f][0]) for f in tested}
+    held = dict(zip(raw, holm(list(raw.values())), strict=True))
+    body: dict[str, list[list[Any]]] = defaultdict(list)
+    for f, (gap, v) in pairs.items():
+        test = _test(got, f, gap, raw[f], held[f]) if f in held else ["-", "-", OUTSIDE]
+        runs = f"{f.a} {len(v[0])}, {f.b} {len(v[1])}"
+        events = f"Events: {f.a} {sum(v[0]):g}, {f.b} {sum(v[1]):g}. {FAMILY_C}"
+        notes = [SELECTION * (f.b == Arm.WAREHOUSE), events * (f.id[0] == "C")]
+        notes += [BILL * (f.column == "cost"), *test[3:]]
+        mean = _ci(gap) if gap.size else "-"
+        cells = [f.id, f"{f.a} - {f.b}", f.column, gap.size, runs, mean, *test[:3]]
+        body[f.id[0]].append([*cells, "; ".join(n for n in notes if n)])
+    lines = ["", "## B3 families"]
+    for x, b in body.items():
+        lines += ["", f"### Family {x}", "", *_table(FAMILY_HEAD, b)]
+    lines += ["", f"Family B medians per arm, without F1 runs. {OUTSIDE}", BILL, ""]
+    medians: list[list[Any]] = []
+    for c in ("latency_s", "model_turns", "cost", "context"):
+        values = [[float(r[c]) for r in kept if r["agent"] == a] for a in sorted(arms)]
+        medians.append([c, *(f"{np.median(x):.3f}" for x in values)])
+    return lines + _table(["measure", *sorted(arms)], medians)
+
+
+def b3_families(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
+    """The families for a folder with arm T or K, none for a B2 folder."""
+    if not {Arm.TUNED, Arm.KNOWLEDGE} & {r["agent"] for r in rows}:
+        return []
+    priced = _priced(d, rows, prices).items()
+    return families(rows, {i: (c.peak_context, k.total) for i, (_, c, k) in priced})
 
 
 def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
