@@ -29,6 +29,7 @@ SCRUBBER = Scrubber(tools=("genie_ask",), terms=())
 class _LLM:
     steps: list[str | Exception]
     requests: list[dict[str, Any]] = field(default_factory=list)
+    model: str = "claude-opus-5-5"
 
     def create(self, **request: object) -> LLMResponse:
         self.requests.append(request)
