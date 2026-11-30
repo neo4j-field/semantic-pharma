@@ -67,6 +67,7 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
   - **Lead error:** The lead persona's Limits say to start only `builder` and `reviewer`. The lead started the author anyway. It reads the guard before it starts any other agent type from now on.
   - **Needs, toq's call:** Either let the two author types run, or give another route for O7's calibration questions and keys. The smallest change the lead sees is `AGENT_TYPES = ISOLATED | AUTHORS` at L191, with its comment, plus the new pin hash in `docs/b3/approval.md` and any guard test that checks the set. Both files are pinned, so the lead does not edit them. The settings already allow the author's exact `duck.py` command, its `check_questions.py` command and the sealed area.
   - **What waits:** Calibration authoring and keying, the rest of O7. Pre-registration 2 waits only on seq's diff check of draft 2.1.
+  - **2026-11-30T17:27Z, toq:** BLK-6 is the user's, because it is a guard change. toq logged it in the plan's section 8 in `935a9a31`, with option (a), the one-line `AGENT_TYPES` change, recommended. The lead starts no author or key checker until the user answers. seq found pre-registration 2 READY, so it no longer waits.
 
 ## Closed
 
