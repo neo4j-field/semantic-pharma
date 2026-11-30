@@ -2,11 +2,13 @@
 
 The agent loop and the grader call Claude only through LLMClient.
 
-AnthropicMessagesClient calls the Anthropic Messages API through the Databricks AI
-Gateway at https://<workspace host>/ai-gateway/anthropic. It uses no Anthropic API
-key. Each HTTP attempt carries a fresh Databricks token from the operator's profile,
-DATABRICKS_CONFIG_PROFILE. The role principals stay data-only. The client ignores
-ANTHROPIC_CUSTOM_HEADERS, so a run sends the same request whatever shell starts it.
+AnthropicMessagesClient calls the Anthropic Messages API. for_gateway goes through
+the Databricks AI Gateway at https://<workspace host>/ai-gateway/anthropic with no
+Anthropic API key. Each HTTP attempt carries a fresh Databricks token from the
+operator's profile, DATABRICKS_CONFIG_PROFILE. for_anthropic calls the Anthropic API
+itself, and the SDK reads its key from the environment. The role principals stay
+data-only. The client ignores ANTHROPIC_CUSTOM_HEADERS, so a run sends the same
+request whatever shell starts it.
 
 Errors split two ways:
 
@@ -37,6 +39,7 @@ from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
 from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
+from pharma_eval.agent.gateway import SDK_HEADERS_ENV, _env_hidden
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError
 from pharma_eval.agent.gateway import _bare_host as _bare_host
 from pharma_eval.agent.infra import is_infra_failure
@@ -169,8 +172,9 @@ class AnthropicMessagesClient:
     tool choice and no prefill. The SDK retries 408, 409, 429, 5xx and connection
     errors itself.
 
-    model is the name the request sends: the gateway endpoint, harness.yaml
-    llm.endpoint. The results record harness.yaml model instead.
+    model is the name the request sends: on the gateway, harness.yaml llm.endpoint,
+    and on the Anthropic API, harness.yaml model. The results record harness.yaml
+    model on both. Only the gateway gets the request-tags header.
     """
 
     def __init__(
@@ -181,12 +185,14 @@ class AnthropicMessagesClient:
         *,
         client: Any,
         thinking_display: str = "summarized",
+        send_tags: bool = True,
     ) -> None:
         self._client = client
         self.model = model
         self.max_tokens = max_tokens
         self.effort = effort
         self.thinking_display = thinking_display
+        self.send_tags = send_tags
         self._warned_missing: set[str] = set()
 
     @classmethod
@@ -220,6 +226,39 @@ class AnthropicMessagesClient:
             ),
         )
 
+    @classmethod
+    def for_anthropic(
+        cls,
+        *,
+        model: str,
+        max_tokens: int,
+        effort: str,
+        thinking_display: str = "summarized",
+        max_retries: int = 5,
+        transport: httpx2.BaseTransport | None = None,
+    ) -> AnthropicMessagesClient:
+        """A client for the Anthropic API at the SDK's own host.
+
+        The SDK reads its key from the environment itself. The requests carry no
+        Databricks tags. transport, when given, carries every request.
+        """
+        import anthropic
+
+        http_kwargs = {} if transport is None else {"transport": transport}
+        with _env_hidden(SDK_HEADERS_ENV):
+            client = anthropic.Anthropic(
+                http_client=anthropic.DefaultHttpxClient(**http_kwargs),
+                max_retries=max_retries,
+            )
+        return cls(
+            model=model,
+            max_tokens=max_tokens,
+            effort=effort,
+            thinking_display=thinking_display,
+            client=client,
+            send_tags=False,
+        )
+
     def request_kwargs(
         self,
         *,
@@ -244,7 +283,7 @@ class AnthropicMessagesClient:
         }
         if tools:
             kwargs["tools"] = tools
-        if tags:
+        if tags and self.send_tags:
             kwargs["extra_headers"] = request_tags_header(tags)
         return kwargs
 
