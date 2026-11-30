@@ -73,28 +73,16 @@ def test_k_prompt_holds_only_the_served_knowledge() -> None:
     assert knowledge_snapshot() == knowledge_snapshot() == f"sha256:{digest}"
 
 
-REFERENCE = {
-    "approved_substitutes.json": "unless constrained by the same supply issue",
-    "dc_service_regions.json": "DC-EAST",
-    "index.json": "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1",
-    "lead_times.json": "ocean + road from S-104 (IN) to the S-201 premix site",
-    "list_prices.json": "LACRIVIA 0.1% 5 mL",
-    "prior_decisions.json": "DEC-0001",
-    "supply_contracts.json": "Oak Hollow Health System",
-}
-
-
-@pytest.mark.parametrize(("name", "value"), REFERENCE.items())
-def test_every_reference_file_reaches_k_after_the_yaml(name: str, value: str) -> None:
-    """Each file's header line, then a value of that file before the next header."""
-    files = sorted((REPO_KNOWLEDGE_DIR / "reference").glob("*.json"))
-    assert [p.name for p in files] == list(REFERENCE)
-    text, prompt = knowledge_text(), system_prompt("knowledge")
-    [*_, last_yaml] = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
-    _, header, rest = text.partition(f"\n\n# {name}\n")
-    section = rest.split("\n\n# ")[0]
-    assert header and value in section, f"{name} in K's text of {len(text)} chars"
-    assert text.index(f"# {last_yaml.name}\n") < text.index(header) and text in prompt
+@pytest.mark.parametrize(
+    "path", sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json")), ids=lambda p: p.name
+)
+def test_every_reference_file_reaches_k_after_the_yaml(path: Path) -> None:
+    """Its header follows the last YAML file's, and its section is the whole file."""
+    text, last_yaml = knowledge_text(), max(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
+    head, _, rest = text.partition(f"\n\n# {path.name}\n")
+    assert f"# {last_yaml.name}\n" in head and text in system_prompt("knowledge")
+    data = yaml.safe_load(rest.split("\n\n# ")[0])
+    assert data == json.loads(path.read_text()), f"K's text has {len(text)} chars"
 
 
 def test_k_run_sql_refuses_the_semantic_catalog(ctx: ToolContext) -> None:

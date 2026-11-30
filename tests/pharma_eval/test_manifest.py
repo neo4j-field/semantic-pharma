@@ -54,7 +54,7 @@ def _git(repo: Path, *args: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A committed repo with docs/ and an ignored folder, a holdout and K's files."""
+    """A committed repo with docs/ and an ignored folder, and a holdout beside it."""
     tree = {"src/a.py": "a", "docs/plan.md": "p", ".gitignore": "ignored/\n"}
     repo = _files(tmp_path / "repo", tree)
     _git(repo, "init", "-q")
