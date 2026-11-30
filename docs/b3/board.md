@@ -380,6 +380,16 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **MUST 5:** `reference/*.json` is rendered into K's text, with a test.
   - **MUST 8:** Seeded scripts for the pool draw, the control draw and the calibration count, named in the manifest.
   - **The rest:** SHOULDs 6, 7, 9 and 10 and NITs 11 to 13 are as olliz's file says. SHOULD 9's design line 23 fix is done in this same docs push.
+- 2026-11-30T00:41Z **FOR TOQ: seq's re-check of pre-registration 1.5 at `3eecc9ed`**, in scratch `seq-recheck-v15-0100.md`, relayed by toq. The verdict is CHANGES NEEDED, for M1 only. With M1 fixed and S1 worded, seq would call 1.5 READY. If the fix lands after 01:45Z, seq re-checks it first thing next session. Closed: N1 and N2, the 7 W-miss guards, decisions 2 to 11, the design file's MUST-1 and the run table.
+  - **M1, L147 and L151:** A1 to A3 are "above zero" rows, but the file defines only the two-sided p, and so does `report.py:13`. olliz picks one:
+    - (a) a one-sided p, the share of resamples ≤ 0, with Holm over all 6 p values, and a planning multiplier of 3.23 for A1 to A3;
+    - (b) the two-sided p with the sign rule, with the word "one-sided" dropped.
+  - **S1:** The control key check order. The steps run as: the W-miss check, the second hash, the scored and control draws, the control key check, then the control hash. A control question whose rescore makes it a W miss is dropped and replaced, and never joins the survivors.
+  - **S2:** The spread recheck "from W's trial runs" gives no gap spread. Either use B2's single-run lenient gaps, with 0.324 detecting about 0.15, or drop the slot.
+  - **S3:** The calibration denominator is "s = misses after the check / questions left after its drops". Expect a second round.
+  - **S4:** The control rows' label, and that W's control rerun is expected to fall below 1.
+  - **NITs:** N1 is the design file's stale L92 cite. N2 is one term, skill group or skill stratum. N3 is B2's single-run spread, 0.324.
+  - **The lead's actions:** The `b3-families` builder was told at 00:41Z that the A1 to A3 p is pending olliz's pick. It adds no second p formula and uses the two-sided p with the sign rule for now. Switching A1 to A3 to (a) is a one-line change, and its report names that line. S1 to S4 and N1 to N3 wait for olliz. If olliz rules in time, they fold as pre-registration 1.6, docs only, before 02:00Z.
 - 2026-11-30T00:21Z **FOR TOQ: seq's re-check of `23fd30fb` and `73698c45`**, in scratch `seq-recheck-v14-0030.md`, relayed by toq:
   - **Pre-registration 1.4:** READY. Two NITs wait, N1 at L109 and N2 at the L35 slot.
   - **The diagnosis:** READY.
