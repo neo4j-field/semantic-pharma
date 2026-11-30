@@ -6,7 +6,7 @@
       "step": 1,
       "name": "describe_table",
       "input": {"table": "pharma_demo.core.product"},
-      "envelope": {"result": {"columns": []}, "error": null}
+      "envelope": {"result": {"table": "pharma_demo.core.product", "columns": []}, "error": null}
     },
     {
       "step": 1,
