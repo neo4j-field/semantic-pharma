@@ -187,24 +187,22 @@ def test_d_minus_n_by_skill_group(layout: list[int]) -> None:
     weighted = sum(m.sum() * slices[g] for g, m in at.items()) / gap.size
     assert pooled == pytest.approx(weighted)
     assert got["A4"][3:6:2] == ["14", _range(gap, pooled)]
-    cells = [[str(m.sum()), _range(gap[m], slices[g]), GROUP_NOTE] for g, m in at.items()]
+    cells = [
+        [str(m.sum()), _range(gap[m], slices[g]), GROUP_NOTE] for g, m in at.items()
+    ]
     assert rows == cells
 
 
-ARM_K = [("", QIDS, True), ("K", (), True), ("K", ["S40"], False)]
-
-
-@pytest.mark.parametrize(("extra", "bare", "built"), ARM_K)
+@pytest.mark.parametrize(("extra", "bare"), [("", QIDS), ("K", ()), ("K", ["S40"])])
 def test_report_adds_the_families_only_for_arm_k(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     capsys: CaptureFixture[str],
     extra: str,
     bare: Sequence[str],
-    built: bool,
 ) -> None:
     """A B2 folder builds with no skill_group. A B3 folder needs one per question."""
-    one = SimpleNamespace(peak_context=1.0, total=2.0)
+    built, one = not (extra and bare), SimpleNamespace(peak_context=1.0, total=2.0)
     monkeypatch.setattr(report, "table_25", lambda _d, _rows, _prices: [])
     priced = lambda _d, rows, _p: {r["run_id"]: (0, one, one) for r in rows}  # noqa: E731
     monkeypatch.setattr(report, "_priced", priced)
