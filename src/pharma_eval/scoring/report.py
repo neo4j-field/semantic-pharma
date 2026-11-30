@@ -164,16 +164,18 @@ UNMEASURED = (
 PRECISION = "Metadata precision: the share of a run's context tables that its SQL read."
 PRECISION_HEAD = ["arm", "runs with context", "metadata precision"]
 PRECISION_HEAD += ["runs with no context"]
-FAMILY_ROWS = "A1LDW A2LNW A3LKW A4LDN A5LDK A6LNK B1SDN B2CNW B3XNW B4CKW C1PDW C2PNW"
-FAMILY_ROWS += " C3RDW C4RNW"
-COLUMN = dict(L="lenient_strict", S="latency_s", C="cost", X="context")
-COLUMN |= dict(P="policy_break", R="over_refusal")
+FAMILY_ROWS = "A1LDW A2LNW A3LKW A4LDN A5LDK A6LNK -SDN -CNW -XNW -CKW -PDW -PNW -RDW"
+FAMILY_ROWS += " -RNW"  # the tested six, then descriptive rows with no id
+COLUMN = dict(L="lenient_strict", S="latency_s", C="recorded cost", X="context")
+EVENTS = ("policy_break", "over_refusal")
+COLUMN |= dict(zip("PR", EVENTS, strict=True))
+MEDIANS = ("latency_s", "model_turns", "recorded cost", "context")
 AIMING = "The authors were aimed using W's misses on the dev questions. So the pool "
 AIMING += "leans toward what W gets wrong, which favours the layers against W in the "
-AIMING += "directional rows. W's lenient score on the pool is {:.3f}, so the largest "
-AIMING += "possible gap is {:.3f}."
+AIMING += "directional rows. The pool is also kept inside what B2's layers serve. W's "
+AIMING += "lenient score on the pool is {:.3f}, so the largest possible gap is {:.3f}."
 LIMITED = " This ceiling limited it."
-BILL = "Cost: the bill is about 1.651 times the recorded cost, measured on Opus."
+WALL = "Wall time includes Genie latency, warehouse warm-up and the route."
 FAMILY_HEAD = ["row", "gap", "measure", "questions", "runs", "mean [95 percent range]"]
 FAMILY_HEAD += ["p", "Holm p", "outcome", "notes"]
 
@@ -390,16 +392,15 @@ class FamilyRow:  # FAMILY_ROWS: id, COLUMN key, a, b. The gap is a - b
     b: Arm
 
 
-def family_rows(arms: set[str]) -> list[FamilyRow]:
-    """The pre-registered rows whose two arms the folder holds."""
-    split = ((r[:2], r[2], r[3:]) for r in FAMILY_ROWS.split())
-    return [FamilyRow(i, COLUMN[m], *map(Arm, p)) for i, m, p in split if {*p} <= arms]
+def family_rows() -> list[FamilyRow]:
+    split = ((r[:-3], r[-3], r[-2:]) for r in FAMILY_ROWS.split())
+    return [FamilyRow(i, COLUMN[m], *map(Arm, p)) for i, m, p in split]
 
 
 def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
     """The gap per question both arms have a set value on, and per arm those values."""
     got: dict[tuple[str, str], list[float]] = defaultdict(list)
-    read: Callable[[str], float] = is_true if f.id[0] == "C" else float
+    read: Callable[[str], float] = is_true if f.column in EVENTS else float
     for r in rows:
         if r["agent"] in (f.a, f.b) and r[f.column]:
             got[r["agent"], r["question"]].append(float(read(r[f.column])))
@@ -429,31 +430,31 @@ def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
 
 def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
     """The B3 rows. metrics maps a run id to its peak context and priced total."""
-    m = {i: dict(context=str(c), cost=str(k)) for i, (c, k) in metrics.items()}
+    m = {i: {"context": str(c), MEDIANS[2]: str(k)} for i, (c, k) in metrics.items()}
     got = [{**r, **m[r["run_id"]]} for r in rows]
     kept = [r for r in got if r["failure"] != FAILURES[0]]
-    found = family_rows(arms := {r["agent"] for r in got})
-    pairs = {f: _paired(kept if f.id[0] == "B" else got, f) for f in found}
-    tested = [f for f in found if f.id[0] == "A" and {*"WKDN"} <= arms]
+    pairs = {f: _paired(kept if f.column in MEDIANS else got, f) for f in family_rows()}
+    tested, arms = [f for f in pairs if f.id != "-"], sorted({r["agent"] for r in got})
     held = dict(zip(tested, holm([_p(pairs[f][0]) for f in tested]), strict=True))
     body: list[list[Any]] = []
     for f, (gap, v) in pairs.items():
         test = _test(got, f, gap, held[f]) if f in held else ["-", "-", OUTSIDE]
         runs = f"{f.a} {len(v[0])}, {f.b} {len(v[1])}"
         events = f"Events: {f.a} {sum(v[0]):g}, {f.b} {sum(v[1]):g}."
-        aim = AIMING.format(w := np.mean(v[1]), 1 - w) if f.id in "A1 A2 A3" else ""
-        aim += LIMITED * bool(aim and test[2][0] == "n")  # "no difference shown"
-        notes = [aim, events * (f.id[0] == "C"), BILL * (f.column == "cost"), *test[3:]]
+        aim = f.id in ("A1", "A2", "A3")  # the directional rows, against W
+        cap = AIMING.format(w := np.mean(v[1]), 1 - w) if aim else ""
+        cap += LIMITED * (aim and test[2] == "no difference shown")
+        notes = [cap, events * (f.column in EVENTS), *test[3:]]
         mean = _ci(gap) if gap.size else "-"
         cells = [f.id, f"{f.a} - {f.b}", f.column, gap.size, runs, mean, *test[:3]]
         body.append([*cells, "; ".join(n for n in notes if n)])
     lines = ["", "## B3 families", "", *_table(FAMILY_HEAD, body), ""]
-    lines += [f"Family B medians per arm, without F1 runs. {OUTSIDE} {BILL}", ""]
+    lines += [f"Medians per arm, without F1 runs. {OUTSIDE} {WALL}", ""]
     medians: list[list[Any]] = []
-    for c in ("latency_s", "model_turns", "cost", "context"):
-        values = [[float(r[c]) for r in kept if r["agent"] == a] for a in sorted(arms)]
+    for c in MEDIANS:
+        values = [[float(r[c]) for r in kept if r["agent"] == a] for a in arms]
         medians.append([c, *(f"{np.median(x):.3f}" for x in values)])
-    return lines + _table(["measure", *sorted(arms)], medians)
+    return lines + _table(["measure", *arms], medians)
 
 
 def b3_families(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
