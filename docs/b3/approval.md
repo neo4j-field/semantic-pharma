@@ -14,7 +14,7 @@ Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This
 
 ```
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-e90aec7fd4be647aafe222b1e5722c8313c4a31137d4a5868bb9e606efc616cb  .claude/hooks/guard_rules.py
+2bab25237a75ae415ad21b36e17f105c3017e8cc39e62bd254079efe5fc1e086  .claude/hooks/guard_rules.py
 ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
 05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
 a834c39a52b1fbb173dc76fb610ade6e32ebf508744297f3924b29968965a56d  .claude/settings.json
@@ -74,6 +74,8 @@ The dialog answers:
 B approved by the user directly in toq's session, 2026-11-29 ~09:05Z: 'toq: B approved'
 
 The plan unpin, approved by the user directly in toq's session, 2026-11-30 ~16:45Z: 'change to stop pinning is approved.'
+
+BLK-6, the guard lets `question-author` and `key-checker` run, approved by the user directly in toq's session in a dialog, 2026-11-30 ~18:50Z: '(a) One-line guard fix (Recommended)'
 
 ### Plan dialogs with olliz, relayed from olliz's dialog record
 

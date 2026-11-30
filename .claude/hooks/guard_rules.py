@@ -187,8 +187,8 @@ LEAD_COMMIT_DIRS = ("docs", "eval/questions")
 LATE_COMMIT_DIRS = ("docs",)
 AUTHORS = {"question-author", "key-checker"}
 ISOLATED = {"builder", "reviewer"}
-# The b3 guard refuses the B2 benchmark agents, so only these may run.
-AGENT_TYPES = ISOLATED
+# The calibration authors run too, by the user's BLK-6 go of 2026-11-30.
+AGENT_TYPES = ISOLATED | AUTHORS
 AGENT_ID = re.compile(r"[A-Za-z0-9]{1,64}")
 SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
