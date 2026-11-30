@@ -98,11 +98,11 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 **Candidates:** Each skill stratum holds 60 candidates at the candidate freeze, 180 in all, by the user's decision 8 of 2026-11-30. Going past 60 per stratum is the user's call.
 - **s from B2:** s is W's per-run miss rate under `lenient_strict`. On B2's records it is 0.10, 7 of 70 W runs, by seq's re-check of about 00:21Z. At s = 0.10, 60 candidates give about 6 survivors per stratum, so the scored pool would come out near 18.
 - **The aim:** ceil(25 / s) is at most 60 only when s is about 0.42 or more. So the authors aim the pool at questions W misses.
-- **Calibration:** Before the full pool is written, W runs once on Sonnet on 30 new keyed dev questions, 10 per skill group, at about $6, by the user's decision 9. It needs the user's go when it comes. The pass line is at least 13 misses of 30 pooled, s of at least 0.43, by olliz's mechanics of about 01:00Z. A group with 2 or fewer misses gets its brief aimed harder. On a miss, the authors revise the brief and one more round runs, with its own go. The pre-registration's Calibration section holds the full rule.
+- **Calibration:** Before the full pool is written, W runs once on Sonnet on 30 new keyed dev questions, 10 per skill group, at about $6, by the user's decision 9. It needs the user's go when it comes. s is the misses after the W-miss check, divided by the questions left after its drops. The pass line is at least 13 misses of 30 pooled, s of at least 0.43, by olliz's mechanics of about 01:00Z. A group with 2 or fewer misses gets its brief aimed harder. On a miss, the authors revise the brief and one more round runs, with its own go. The pre-registration's Calibration section holds the full rule.
 - **The expected short pool:** If the aim is missed after the second round, the pool is still written at 60 per stratum. The expected scored pool is then about 60 × s per stratum, capped at 20, and the pre-registration's short-stratum rule records the final n. A short stratum costs power only, never validity.
 - **No extra margin:** The W-miss check's drops get no extra margin factor, by olliz's follow-up GO of about 00:10Z.
 - **Survival guess:** A run is a miss when `lenient_strict` is not 1, the trial's own rule.
-- **Other drops:** seq's ambiguity and key review covers all candidates, blind to the trial, and its drops are made at or before the candidate freeze, as pre-registration L92 says. The text-similarity drops, against B2's questions and the dev questions, are made at or before the candidate freeze too. The one drop after the trial is the pre-registration's W-miss check, from version 1.4. It sees only W's misses, has four closed outcomes, and runs before the seeded draw. Any other later drop would be a choice made after results are seen. Authors write enough that the count still holds after these drops.
+- **Other drops:** seq's ambiguity and key review covers all candidates, blind to the trial, and its drops are made at or before the candidate freeze, as the pre-registration's "seq's review" rule says, at L133 in version 1.6. The text-similarity drops, against B2's questions and the dev questions, are made at or before the candidate freeze too. The one drop after the trial is the pre-registration's W-miss check, from version 1.4. It sees only W's misses and the 15 control keys, and has four closed outcomes. Its check on W's misses runs before the seeded draw, and its control key check runs after the draws. Any other later drop would be a choice made after results are seen. Authors write enough that the count still holds after these drops.
 - **Slot note:** s, the formula and each stratum's count are a planning note beside the pre-registration's candidate pool slot. They change no pre-registration rule.
 
 **Tonight:** The pool waits for the next session, by the lead's call of 19:28Z. It cannot be whole before 02:00Z, for three reasons:
@@ -114,8 +114,8 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 
 **Method:** The method is B2's, from `docs/b2/design.md` section 11.3. It is a paired normal test with 80% power, at alpha 0.05 divided by the number of tested gaps, the first Holm step. The detectable gap is the multiplier times the spread, divided by the square root of the number of scored questions. The spread is the standard deviation of the per-question gaps, with a question's score the mean of its runs on an arm.
 
-**Tested gaps:** The one tested family is the 6 pairwise gaps among Sonnet's W, K, T and N, by the user's decision 3: T minus W, N minus W and K minus W, one-sided, and T minus N, T minus K and N minus K, two-sided. Every Haiku row and untuned D are descriptive.
-- **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48.
+**Tested gaps:** The one tested family is the 6 pairwise gaps among Sonnet's W, K, T and N, by the user's decision 3: T minus W, N minus W and K minus W, directional, and T minus N, T minus K and N minus K, two-sided. The directional rows use the two-sided p with the sign rule, by olliz's ruling of about 01:05Z on seq's M1. Every Haiku row and untuned D are descriptive.
+- **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48. It holds for all 6 rows.
 - **One run:** A question's score is its one run's score, by the user's decision 6.
 
 **B2 spreads:** These come from the lead's per-question strict tally in `docs/b3/b2-diagnosis.md`. They cover the 38 headline questions, with 2 runs per arm, on Opus.
@@ -127,7 +127,8 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | D minus N | 0.232 | 0.10 |
 
 **Size:** The user fixed the size at 60 scored questions, at 1 run per arm. At a spread of 0.28, Sonnet's detectable gap is 3.48 × 0.28 / √60, about 0.13. At 0.45, it is about 0.20, by the user's decision 11. One run per question widens the spread over B2's 2-run figures, and a pool aimed at W misses should too, so the higher figure is the likelier one.
-- **Recheck:** At the scored-pool freeze, the lead recomputes the spreads from W's trial runs. The pre-registration's rechecked spreads slot records them with their detectable gaps, as planning figures only. The size stays at 60.
+- **Fixed spreads:** The spreads are fixed now from B2's single-run lenient gaps on the 38 headline questions: 0.226, 0.232 and 0.324, beside the 0.28 and 0.45 figures. At 0.324, 60 questions detect about 0.15.
+- **Recheck:** At the scored-pool freeze, the lead recomputes the detectable gaps at the actual scored-pool size from the fixed spreads. The pre-registration's rechecked spreads slot records them, as planning figures only. W's trial runs are not a spread source, because W scores 0 on the survivors. The size stays at 60.
 - **A short pool:** At s = 0.10 the pool comes out near 18, and the detectable gap at a spread of 0.28 is about 0.23.
 - **B2 lenient spreads:** seq computed them on the 38 headline questions at `5fd9132d`, on 2-run means: D minus W 0.194, N minus W 0.226 and D minus N 0.201.
 
@@ -142,8 +143,9 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | Haiku W, T and N, 60 questions | 180 | $14 |
 | Control group, 15 questions on 7 arm-model pairs | 105 | $17 |
 | **Total** | **795** | **about $142** |
+| Possible: a second calibration round, on a miss | 30 | $6 |
 
-A second calibration round, on a miss, adds 30 runs and about $6.
+The possible line is outside the total. A second round is likely, because 13 of 30 passes with a chance of about 0.55 at a true s of 0.43. Each round needs its own go.
 
 **Cost:** These are list-price estimates built from the platform cost per run that daz measured for B2. B2's runs were at Opus prices, so each row scales B2's model share by its own model's prices, as the Sonnet and Haiku notes below say. The model share comes from the billing reads, which bill at 1.651 times the runner's prices.
 
