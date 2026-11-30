@@ -87,6 +87,16 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 
 **2026-11-30T19:27Z, toq confirms the hold:** The user told toq directly at about 19:00Z to put B3 on hold after O7's blind keying. The steps are: finish the author, the validator and the log checks, then a fresh blind key checker, with disagreements going to seq through toq as FOR TOQ lines. Nothing paid, live or new starts. toq corrected step 4: question text, keys and author logs stay out of git. `docs/b3/stages/stage-O7-hold.md` lists their paths, file counts and sha256 hashes. Only docs are committed. Then the lead writes the marker `O7` and stops.
 
+**2026-11-30T20:19Z, calibration author back, key checker started:**
+- **Author result:** The author wrote KQ01 to KQ30, 10 per skill group.
+- **Lead checks:** The lead ran the validator, which returns OK, and its rerun mode, which passes all 30. Every `reads.log` path is in the author view or the author's folder. Neither duck log names a forbidden path. No question or query names `account`, `call_act`, `call_plan` or `territory`.
+- **Author findings:**
+  - The author made 3 denied calls and retried none.
+  - It rebuilt `reads.log` from its folder after its history was cut.
+  - It left an unreported `explore/` folder of 29 scratch queries in its own folder.
+- **Key checker:** The lead wrote the inbox, with id, role, purpose and question only, plus `run-1.yaml`, and started a fresh key checker on all 30 blind.
+- **Hash gap:** The lead's allow list has no sha256 command for the sealed area, so the hold stage file gives paths and counts. toq computes the hashes.
+
 **FOR TOQ and seq, 2026-11-30T16:58Z, the other O7 reviews:** olliz's handoff lists seq's reviews of `docs/b3/benchmark-design.md` rev 11 and `docs/b3/b2-diagnosis.md` as pending. Please ask seq for both. One known point for seq: the design file's pool section still holds the older screen, draw and 13-of-30 text, at L75 to L106, and its top note says the pre-registration wins where they differ. The lead leaves that text as it is unless seq or toq asks for a cleanup, because pre-registration 2 now holds the rules on one page.
 - **Handled, toq at about 17:02Z:** toq asked seq for all three reviews: pre-registration 2 draft 2.0 at `cebef18c`, `benchmark-design.md` rev 11 and `b2-diagnosis.md`. The design file's old pool text at L75 to L106 stays unless seq asks for a cleanup. 1.9 governs until seq finds 2.0 READY. The lead pushed `99115983` at toq's note.
 
