@@ -30,7 +30,6 @@ def test_rows_need_both_arms(arms: str, ids: str) -> None:
 
 
 def _rows(values: Values, cols: str = "lenient_strict strict") -> list[dict[str, str]]:
-    """Rows where values[arm][q] holds the columns' value for each run of question q."""
     blank = dict.fromkeys(SCORES_COLUMNS, "0") | {"failure": "", "over_refusal": ""}
     return [
         blank
@@ -48,8 +47,6 @@ def _cells(rows: Rows, m: Metrics | None = None) -> dict[str, list[str]]:
 
 
 ONE, ZERO = [[1]] * 12, [[0]] * 12
-LENIENT = dict(W=[[1], *ZERO[1:]], K=ZERO[6:] + ONE[6:], D=[[0], *ONE[1:]])
-LENIENT |= dict(N=ZERO[:2] + ONE[2:])
 FRAGILE, NONE = "passes, not robust to strict scoring", "no difference shown"
 METHOD = [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A1", "passes")]
 METHOD += [(dict(W=ONE, K=ONE, D=ZERO, N=ONE), None, "A1", "fails")]
@@ -58,7 +55,7 @@ METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ZERO), None, "A4", "differs, D higher"
 METHOD += [(dict(W=ZERO, K=ZERO, D=ONE, N=ONE), None, "A4", NONE)]
 METHOD += [(dict(W=ZERO, D=ONE, N=ZERO), None, "A1", OUTSIDE)]  # no K
 METHOD += [(dict(W=ZERO, K=ONE, N=ZERO), None, "A3", OUTSIDE)]  # no D
-METHOD += [(LENIENT, dict.fromkeys("WKDN", ZERO), "A1", FRAGILE)]
+METHOD += [(METHOD[0][0], dict.fromkeys("WKDN", ZERO), "A1", FRAGILE)]
 
 
 @pytest.mark.parametrize(("lenient", "strict", "row", "want"), METHOD)
@@ -66,14 +63,12 @@ def test_family_a(lenient: Values, strict: Values | None, row: str, want: str) -
     pairs = zip(_rows(lenient), _rows(strict or lenient), strict=True)
     got = _cells([r | {"strict": s["strict"]} for r, s in pairs])
     tested = [f for f in family_rows({*lenient}) if got[f.id][7] != "-"]
-    all_arms = {*"WKDN"} <= {*lenient}  # Holm runs over A1 to A6 only then
-    assert [f.id for f in tested] == ["A1", "A2", "A3", "A4", "A5", "A6"] * all_arms
+    assert [f.id for f in tested] == [*PREREG][:6] * ({*"WKDN"} <= {*lenient})
     gaps = [np.mean(lenient[f.a], 1) - np.mean(lenient[f.b], 1) for f in tested]
     want_p = [f"{p:.4f}" for p in holm([report._p(g) for g in gaps])]
     assert [c[7] for c in got.values() if c[7] != "-"] == want_p  # lenient p only
     assert got[row][8] == want
-    w = np.mean(lenient["W"])
-    note = f"{report.AIMING} {report.CEILING.format(w, 1 - w)}"
+    note = report.AIMING.format(w := np.mean(lenient["W"]), 1 - w)
     note += report.LIMITED * (want == NONE)
     assert (got[row][9].split("; ")[0] == note) == (row in ("A1", "A2", "A3"))
 
@@ -81,9 +76,8 @@ def test_family_a(lenient: Values, strict: Values | None, row: str, want: str) -
 def test_family_b_gaps_leave_out_f1_runs_and_note_the_bill() -> None:
     n = dict(W=1, D=2, N=4, K=5)  # each arm's base value
     rows = _rows({a: [[10 * b] * 2] * 3 for a, b in n.items()}, "latency_s model_turns")
-    for r in rows:
-        if r["run_id"] in {"D0r1", "D2r0", "D2r1"}:
-            r |= {"failure": "F1", "latency_s": "1000", "model_turns": "1000"}
+    for r in (rows[7], rows[10], rows[11]):  # D0r1, D2r0 and D2r1
+        r |= {"failure": "F1", "latency_s": "1000", "model_turns": "1000"}
     arm = {r["run_id"]: 1e6 if r["failure"] else n[r["agent"]] for r in rows}
     got = _cells(rows, {i: (100.0 * b, b / 100) for i, b in arm.items()})
     want = dict(B1=-20, B2=0.03, B3=300, B4=0.04)
@@ -94,19 +88,18 @@ def test_family_b_gaps_leave_out_f1_runs_and_note_the_bill() -> None:
 
 
 BREAKS = {"N": [[True]] + [[False]] * 5, "W": [[True]] * 3 + [[False]] * 3}
-COUNTS = [("C2", ["6", "N 6, W 6", "-0.333"], "N 1, W 3")]
-COUNTS += [("C4", ["3", "N 3, W 3", "-0.333"], "N 1, W 2")]
+COUNTS = [("C2", ["6", "N 6, W 6", "-0.333", "Events: N 1, W 3."])]
+COUNTS += [("C4", ["3", "N 3, W 3", "-0.333", "Events: N 1, W 2."])]
 REFUSE = dict(N=[[1], [0], [0], [0], [""], [""]], W=[[1], [1], [0], [""], [""], [""]])
 
 
-@pytest.mark.parametrize(("row", "want", "events"), COUNTS)
-def test_family_c_bases_and_events(row: str, want: list[str], events: str) -> None:
+@pytest.mark.parametrize(("row", "want"), COUNTS)
+def test_family_c_bases_and_events(row: str, want: list[str]) -> None:
     rows = _rows(BREAKS, "policy_break")
     for r, s in zip(rows, _rows(REFUSE, "over_refusal"), strict=True):
         r["over_refusal"] = s["over_refusal"]  # "" past each arm's base
     got = _cells(rows)[row]
-    assert [*got[3:5], got[5].split(" [")[0]] == want
-    assert f"Events: {events}." in got[9]
+    assert [*got[3:5], got[5].split(" [")[0], got[9]] == want
 
 
 @pytest.mark.parametrize(("extra", "shown"), [("", False), ("K", True)])

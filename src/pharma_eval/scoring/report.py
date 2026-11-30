@@ -170,8 +170,8 @@ COLUMN = dict(L="lenient_strict", S="latency_s", C="cost", X="context")
 COLUMN |= dict(P="policy_break", R="over_refusal")
 AIMING = "The authors were aimed using W's misses on the dev questions. So the pool "
 AIMING += "leans toward what W gets wrong, which favours the layers against W in the "
-AIMING += "directional rows."
-CEILING = "W scores {:.3f} on the pool, so the largest possible gap is {:.3f}."
+AIMING += "directional rows. W's lenient score on the pool is {:.3f}, so the largest "
+AIMING += "possible gap is {:.3f}."
 LIMITED = " This ceiling limited it."
 BILL = "Cost: the bill is about 1.651 times the recorded cost, measured on Opus."
 FAMILY_HEAD = ["row", "gap", "measure", "questions", "runs", "mean [95 percent range]"]
@@ -413,12 +413,10 @@ def _p(gap: np.ndarray) -> float:
 
 
 def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
-    """A wrong sign against W fails. Else a p below ALPHA passes or differs."""
-    if f.b == Arm.WAREHOUSE and gap.mean() < 0:
-        return "fails"
     higher = f.a if gap.mean() > 0 else f.b
     won = "passes" if f.b == Arm.WAREHOUSE else f"differs, {higher} higher"
-    return won if p < ALPHA else "no difference shown"
+    wrong = f.b == Arm.WAREHOUSE and gap.mean() < 0  # a wrong sign fails, whatever p
+    return "fails" if wrong else won if p < ALPHA else "no difference shown"
 
 
 def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
@@ -443,11 +441,9 @@ def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str
         test = _test(got, f, gap, held[f]) if f in held else ["-", "-", OUTSIDE]
         runs = f"{f.a} {len(v[0])}, {f.b} {len(v[1])}"
         events = f"Events: {f.a} {sum(v[0]):g}, {f.b} {sum(v[1]):g}."
-        aim = f.id in ("A1", "A2", "A3")  # the directional rows, against W
-        cap = CEILING.format(w := np.mean(v[1]), 1 - w) if aim else ""
-        cap += LIMITED * (aim and test[2][0] == "n")
-        notes = [f"{AIMING} {cap}" * aim, events * (f.id[0] == "C")]
-        notes += [BILL * (f.column == "cost"), *test[3:]]
+        aim = AIMING.format(w := np.mean(v[1]), 1 - w) if f.id in "A1 A2 A3" else ""
+        aim += LIMITED * bool(aim and test[2][0] == "n")  # "no difference shown"
+        notes = [aim, events * (f.id[0] == "C"), BILL * (f.column == "cost"), *test[3:]]
         mean = _ci(gap) if gap.size else "-"
         cells = [f.id, f"{f.a} - {f.b}", f.column, gap.size, runs, mean, *test[:3]]
         body.append([*cells, "; ".join(n for n in notes if n)])
