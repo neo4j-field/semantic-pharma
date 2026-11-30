@@ -124,8 +124,8 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
     # 2026-11-29 11756 +102: uc-context only
     "semantic": (11858, 3450),
-    # 2026-11-30 8780 +1, tests 8217 +3: stage-mypy-3, the O5 full mypy fix
-    "eval": (8781, 8220),
+    # 2026-11-30 retired at O6 start, olliz's ruling at the eval-budget-7 GO
+    "eval": (None, None),
     "data": (2200, 1500),
     "load": (1200, 800),
     "settings": (300, 200),
