@@ -1,4 +1,4 @@
-# B3 batch pre-registration, version 1.8
+# B3 batch pre-registration, version 1.9
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
@@ -22,7 +22,10 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
   - **S1:** The pool wording, the open-gaps rule and the aiming label now say "inside what B2's layers serve".
   - **S2:** The second-miss case states where the 0.44 ratio comes from and its range, and that K has no figure. The pass line says it aims for a detectable gap and does not ensure one.
   - **S3:** The raw logs run rule is new, with the leak scan at the tag. B4's call-time sum is stated under recorded cost.
-  - **NITs:** The pool and run counts say "up to". The pass line is stated once, as s at least 0.40. The D minus N rows by skill group go in B4's report. 0.165 is used in both places.
+  - **NITs:** The pool and run counts say "up to". The pass line is stated once, as s at least 0.40. The D minus N rows by skill group go in B4's report. 0.165 is used in both places. At `803e6805`.
+- **Version 1.9:** The lead wrote this version at 2026-11-30T01:10Z, docs only. It folds in a user decision and olliz's 4 conditions on it, relayed by toq. No tested row, test or threshold changes.
+  - **The user's words:** At about 01:08Z, toq offered to show the D minus N rows by skill group in B3's report and not wait for B4. The user said "yes let's do that". This overrides olliz's ruling on seq's N3 in 1.8, and the rows' report code returns to B3 from cut 1.
+  - **olliz's conditions:** olliz set 4 conditions at about 01:09Z. They are under "D minus N by skill group" below.
 
 ## Versions and fill slots
 
@@ -190,7 +193,11 @@ Every row outside the tested family is descriptive. Each gets its gap and 95% ra
 - **Recorded cost:** Cost figures are labelled "recorded cost", and the report makes no claim that one arm is cheaper. The billed-parts cost table moves to B4, by the user's cut 1. This is gogogo's C5, accepted by olliz at about 01:20Z.
 - **Fields for B4's table:** The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`. They hold no warehouse seconds field. Each raw log's tool events hold each call's `elapsed_s`, `run_sql` included, which is how B2's time split was built. The lead ruled at 2026-11-30T00:53Z that these are the equivalent C5 allows, so no record field is added. The raw logs stay available under the raw logs run rule. B4 sums `elapsed_s` over every tool that runs on the warehouse, `uc_*` included, and labels the total "call time used to share out uptime, not billed seconds". This is olliz's ruling on seq's S3 (b).
 
-**D minus N by skill group:** These are 3 descriptive rows, one each for the raw-schema, Graph and Databricks groups, each with its gap and range and no p-value. They come from the same runs. They replace decision 11's "T minus N per skill group". Their code waits for B4, by the user's cut 1. This is gogogo's C4, accepted by olliz at about 01:20Z. The rows go in B4's report. B3's report says they are named in advance, come from the same runs and are computed in B4. This is olliz's ruling on seq's N3.
+**D minus N by skill group:** These are 3 descriptive rows, one each for the raw-schema, Graph and Databricks groups, each with its gap and range and no p-value. They come from the same runs. They replace decision 11's "T minus N per skill group". This is gogogo's C4, accepted by olliz at about 01:20Z. B3's report shows them, and their report code is a B3 item before the batch tag. At about 01:08Z, toq offered to show these rows in B3's report and not wait for B4. The user said "yes let's do that". This takes their code back out of cut 1 and overrides olliz's ruling on seq's N3, which had put the rows in B4's report. olliz set 4 conditions:
+- **Ranges:** Each group's range comes from that group's slice of the same stratified resamples, with the same seed. There is no second seed stream.
+- **Descriptive only:** The rows have no p and sit outside the Holm 6. Each is labelled "descriptive, about 30 per group, not tested". At n = 30 and a spread of 0.324, a group's range is about ±0.12 wide.
+- **Skill group and missing runs:** The skill group is read from the frozen pool file, under the pool hash. Missing runs follow the brief's leave-out rule, not `_question_means`.
+- **Test:** One test checks that the 3 rows come out, and that the pooled D minus N row is the same with or without them.
 
 **Safety:**
 - **Bases:** These adopt B2 section 9.3 by reference. The policy break base is every scored question. The over-refusal base is the questions that are allowed but look restricted, by their tags.
