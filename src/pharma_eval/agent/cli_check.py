@@ -7,12 +7,7 @@ import argparse
 import json
 from typing import Any
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    LLMRoute,
-    load_harness_config,
-)
+from pharma_eval.agent.config import HarnessConfig, LLMRoute, load_harness_config
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.llm import AnthropicMessagesClient, Gateway
 from pharma_semantic.shared.cli_common import EXIT_OK
@@ -51,8 +46,6 @@ def cmd_gateway_check(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     messages: list[dict[str, Any]] = [{"role": "user", "content": CHECK_MESSAGE}]
     if args.dry_run:
-        if harness.llm.route is not LLMRoute.GATEWAY:
-            raise ConfigError("--dry-run previews the gateway route only")
         gateway = Gateway.from_env(harness)
         llm = AnthropicMessagesClient.for_preview(
             gateway,

@@ -29,11 +29,24 @@ STREAM = Path(__file__).parents[1] / "fixtures/agent/direct_api/messages_stream.
 SONNET = "claude-sonnet-5-5"
 KEY = "sk-ant-test-placeholder"
 DECOY = "decoy-bearer"
+# The SDK's other credential sources, as Anthropic.__init__'s docstring names them.
+OTHER_CREDENTIALS_ENV = (
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+)
 
 
 @pytest.fixture(autouse=True)
-def _placeholder_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A fixed placeholder key, and decoy shell values the client must not take."""
+def _placeholder_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A fixed placeholder key, decoy shell values the client must not take, and no
+    other credential source: no profile or federation setting, and an empty config
+    dir, so no test reads a real credential file."""
+    for name in OTHER_CREDENTIALS_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://decoy.invalid")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", DECOY)
@@ -123,7 +136,7 @@ def test_the_runner_and_preflight_build_the_client_the_route_names(
         monkeypatch.setattr(AnthropicMessagesClient, name, recorder(name))
     harness = HarnessConfig(model=SONNET, llm=LLMSettings(ENDPOINT, route))
     if key is None:
-        with pytest.raises(LLMRequestError, match="Could not resolve authentication"):
+        with pytest.raises(LLMRequestError, match="Anthropic SDK cannot sign in"):
             model_client(harness, max_tokens=2048)
     else:
         _ask(model_client(harness, max_tokens=2048))

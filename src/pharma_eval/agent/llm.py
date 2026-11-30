@@ -38,7 +38,7 @@ import httpx2
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
-from pharma_eval.agent.gateway import SDK_HEADERS_ENV, _env_hidden
+from pharma_eval.agent.gateway import SDK_HEADERS_ENV, env_hidden
 from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError
@@ -162,7 +162,7 @@ def _direct_sdk(transport: httpx2.BaseTransport | None, max_retries: int) -> Any
     http_kwargs = {} if transport is None else {"transport": transport}
     with ExitStack() as hidden:
         for name in DIRECT_HIDDEN_ENV:
-            hidden.enter_context(_env_hidden(name))
+            hidden.enter_context(env_hidden(name))
         return anthropic.Anthropic(
             http_client=anthropic.DefaultHttpxClient(**http_kwargs),
             max_retries=max_retries,
@@ -258,16 +258,18 @@ class AnthropicMessagesClient:
         max_tokens: int,
         effort: str,
         thinking_display: str = "summarized",
-        max_retries: int = 5,
         transport: httpx2.BaseTransport | None = None,
     ) -> AnthropicMessagesClient:
-        """A client for the Anthropic API at the SDK's own host.
+        """A client for the Anthropic API at the SDK's own host, with the gateway's 5
+        retries.
 
         The SDK reads its key from the environment itself. It builds one request
         that never leaves the process first, so a missing key raises
-        LLMRequestError here with the SDK's own error. The requests carry no
+        LLMRequestError here with the SDK's own error: CredentialsError when its
+        config dir names no usable profile, else TypeError. The requests carry no
         Databricks tags. transport, when given, carries every request.
         """
+        import anthropic
 
         def build(
             sdk_transport: httpx2.BaseTransport | None, retries: int
@@ -283,9 +285,9 @@ class AnthropicMessagesClient:
 
         try:
             build(httpx2.MockTransport(_capture), 0).preview(system="", messages=[])
-        except TypeError as exc:
+        except (TypeError, anthropic.CredentialsError) as exc:
             raise LLMRequestError(f"the Anthropic SDK cannot sign in: {exc}") from exc
-        return build(transport, max_retries)
+        return build(transport, 5)
 
     def request_kwargs(
         self,
