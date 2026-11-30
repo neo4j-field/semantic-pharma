@@ -4,9 +4,9 @@
 an empty file stops a console script's ``main`` from loading real settings or
 secrets into ``os.environ`` during a test.
 
-``_no_live_clients`` refuses to build any AI Gateway client and stops every
-httpx2 socket transport, so a test that forgets a fake fails loudly and sends
-nothing. A test that needs a client patches its own over the guard.
+``_no_live_clients`` refuses every AI Gateway client build and stops
+every httpx2 socket transport, so a test that forgets a fake fails loudly and
+sends nothing. A test that needs a client patches its own over the guard.
 
 A test may still build a ``DefaultAzureCredential``, because code such as
 ``azure_auth`` only constructs one. Asking the sync or the aio class for a

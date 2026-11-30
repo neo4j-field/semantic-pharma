@@ -292,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"model request refused: {exc}", file=sys.stderr)
         return common.EXIT_CONFIG
     except LLMError as exc:
-        # The gateway or network failed after the client's retries; a restart resumes.
+        # The llm.route service or the network failed after the retries; rerun to resume.
         print(f"model call failed with an infra error: {exc}", file=sys.stderr)
         return common.EXIT_INFRA
 

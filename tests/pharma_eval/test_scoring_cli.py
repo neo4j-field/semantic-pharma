@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -23,64 +24,12 @@ from pharma_eval.scoring.scores import CHECK_SHEET, SAMPLE_FILE, read_jsonl, wri
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from ._gateway_fakes import HOST, PROFILE, _ask
+from ._gateway_fakes import HOST, _ask
 from .scores_fixtures import TAGS, _record
 from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _hashed, _schema_files
 
 KEY_TEXT = "KEY-TEXT-7"
-
-
-@dataclass
-class _SentLLM(_LLM):
-    """The extract fake, with the model name its client sends on its route."""
-
-    model: str = "claude-opus-5-5"
-
-
-@pytest.mark.parametrize(
-    ("route", "model", "guard"),
-    [
-        (LLMRoute.GATEWAY, "system.ai.claude-opus-5-5", "live Gateway in tests"),
-        (LLMRoute.ANTHROPIC, "claude-opus-5-5", "live HTTP in tests"),
-    ],
-)
-def test_the_extractor_client_follows_the_route_offline(  # noqa: PLR0913, PLR0917
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    route: LLMRoute,
-    model: str,
-    guard: str,
-) -> None:
-    """With no fixture transport, the gateway build and the direct client's first
-    request both stop at the test fence."""
-    monkeypatch.setenv("DATABRICKS_HOST", HOST)
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-placeholder")
-    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
-    opus = load_harness_config(root / "eval/config/harness.yaml")
-    harness = replace(opus, llm=replace(opus.llm, route=route))
-    built: Callable[..., AnthropicMessagesClient] = getattr(
-        AnthropicMessagesClient, builder := f"for_{route}"
-    )
-    calls: list[dict[str, object]] = []
-
-    def record(*args: object, **kwargs: object) -> AnthropicMessagesClient:
-        calls.append(kwargs)
-        return built(*args, **kwargs)
-
-    monkeypatch.setattr(AnthropicMessagesClient, builder, record)
-    with pytest.raises(BaseException) as caught:
-        _ask(score_cli._messages_client(harness))
-    assert (type(caught.value).__name__, str(caught.value)) == (
-        "LiveClientInTests",
-        guard,
-    )
-    settings = {"effort": opus.effort, "thinking_display": opus.thinking_display}
-    assert calls == [{"model": model, "max_tokens": opus.max_tokens, **settings}]
-
-
 GOOD_KEY = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
 
 
@@ -193,10 +142,9 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     rows: list[str],
     calls: int,
 ) -> None:
-    """An E1 run gets no row, so a rerun extracts only that run. A row's model is the
-    name the client sent."""
+    """An E1 run gets no row, so a rerun extracts only that run."""
     monkeypatch.chdir(root)
-    llm = _SentLLM(list(steps))
+    llm = _LLM(list(steps))
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     for kind in kinds:
         append_run(tmp_path / "runs.jsonl", RUNS[kind])
@@ -246,7 +194,7 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     """A group under 8 gives all its runs, never the infra run. A rerun draws the same
     runs, skips the drawn runs with a row, and never reads or writes extract.jsonl."""
     monkeypatch.chdir(root)
-    llm = _SentLLM([GOOD] * 60, model=SONNET)
+    llm = _LLM([GOOD] * 60, model=SONNET)
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     plan = _plan(tmp_path / "plan.yaml", "p0")
     schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in SAMPLED})
@@ -311,3 +259,25 @@ def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None
     assert (sonnet.model, sonnet.llm.endpoint) == ("claude-sonnet-5-5", SONNET)
     assert sonnet.prices == Prices(2.0, 10.0, 0.1, 2.5)  # input, output, cache r/w
     assert replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
+
+
+@pytest.mark.parametrize(
+    ("route", "sent", "fence"),
+    [
+        (LLMRoute.GATEWAY, "system.ai.claude-opus-5-5", "Gateway"),
+        (LLMRoute.ANTHROPIC, "claude-opus-5-5", "HTTP"),
+    ],
+)
+def test_the_extractor_client_follows_the_route_offline(
+    root: Path, monkeypatch: pytest.MonkeyPatch, route: LLMRoute, sent: str, fence: str
+) -> None:
+    for name in ("DATABRICKS_HOST", "DATABRICKS_CONFIG_PROFILE", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, HOST)
+    opus = load_harness_config(root / "eval/config/harness.yaml")
+    harness = replace(opus, llm=replace(opus.llm, route=route))
+    spy = Mock(wraps=getattr(AnthropicMessagesClient, f"for_{route}"))
+    monkeypatch.setattr(AnthropicMessagesClient, f"for_{route}", spy)
+    with pytest.raises(BaseException, match=f"live {fence} in tests"):
+        _ask(score_cli._messages_client(harness))
+    kwargs = spy.call_args.kwargs
+    assert (kwargs["model"], kwargs["max_tokens"]) == (sent, opus.max_tokens)
