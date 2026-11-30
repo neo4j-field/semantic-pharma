@@ -34,6 +34,7 @@ unparsed numeric fact by run and fact, and counts the SQL that parses in no dial
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import random
 import sys
@@ -59,6 +60,7 @@ INFRA_VERDICT = "infra_error"
 NO_ALIASES = Aliases({})
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
+CHECK_SHEET, CHECK_FILE = "extract-check-sheet.jsonl", "extract-check.csv"
 Schema = tuple[AnswerSchema, RouteKey | None]
 Schemas = Mapping[str, Schema]
 Sent = Sequence[ExecutedStatement]
@@ -90,6 +92,11 @@ def sample_runs(plan: Plan, records: Iterable[RunRecord]) -> list[RunRecord]:
             got = [r for r in runs if (r.batch, r.replicate, r.arm) == group]
             out += rng.sample(got, min(SAMPLE, len(got)))
     return out
+
+
+def check_item(run_id: str) -> str:
+    """The blind name of a sampled run on the extractor check sheet."""
+    return hashlib.sha256(run_id.encode()).hexdigest()[:12]
 
 
 def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:

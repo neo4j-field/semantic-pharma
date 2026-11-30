@@ -3,6 +3,7 @@
 pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
     --plan <plan>
 pharma-score extract ... --plan <plan> --sample <plan> --config-dir eval/config/sonnet
+pharma-score check-sheet --results-dir <d> --schemas <s> --manifest <m>
 pharma-score audit --results-dir <d> [--query-history-csv history.csv]
 pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-history-csv]
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
@@ -113,6 +114,32 @@ def cmd_extract(args: argparse.Namespace) -> int:
     return EXIT_CAP if stops else common.EXIT_INFRA if failed else common.EXIT_OK
 
 
+def cmd_check_sheet(args: argparse.Namespace) -> int:
+    """The blind reader's sheet: per sampled run, its item, its answer scrubbed as the
+    extractor saw it, and each fact's name, prompt and sampled value, sorted by item."""
+    if not (path := (d := args.results_dir) / scores.SAMPLE_FILE).exists():
+        raise ConfigError(f"{path} is missing")
+    sample = scores.read_extracts(path)
+    records = [r for r in scoring_files.runs(d) if r.run_id in sample]
+    if lost := sorted(sample.keys() - {r.run_id for r in records}):
+        raise ConfigError(f"runs {lost} in {path} have no record")
+    question_schemas = scoring_files.schemas(args.schemas, records)
+    scrubber, rows = Scrubber.load(SCRUB), list[dict[str, object]]()
+    for r in records:
+        scrub = scrubber.for_resources(scoring_files._run_resources(d, r)).scrub
+        got, facts = sample[r.run_id].values, question_schemas[r.question_id][0]
+        row = {"item": scores.check_item(r.run_id), "answer": scrub(r.final_answer)}
+        row["facts"] = [
+            {"name": f.name, "prompt": f.prompt, "value": got.get(f.name)}
+            for f in facts.answer_schema
+        ]
+        rows.append(row)
+    rows.sort(key=lambda row: str(row["item"]))
+    count = scores.write_jsonl(out := d / scores.CHECK_SHEET, rows)
+    print(f"wrote {count} rows to {out}")
+    return common.EXIT_OK
+
+
 def _check_schemas(manifest: Path, folder: Path) -> None:
     """Stops unless the holdout folder hashes to the manifest's holdout_sha256."""
     try:
@@ -189,7 +216,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     parser = argparse.ArgumentParser("pharma-score", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -219,6 +246,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
     p.add_argument("--plan", type=Path, required=True, help="the plan the runs ran")
     p.set_defaults(func=cmd_extract)
+
+    what = f"write {scores.CHECK_SHEET}, the sampled answers with no arm, for a blind "
+    p = sub.add_parser("check-sheet", help=f"{what}reader to fill {scores.CHECK_FILE}")
+    schema_folder(p)
+    p.set_defaults(func=cmd_check_sheet)
 
     csv_help = "exported system.query.history with statement_text, executed_by, "
     csv_help += "start_time and execution_status columns"
