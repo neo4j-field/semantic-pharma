@@ -21,7 +21,7 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 
 - daz hand-sorted the B2 extracts on the 38 headline questions. Most strict-0 runs gave a right answer in a format the scorer rejects: W 16 of 25, D 16 of 21 and N 17 of 21.
 - `b2_D_GQ24_r1` and `b2_N_GQ24_r1` carry the same figures with the same sign, and they scored differently. daz lists GQ24 as a sign error against the key. Both answers carry that sign, so it does not explain why D scored 1 and N scored 0. See `docs/b3/b2-diagnosis.md`.
-- For B2's answers, the B2 report uses daz's lenient score, which replaces O-16. Backlog item 26 ports it onto `b3`. Its rules cover code-to-name aliases, digits-only keys, a fixed list of date formats, a rate tolerance of half a unit of the last stated digit with a 0.1 pp floor, and the first number after a digit-free lead-in.
+- For B2's answers, the B2 report uses daz's lenient score, which replaces O-16. Backlog item 26 ports it onto `b3`. Its rules cover code-to-name aliases, digits-only keys, a fixed list of date formats, a rate tolerance of half a unit of the last stated digit, capped at 0.05 pp, and the first number after a digit-free lead-in. For example, against a key of 12.38%, the answer "12.3%" fails, because its gap of 0.08 pp is over the 0.05 pp cap. This line follows the code, by olliz's triage of audit SHOULD 9, of about 00:45Z on 2026-11-30.
 
 **Both scores pre-registered:** By toq's ruling of 2026-11-29T16:01Z, the Phase 4 pre-registration fixes both the strict and the lenient score for every hypothesis. Lenient is strict OR lenient, so it never turns a pass into a fail. On B2, it flipped 48 runs from 0 to 1. On the 38 headline questions, the headline moved to W 0.882, D 0.934 and N 0.934.
 
