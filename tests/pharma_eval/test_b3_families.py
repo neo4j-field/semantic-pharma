@@ -13,16 +13,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import SCORES_COLUMNS
 from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import (
-    GROUP_NOTE,
-    NOT_COMPUTED,
-    OUTSIDE,
-    SKILL_GROUPS,
-    Rows,
-    families,
-    family_rows,
-    holm,
-)
+from pharma_eval.scoring.report import OUTSIDE, Rows, families, family_rows, holm
 from pharma_eval.scoring.scores import CHECK_FILE, SAMPLE_FILE, check_item, write_jsonl
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
@@ -33,6 +24,7 @@ PREREG = dict(A1="DW", A2="NW", A3="KW", A4="DN", A5="DK", A6="NK")
 Values = Mapping[str, Sequence[Sequence[object]]]
 Scores = Mapping[str, Sequence[Sequence[int]]]
 Metrics = Mapping[str, tuple[float, float]]
+GROUP, NOTE = report.SKILL_GROUPS, report.GROUP_NOTE
 
 
 def _rows(values: Values, cols: str = "lenient_strict strict") -> list[dict[str, str]]:
@@ -52,7 +44,7 @@ def _cells(
 ) -> dict[str, list[str]]:
     """Table rows by id, by "measure a - b" with no id, by measure for a median, or by
     skill group. By default the groups take turns, from raw-schema at Q00."""
-    turns = {(q := r["question"]): SKILL_GROUPS[int(q[1:]) % 3] for r in rows}
+    turns = {(q := r["question"]): GROUP[int(q[1:]) % 3] for r in rows}
     m = m or dict.fromkeys((r["run_id"] for r in rows), (0, 0))
     lines = families(rows, m, groups or turns)
     cut = (c for line in lines if len(c := line[2:-2].split(" | ")) > 1)
@@ -143,54 +135,47 @@ def test_family_c_bases_and_events(row: str, want: list[str]) -> None:
     assert [*got[3:5], got[5].split(" [")[0], got[9]] == want
 
 
-FIVES = [q % 3 for q in range(15)]  # 5 questions in each skill group
-SMALL = [0] * 6 + [1] * 5 + [2] * 4  # Databricks holds 4 questions
+FIVES = {f"Q{q:02d}": GROUP[q % 3] for q in range(15)}  # 5 in each skill group
+SMALL = {f"Q{q:02d}": GROUP[(q > 5) + (q > 10)] for q in range(15)}  # Databricks 4
 ZERO15 = [[0]] * 15
 
 
-def _groups(layout: Sequence[int]) -> dict[str, str]:
-    return {f"Q{q:02d}": SKILL_GROUPS[g] for q, g in enumerate(layout)}
-
-
-@pytest.mark.parametrize(("layout", "stratified"), [(FIVES, True), (SMALL, False)])
+@pytest.mark.parametrize(("groups", "stratified"), [(FIVES, True), (SMALL, False)])
 def test_b3_rows_resample_inside_skill_groups(
-    layout: list[int], stratified: bool
+    groups: dict[str, str], stratified: bool
 ) -> None:
     """D - N is 1 on the raw-schema questions and 0 elsewhere. With 5 per group each
     resample keeps every group's count, so A4's range collapses to its gap and its p
     is 0. With a group of 4, every row resamples unstratified."""
-    gap = np.array([float(g == 0) for g in layout])
+    gap = np.array([float(g == GROUP[0]) for g in groups.values()])
     lenient = dict(W=ZERO15, K=ZERO15, N=ZERO15, D=[[int(v)] for v in gap])
-    got = _cells(_rows(lenient), groups=_groups(layout))["A4"]
+    got = _cells(_rows(lenient), groups=groups)["A4"]
     boots = np.full(1, gap.mean()) if stratified else _cell(gap)[1]
     assert got[5:7] == [_range(gap, boots), f"{_two_sided(boots):.4f}"]
 
 
-@pytest.mark.parametrize("layout", [FIVES, SMALL])
-def test_d_minus_n_by_skill_group(layout: list[int]) -> None:
+@pytest.mark.parametrize("groups", [FIVES, SMALL])
+def test_d_minus_n_by_skill_group(groups: dict[str, str]) -> None:
     """N lacks Q14, so A4 and the Databricks row pair 14 and 4 questions. Each group's
     gap and range come from its slice of A4's own resamples."""
     d, n = np.random.default_rng(7).integers(0, 2, (2, 15))
     lenient = dict(W=ZERO15, K=ZERO15, D=[[int(v)] for v in d])
     lenient["N"] = [*([int(v)] for v in n[:14]), []]
-    got = _cells(_rows(lenient), groups=(groups := _groups(layout)))
+    got = _cells(_rows(lenient), groups=groups)
     labels, gap = np.array(list(groups.values())[:14]), (d - n)[:14]
-    rows = [got[g][1:] for g in SKILL_GROUPS]
-    if layout == SMALL:
-        assert rows == [["-", NOT_COMPUTED, GROUP_NOTE]] * 3
+    if groups == SMALL:
+        assert [got[g][1:] for g in GROUP] == [["-", report.NOT_COMPUTED, NOTE]] * 3
         return
     idx = report._draw(labels)
     assert (labels[idx] == labels).all()  # each column stays in its group
     pooled = gap[idx].mean(axis=1)
-    at = {g: labels == g for g in SKILL_GROUPS}
+    at = {g: labels == g for g in GROUP}
     slices = {g: gap[idx[:, m]].mean(axis=1) for g, m in at.items()}
     weighted = sum(m.sum() * slices[g] for g, m in at.items()) / gap.size
     assert pooled == pytest.approx(weighted)
     assert got["A4"][3:6:2] == ["14", _range(gap, pooled)]
-    cells = [
-        [str(m.sum()), _range(gap[m], slices[g]), GROUP_NOTE] for g, m in at.items()
-    ]
-    assert rows == cells
+    for g, m in at.items():
+        assert got[g][1:] == [str(m.sum()), _range(gap[m], slices[g]), NOTE]
 
 
 @pytest.mark.parametrize(("extra", "bare"), [("", QIDS), ("K", ()), ("K", ["S40"])])
@@ -201,7 +186,6 @@ def test_report_adds_the_families_only_for_arm_k(
     extra: str,
     bare: Sequence[str],
 ) -> None:
-    """A B2 folder builds with no skill_group. A B3 folder needs one per question."""
     built, one = not (extra and bare), SimpleNamespace(peak_context=1.0, total=2.0)
     monkeypatch.setattr(report, "table_25", lambda _d, _rows, _prices: [])
     priced = lambda _d, rows, _p: {r["run_id"]: (0, one, one) for r in rows}  # noqa: E731
