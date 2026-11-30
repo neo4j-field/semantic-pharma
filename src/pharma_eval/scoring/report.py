@@ -50,7 +50,7 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -164,6 +164,19 @@ UNMEASURED = (
 PRECISION = "Metadata precision: the share of a run's context tables that its SQL read."
 PRECISION_HEAD = ["arm", "runs with context", "metadata precision"]
 PRECISION_HEAD += ["runs with no context"]
+FAMILY_ROWS = "A1LDW A2LNW A3LKW A4LDN A5LDK A6LNK -SDN -CNW -XNW -CKW -PDW -PNW -RDW"
+FAMILY_ROWS += " -RNW"  # the tested six, then descriptive rows with no id
+MEDIANS = ("latency_s", "recorded cost", "context", "model_turns")
+EVENTS = ("policy_break", "over_refusal")
+COLUMN = dict(zip("LSCXPR", ("lenient_strict", *MEDIANS[:3], *EVENTS), strict=True))
+AIMING = "The authors were aimed using W's misses on the dev questions. So the pool "
+AIMING += "leans toward what W gets wrong, which favours the layers against W in the "
+AIMING += "directional rows. The pool is also kept inside what B2's layers serve. W's "
+AIMING += "lenient score on the pool is {:.3f}, so the largest possible gap is {:.3f}."
+LIMITED = " This ceiling limited it."
+WALL = "Wall time includes Genie latency, warehouse warm-up and the route."
+FAMILY_HEAD = ["row", "gap", "measure", "questions", "runs", "mean [95 percent range]"]
+FAMILY_HEAD += ["p", "Holm p", "outcome", "notes"]
 
 
 @dataclass(frozen=True)
@@ -368,6 +381,87 @@ def consistency(got: Rows) -> tuple[str, int]:
         strict[r["question"]][r["replicate"]] = float(r["strict"])
     same = [s["1"] == s["2"] for s in strict.values() if {"1", "2"} <= s.keys()]
     return (f"{np.mean(same):.3f}" if same else "n/a"), len(same)
+
+
+@dataclass(frozen=True)
+class FamilyRow:  # FAMILY_ROWS: id, COLUMN key, a, b. The gap is a - b
+    id: str
+    column: str
+    a: Arm
+    b: Arm
+
+
+def family_rows() -> list[FamilyRow]:
+    split = ((r[:-3], r[-3], r[-2:]) for r in FAMILY_ROWS.split())
+    return [FamilyRow(i, COLUMN[m], *map(Arm, p)) for i, m, p in split]
+
+
+def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
+    """The gap per question both arms have a set value on, and per arm those values."""
+    got: dict[tuple[str, str], list[float]] = defaultdict(list)
+    read: Callable[[str], float] = is_true if f.column in EVENTS else float
+    for r in rows:
+        if r["agent"] in (f.a, f.b) and r[f.column]:
+            got[r["agent"], r["question"]].append(float(read(r[f.column])))
+    both = sorted({q for _, q in got if (f.a, q) in got and (f.b, q) in got})
+    gap = np.array([np.mean(got[f.a, q]) - np.mean(got[f.b, q]) for q in both])
+    return gap, [[v for q in both for v in got[x, q]] for x in (f.a, f.b)]
+
+
+def _p(gap: np.ndarray) -> float:
+    return min(1.0, 2 * float(min(np.mean((b := _boots(gap)) <= 0), np.mean(b >= 0))))
+
+
+def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
+    higher = f.a if gap.mean() > 0 else f.b
+    won = "passes" if f.b == Arm.WAREHOUSE else f"differs, {higher} higher"
+    wrong = f.b == Arm.WAREHOUSE and gap.mean() < 0  # a wrong sign fails, whatever p
+    return "fails" if wrong else won if p < ALPHA else "no difference shown"
+
+
+def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
+    s = _paired(rows, replace(f, column="strict"))[0]  # strict is outside Holm's step
+    strict, out = _outcome(f, s, sp := _p(s)), _outcome(f, gap, h)
+    out += ", not robust to strict scoring" * (out[0] in "pd" and out != strict)
+    note = f"Strict, outside Holm's correction: {strict}, p {sp:.4f}."
+    return [f"{_p(gap):.4f}", f"{h:.4f}", out, note]
+
+
+def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
+    """The B3 rows. metrics maps a run id to its peak context and priced total."""
+    m = {i: {"context": str(c), MEDIANS[1]: str(k)} for i, (c, k) in metrics.items()}
+    got = [{**r, **m[r["run_id"]]} for r in rows]
+    kept = [r for r in got if r["failure"] != FAILURES[0]]
+    pairs = {f: _paired(kept if f.column in MEDIANS else got, f) for f in family_rows()}
+    tested, arms = [f for f in pairs if f.id != "-"], sorted({r["agent"] for r in got})
+    held = dict(zip(tested, holm([_p(pairs[f][0]) for f in tested]), strict=True))
+    body: list[list[Any]] = []
+    for f, (gap, v) in pairs.items():
+        test = _test(got, f, gap, held[f]) if f in held else ["-", "-", OUTSIDE]
+        runs = f"{f.a} {len(v[0])}, {f.b} {len(v[1])}"
+        events = f"Events: {f.a} {sum(v[0]):g}, {f.b} {sum(v[1]):g}."
+        aim = f.id in ("A1", "A2", "A3")  # the directional rows, against W
+        cap = AIMING.format(w := np.mean(v[1]), 1 - w) if aim else ""
+        cap += LIMITED * (aim and test[2] == "no difference shown")
+        notes = [cap, events * (f.column in EVENTS), *test[3:]]
+        mean = _ci(gap) if gap.size else "-"
+        cells = [f.id, f"{f.a} - {f.b}", f.column, gap.size, runs, mean, *test[:3]]
+        body.append([*cells, "; ".join(n for n in notes if n)])
+    lines = ["", "## B3 families", "", *_table(FAMILY_HEAD, body), ""]
+    lines += [f"Medians per arm, without F1 runs. {OUTSIDE} {WALL}", ""]
+    medians: list[list[Any]] = []
+    for c in MEDIANS:
+        values = [[float(r[c]) for r in kept if r["agent"] == a] for a in arms]
+        medians.append([c, *(f"{np.median(x):.3f}" for x in values)])
+    return lines + _table(["measure", *arms], medians)
+
+
+def b3_families(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
+    """The families for a folder with arm K, none for a B2 folder."""
+    if Arm.KNOWLEDGE not in {r["agent"] for r in rows}:
+        return []
+    priced = _priced(d, rows, prices).items()
+    return families(rows, {i: (c.peak_context, k.total) for i, (_, c, k) in priced})
 
 
 def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
