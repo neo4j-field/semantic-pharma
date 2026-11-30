@@ -156,8 +156,8 @@ def run_needs(
 
     Each arm runs every question, so its tools sign in as every question's role.
     The setup also connects at start-up: arm D's governance guard reads Unity Catalog
-    as every principal, and arm N reads its catalog from Neo4j. Every run calls the
-    model through the AI Gateway, which signs in as no role.
+    as every principal, and arm N reads its catalog from Neo4j. The setup requires the
+    AI Gateway settings on either llm.route. The gateway signs in as no role.
     """
     question_roles = frozenset(roles)
     needs = defaultdict(frozenset[Role], {Service.AI_GATEWAY: frozenset[Role]()})
