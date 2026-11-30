@@ -128,6 +128,7 @@
 - 2026-11-30T16:50Z The lead's call: the question validator is B2-shaped, so the `b3-question-check` branch adds B3's `KQ` and `PQ` ids, the `skill_group` field and the B3 mix. It is inside the frozen pool item. Its builder started on `71c15c57`.
 - 2026-11-30T16:51Z Pre-registration 2, draft 2.0, is `docs/b3/preregistration-2.md`. It restates 1.9 with no rule change, names the AI Gateway as the one route and pre-fills the K text and open gaps checks. It goes FOR TOQ for seq's review, and 1.9 governs until seq finds it READY.
 - 2026-11-30T16:54Z The calibration author brief is `docs/b3/author-briefs/kq-1.md`: 30 dev questions `KQ01` to `KQ30`, 10 per skill group, final keys, no traps. The Claude author writes all 30, because Codex waits for "After B3", and a fresh Claude key checker keys them blind. Disagreements go to seq.
+- 2026-11-30T17:00Z `question-check` stopped unpushed at `583d4e6f`, failing only the scope fence, because the lead named its brief `b3-question-check.md`. Lead error. The brief is renamed to `question-check.md`. The lead accepts the 202-line diff against the 120-line estimate.
 - 2026-11-30T15:19Z `k-reference` APPROVED at `ec6e41df` with one nit. Ruling: the nit pass and the `git merge b3` go in one trip. The nit commit N comes first, then a nit review of `ec6e41df..N`, then the return check with `--reviewed N`. Ruling: `index.json` stays in K, per olliz's `reference/*.json`. D and N do not serve it, since it holds only the import's manifest hash. Flagged for olliz on the board.
 - 2026-11-30T15:18Z `k-reference` returned at `ec6e41df`. Ruling: the 3-line branch in `_served_file` for top-level JSON arrays stays, as it is inside rule 1. The brief's stop line was about the `_served` filter, and every reference file passes it with nothing dropped. toq re-pinned the plan in `ac208694`, so this branch merges `b3` before its merge.
 - 2026-11-30T15:08Z `validity-fixes` merged as `687e07b6`. Reviewed tip `8b265fed` APPROVED after one nit pass, with 0 fix rounds. Merged tip `adb32c61`, a clean `b3` merge on the reviewed tip, CI 46446293964 green. Plan ticked, and a FOR TOQ re-pin line is on the board. `k-reference` starts next.
@@ -210,6 +211,8 @@
 - 2026-11-29T17:44Z GQ17: toq held all authoring and key-check runs, then lifted the hold once the rule was in all three Part 2 copies (`6a3546da`, `33485cd6`). No run was out during the hold.
 
 ## Later
+
+- 2026-11-30T17:00Z From the `question-check` builder: the trap-note check `QUESTION_ID` in `scripts/b2/check_questions.py` catches only CQ and GQ ids in a note, not KQ or PQ. B3 plants no traps, so its trap notes are empty, and the brief left trap notes unchanged.
 
 - 2026-11-30T15:19Z From the `k-reference` review: `KNOWLEDGE_HEADER` in `prompts.py` still says "one YAML file per section", though the reference sections are JSON names shown as YAML. A prompt text change is outside the brief. `check_manifest` and `write_manifest` build `knowledge_text()` twice, which is cheap and correct.
 
