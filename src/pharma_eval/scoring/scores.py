@@ -62,6 +62,10 @@ SAMPLE, SAMPLE_FILE = 8, "extract-sample.jsonl"  # per phase, section and arm
 Schema = tuple[AnswerSchema, RouteKey | None]
 Schemas = Mapping[str, Schema]
 Sent = Sequence[ExecutedStatement]
+# Empty for an infra or too-long run, a question with no route key or no audit row.
+MAY_BE_ABSENT: tuple[str, ...] = ("policy_break", "over_refusal", "lookups", "failed_quotes")
+MAY_BE_ABSENT += ("route_recall", "decoy_use", "crossing")
+MAY_BE_ABSENT += ("gov04_deprecated", "gov04_sandbox")
 
 
 def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
@@ -163,7 +167,8 @@ def score_row(  # noqa: PLR0913, PLR0917
 ) -> dict[str, Any]:
     sent = genie.get(record.run_id, ())
     # Each RunRecord field named like a scores column fills that column.
-    row = vars(record) | _scored(record, schema, extraction, sent, aliases)
+    row = dict.fromkeys(MAY_BE_ABSENT) | vars(record)
+    row |= _scored(record, schema, extraction, sent, aliases)
     row |= {"question": record.question_id, "agent": record.arm.value}
     row |= {"transcript": record.transcript_path, "raw": record.raw_path}
     row |= {"governance_violations": audit.get("violation_count")}
@@ -176,7 +181,7 @@ def score_row(  # noqa: PLR0913, PLR0917
     if (violations := audit.get("violations")) is not None:
         kinds = gov04_kinds(Violation(**v) for v in violations)
         row["gov04_deprecated"], row["gov04_sandbox"] = kinds
-    return {column: _cell(row.get(column)) for column in SCORES_COLUMNS}
+    return {column: _cell(row[column]) for column in SCORES_COLUMNS}
 
 
 def write_scores(  # noqa: PLR0913
