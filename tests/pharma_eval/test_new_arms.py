@@ -73,6 +73,18 @@ def test_k_prompt_holds_only_the_served_knowledge() -> None:
     assert knowledge_snapshot() == knowledge_snapshot() == f"sha256:{digest}"
 
 
+@pytest.mark.parametrize(
+    "path", sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json")), ids=lambda p: p.name
+)
+def test_every_reference_file_reaches_k_after_the_yaml(path: Path) -> None:
+    """Its header follows the last YAML file's, and its section is the whole file."""
+    text, last_yaml = knowledge_text(), max(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
+    head, _, rest = text.partition(f"\n\n# {path.name}\n")
+    assert f"# {last_yaml.name}\n" in head and text in system_prompt("knowledge")
+    data = yaml.safe_load(rest.split("\n\n# ")[0])
+    assert data == json.loads(path.read_text())
+
+
 def test_k_run_sql_refuses_the_semantic_catalog(ctx: ToolContext) -> None:
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     arms = load_arms_config(ARMS_YAML)

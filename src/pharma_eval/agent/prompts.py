@@ -11,8 +11,9 @@ Changes from the original:
 - Arm N drops the sentence about saving answers to memory unless memory writes are
   turned on, so replicates cannot read each other's answers.
 
-Arm K's prompt is arm W's with the shared knowledge files after the tool paragraph,
-less implementation notes, auditor flags and the items a layer does not serve yet.
+Arm K's prompt is arm W's with the shared knowledge and reference files after the
+tool paragraph, less implementation notes, auditor flags and the items a layer does
+not serve yet.
 """
 
 from __future__ import annotations
@@ -89,14 +90,19 @@ def _served(value: object, sections: tuple[str, ...] = ()) -> object:
 def _served_file(path: Path) -> str:
     """The file as K sees it. An item's section is its top key or the file stem."""
     data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
-    served = {top: _served(v, (top, path.stem)) for top, v in data.items()}
+    if isinstance(data, list):
+        served: object = _served(data, (path.stem,))
+    else:
+        served = {top: _served(v, (top, path.stem)) for top, v in data.items()}
     body = yaml.safe_dump(served, sort_keys=False, width=1 << 30, allow_unicode=True)
     return f"# {path.name}\n{body.rstrip()}"
 
 
 def knowledge_text() -> str:
-    """Every shared knowledge file as arm K's prompt carries it."""
-    return "\n\n".join(map(_served_file, sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))))
+    """Every shared knowledge file, then every reference file, as K's prompt has it."""
+    yaml_files = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
+    reference = sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json"))
+    return "\n\n".join(map(_served_file, yaml_files + reference))
 
 
 def knowledge_snapshot() -> str:

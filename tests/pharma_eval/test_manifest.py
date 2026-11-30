@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from pharma_eval import bench
+from pharma_eval.agent import prompts
 from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.manifest import (
     Manifest,
@@ -33,6 +34,8 @@ MANIFEST = {
     "genie_space_id": SPACE,
     "holdout_dir": "/sealed/holdout",
     "holdout_sha256": "b" * 64,
+    "knowledge_snapshot": "sha256:" + "c" * 64,
+    "knowledge_chars": 1,
 }
 HARNESS = HarnessConfig(**SETUP)
 
@@ -50,7 +53,7 @@ def _git(repo: Path, *args: str) -> None:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A committed repo with docs/ and an ignored folder, and a holdout beside it."""
     tree = {"src/a.py": "a", "docs/plan.md": "p", ".gitignore": "ignored/\n"}
     repo = _files(tmp_path / "repo", tree)
@@ -58,6 +61,8 @@ def repo(tmp_path: Path) -> Path:
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "tip")
     _files(tmp_path / "holdout", HOLDOUT)
+    knowledge = _files(tmp_path / "knowledge", {"k.yaml": "k: 1"})
+    monkeypatch.setattr(prompts, "REPO_KNOWLEDGE_DIR", knowledge)
     return repo
 
 
@@ -115,6 +120,8 @@ def test_holdout_hash_covers_each_path_and_its_bytes(
         ({}, replace(HARNESS, max_turns=30), SPACE, "run_setup.max_turns"),
         ({}, HARNESS, "space-2", "genie_space_id"),
         ({"holdout/keys/H1.yaml": "k2"}, HARNESS, SPACE, "holdout_sha256"),
+        ({"knowledge/k.yaml": "k: 2"}, HARNESS, SPACE, "knowledge_snapshot differs"),
+        ({"knowledge/k.yaml": "k: 10"}, HARNESS, SPACE, "knowledge_chars differs"),
         ({"repo/src/a.py": "b"}, HARNESS, SPACE, "src/a.py differs from commit"),
         ({"repo/src/new.py": ""}, HARNESS, SPACE, "src/new.py differs from commit"),
         ({"repo/docs/plan.md": "", "repo/docs/new.md": ""}, HARNESS, SPACE, None),
