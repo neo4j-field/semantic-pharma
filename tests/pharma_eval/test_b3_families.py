@@ -64,9 +64,9 @@ METHOD += [(LENIENT, dict.fromkeys("WKTN", ZERO), "A3", FRAGILE)]
 def test_family_a(lenient: Values, strict: Values | None, row: str, want: str) -> None:
     pairs = zip(_rows(lenient), _rows(strict or lenient), strict=True)
     got = _cells([r | {"strict": s["strict"]} for r, s in pairs])
-    tested = [PREREG[i] for i, c in got.items() if c[7] != "-"]
-    gaps = [np.mean(lenient[a], 1) - np.mean(lenient[b], 1) for a, b in tested]
-    want_p = [f"{p:.4f}" for p in holm([report._p(g) for g in gaps])]
+    tested = [f for f in family_rows({*lenient}) if got[f.id][7] != "-"]
+    gaps = [np.mean(lenient[f.a], 1) - np.mean(lenient[f.b], 1) for f in tested]
+    want_p = [f"{p:.4f}" for p in holm(list(map(report._p, tested, gaps)))]
     assert [c[7] for c in got.values() if c[7] != "-"] == want_p  # lenient p only
     assert got[row][8] == want
 

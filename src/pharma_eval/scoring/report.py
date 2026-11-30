@@ -407,8 +407,9 @@ def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
     return gap, [[v for q in both for v in got[x, q]] for x in (f.a, f.b)]
 
 
-def _p(gap: np.ndarray) -> float:
-    return min(1.0, 2 * float(min(np.mean((b := _boots(gap)) <= 0), np.mean(b >= 0))))
+def _p(f: FamilyRow, gap: np.ndarray) -> float:
+    lo, hi = np.mean((b := _boots(gap)) <= 0), np.mean(b >= 0)
+    return min(1.0, 2 * float(min(lo, hi)))  # one-sided: float(lo) if f.b == W
 
 
 def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
@@ -420,12 +421,11 @@ def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
 
 
 def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
-    """A tested row's p, Holm p h, outcome, and its strict test outside Holm's step."""
-    s = _paired(rows, replace(f, column="strict"))[0]
-    strict, out = _outcome(f, s, sp := _p(s)), _outcome(f, gap, h)
+    s = _paired(rows, replace(f, column="strict"))[0]  # strict is outside Holm's step
+    strict, out = _outcome(f, s, sp := _p(f, s)), _outcome(f, gap, h)
     out += ", not robust to strict scoring" * (out[0] in "pd" and out != strict)
     note = f"Strict, outside Holm's correction: {strict}, p {sp:.4f}."
-    return [f"{_p(gap):.4f}", f"{h:.4f}", out, note]
+    return [f"{_p(f, gap):.4f}", f"{h:.4f}", out, note]
 
 
 def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
@@ -436,7 +436,7 @@ def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str
     found = family_rows(arms := {r["agent"] for r in got})
     pairs = {f: _paired(kept if f.id[0] == "B" else got, f) for f in found}
     tested = [f for f in found if f.id[0] == "A" and {f.a, f.b} <= {*"WKTN"} <= arms]
-    held = dict(zip(tested, holm([_p(pairs[f][0]) for f in tested]), strict=True))
+    held = dict(zip(tested, holm([_p(f, pairs[f][0]) for f in tested]), strict=True))
     body: list[list[Any]] = []
     for f, (gap, v) in pairs.items():
         test = _test(got, f, gap, held[f]) if f in held else ["-", "-", OUTSIDE]
