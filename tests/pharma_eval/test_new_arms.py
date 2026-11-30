@@ -82,7 +82,7 @@ def test_every_reference_file_reaches_k_after_the_yaml(path: Path) -> None:
     head, _, rest = text.partition(f"\n\n# {path.name}\n")
     assert f"# {last_yaml.name}\n" in head and text in system_prompt("knowledge")
     data = yaml.safe_load(rest.split("\n\n# ")[0])
-    assert data == json.loads(path.read_text()), f"K's text has {len(text)} chars"
+    assert data == json.loads(path.read_text())
 
 
 def test_k_run_sql_refuses_the_semantic_catalog(ctx: ToolContext) -> None:
