@@ -40,6 +40,7 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
   strict per 1k billed tokens and per dollar; wasted work; r1 and r2 consistency;
   platform cost from compute_usd; metadata precision.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
+- B3 only: the families resample inside skill groups and end with D - N by group.
 - B3 only, after the families: the extractor check, per arm the blind reader's wrong
   verdicts on the sampled runs and the failed quotes over all runs.
 - Disclosures: the policy break rate misses a run that computes, then declines.
@@ -184,6 +185,13 @@ CHECKED = f"A blind reader checked each run in {scores.SAMPLE_FILE}. The error r
 CHECKED += "is wrong over sampled. Failed quotes count over all the arm's runs."
 CHECK_HEAD = ["arm", "sampled runs", "wrong verdicts", "error rate", "failed quotes"]
 NOT_CHECKED = "not checked"
+SkillGroup = Literal["raw-schema", "Graph", "Databricks"]
+SKILL_GROUPS: tuple[SkillGroup, ...] = get_args(SkillGroup)
+SMALL_GROUP = 5  # a group with fewer questions makes every B3 row resample unstratified
+STRATUM = "stratum"  # the row key families adds: the question's skill group, or ""
+GROUP_HEAD = ["group", "questions", "D - N mean [95 percent range]", "notes"]
+GROUP_NOTE = "descriptive, about 30 per group, not tested"
+NOT_COMPUTED = f"not computed, a group has fewer than {SMALL_GROUP} questions"
 
 
 @dataclass(frozen=True)
@@ -196,9 +204,20 @@ class Estimate:
         return f"{self.mean:.3f} [{self.low:.3f}, {self.high:.3f}]"
 
 
-def _boots(values: np.ndarray) -> np.ndarray:
-    idx = np.random.default_rng(SEED).integers(0, values.size, (N_BOOT, values.size))
-    return np.asarray(values[idx].mean(axis=1))
+def _draw(strata: np.ndarray) -> np.ndarray:
+    """The resampled positions, one row per resample. Each column draws from the
+    positions of its own stratum, so each resample keeps every stratum's count. The
+    strata draw in sorted order from one generator."""
+    rng, idx = np.random.default_rng(SEED), np.empty((N_BOOT, strata.size), dtype=int)
+    for stratum in np.unique(strata):
+        at = np.flatnonzero(strata == stratum)
+        idx[:, at] = at[rng.integers(0, at.size, (N_BOOT, at.size))]
+    return idx
+
+
+def _boots(values: np.ndarray, strata: np.ndarray | None = None) -> np.ndarray:
+    flat = np.zeros(values.size) if strata is None else strata
+    return np.asarray(values[_draw(flat)].mean(axis=1))
 
 
 def _estimate(values: np.ndarray, boots: np.ndarray, level: float = 0.95) -> Estimate:
@@ -206,8 +225,8 @@ def _estimate(values: np.ndarray, boots: np.ndarray, level: float = 0.95) -> Est
     return Estimate(float(values.mean()), float(low), float(high))
 
 
-def _ci(values: np.ndarray) -> str:
-    return _estimate(values, _boots(values)).cell()
+def _ci(values: np.ndarray, strata: np.ndarray | None = None) -> str:
+    return _estimate(values, _boots(values, strata)).cell()
 
 
 def holm(pvalues: Sequence[float]) -> list[float]:
@@ -223,7 +242,8 @@ def is_true(value: Any) -> bool:
 
 
 class Tags(BaseModel, strict=True):
-    """A cross-source question's skill starts with C. tool_shaped may be null."""
+    """A cross-source question's skill starts with C. tool_shaped may be null. A B2
+    question file has no skill_group."""
 
     w_answerable: bool
     skill: str
@@ -232,6 +252,7 @@ class Tags(BaseModel, strict=True):
     tool_shaped: bool | None
     author: Literal["GPT", "Claude"]
     answer_schema: tuple[Fact, ...] = Field(min_length=1, strict=False)
+    skill_group: SkillGroup | None = None
 
 
 FLAG = {None: "not tagged", True: "true", False: "false"}
@@ -403,8 +424,12 @@ def family_rows() -> list[FamilyRow]:
     return [FamilyRow(i, COLUMN[m], *map(Arm, p)) for i, m, p in split]
 
 
-def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
-    """The gap per question both arms have a set value on, and per arm those values."""
+Paired = tuple[np.ndarray, list[list[float]], np.ndarray]
+
+
+def _paired(rows: Rows, f: FamilyRow) -> Paired:
+    """The gap per question both arms have a set value on, per arm those values, and
+    per question its stratum."""
     got: dict[tuple[str, str], list[float]] = defaultdict(list)
     read: Callable[[str], float] = is_true if f.column in EVENTS else float
     for r in rows:
@@ -412,11 +437,14 @@ def _paired(rows: Rows, f: FamilyRow) -> tuple[np.ndarray, list[list[float]]]:
             got[r["agent"], r["question"]].append(float(read(r[f.column])))
     both = sorted({q for _, q in got if (f.a, q) in got and (f.b, q) in got})
     gap = np.array([np.mean(got[f.a, q]) - np.mean(got[f.b, q]) for q in both])
-    return gap, [[v for q in both for v in got[x, q]] for x in (f.a, f.b)]
+    strata = {r["question"]: r[STRATUM] for r in rows}
+    values = [[v for q in both for v in got[x, q]] for x in (f.a, f.b)]
+    return gap, values, np.array([strata[q] for q in both])
 
 
-def _p(gap: np.ndarray) -> float:
-    return min(1.0, 2 * float(min(np.mean((b := _boots(gap)) <= 0), np.mean(b >= 0))))
+def _p(gap: np.ndarray, strata: np.ndarray) -> float:
+    b = _boots(gap, strata)
+    return min(1.0, 2 * float(min(np.mean(b <= 0), np.mean(b >= 0))))
 
 
 def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
@@ -426,32 +454,57 @@ def _outcome(f: FamilyRow, gap: np.ndarray, p: float) -> str:
     return "fails" if wrong else won if p < ALPHA else "no difference shown"
 
 
-def _test(rows: Rows, f: FamilyRow, gap: np.ndarray, h: float) -> list[str]:
-    s = _paired(rows, replace(f, column="strict"))[0]  # strict is outside Holm's step
-    strict, out = _outcome(f, s, sp := _p(s)), _outcome(f, gap, h)
+def _test(rows: Rows, f: FamilyRow, h: float) -> list[str]:
+    gap, _, at = _paired(rows, f)
+    s, _, st = _paired(rows, replace(f, column="strict"))  # outside Holm's step
+    strict, out = _outcome(f, s, sp := _p(s, st)), _outcome(f, gap, h)
     out += ", not robust to strict scoring" * (out[0] in "pd" and out != strict)
     note = f"Strict, outside Holm's correction: {strict}, p {sp:.4f}."
-    return [f"{_p(gap):.4f}", f"{h:.4f}", out, note]
+    return [f"{_p(gap, at):.4f}", f"{h:.4f}", out, note]
 
 
-def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str]:
-    """The B3 rows. metrics maps a run id to its peak context and priced total."""
+def _group_rows(a4: Paired, flat: bool) -> list[list[Any]]:
+    """Per skill group, its A4 pairs and their D - N, from its slice of A4's draw."""
+    gap, _, strata = a4
+    if flat:
+        return [[g, "-", NOT_COMPUTED, GROUP_NOTE] for g in SKILL_GROUPS]
+    idx, body = _draw(strata), list[list[Any]]()
+    for g in SKILL_GROUPS:
+        at = strata == g
+        cell = _estimate(gap[at], gap[idx[:, at]].mean(axis=1)).cell()
+        body.append([g, int(at.sum()), cell, GROUP_NOTE])
+    return body
+
+
+def families(
+    rows: Rows, metrics: Mapping[str, tuple[float, float]], groups: Mapping[str, str]
+) -> list[str]:
+    """The B3 rows. metrics maps a run id to its peak context and priced total, and
+    groups maps every question in the folder to its skill group. Each row resamples
+    inside the skill groups, unless a group is small."""
     m = {i: {"context": str(c), MEDIANS[1]: str(k)} for i, (c, k) in metrics.items()}
-    got = [{**r, **m[r["run_id"]]} for r in rows]
+    flat = min(Counter(groups.values())[g] for g in SKILL_GROUPS) < SMALL_GROUP
+    got = [
+        {**r, **m[r["run_id"]], STRATUM: "" if flat else groups[r["question"]]}
+        for r in rows
+    ]
     kept = [r for r in got if r["failure"] != FAILURES[0]]
     pairs = {f: _paired(kept if f.column in MEDIANS else got, f) for f in family_rows()}
     tested, arms = [f for f in pairs if f.id != "-"], sorted({r["agent"] for r in got})
-    held = dict(zip(tested, holm([_p(pairs[f][0]) for f in tested]), strict=True))
+    raw = [_p(pairs[f][0], pairs[f][2]) for f in tested]
+    held = dict(zip(tested, holm(raw), strict=True))
+    w_all = [r[COLUMN["L"]] for r in got if r["agent"] == Arm.WAREHOUSE]
+    ceiling = [float(v) for v in w_all if v]  # W's every question, not one row's pairs
     body: list[list[Any]] = []
-    for f, (gap, v) in pairs.items():
-        test = _test(got, f, gap, held[f]) if f in held else ["-", "-", OUTSIDE]
+    for f, (gap, v, at) in pairs.items():
+        test = _test(got, f, held[f]) if f in held else ["-", "-", OUTSIDE]
         runs = f"{f.a} {len(v[0])}, {f.b} {len(v[1])}"
         events = f"Events: {f.a} {sum(v[0]):g}, {f.b} {sum(v[1]):g}."
         aim = f.id in ("A1", "A2", "A3")  # the directional rows, against W
-        cap = AIMING.format(w := np.mean(v[1]), 1 - w) if aim else ""
+        cap = AIMING.format(w := np.mean(ceiling), 1 - w) if aim else ""
         cap += LIMITED * (aim and test[2] == "no difference shown")
         notes = [cap, events * (f.column in EVENTS), *test[3:]]
-        mean = _ci(gap) if gap.size else "-"
+        mean = _ci(gap, at) if gap.size else "-"
         cells = [f.id, f"{f.a} - {f.b}", f.column, gap.size, runs, mean, *test[:3]]
         body.append([*cells, "; ".join(n for n in notes if n)])
     lines = ["", "## B3 families", "", *_table(FAMILY_HEAD, body), ""]
@@ -460,16 +513,24 @@ def families(rows: Rows, metrics: Mapping[str, tuple[float, float]]) -> list[str
     for c in MEDIANS:
         values = [[float(r[c]) for r in kept if r["agent"] == a] for a in arms]
         medians.append([c, *(f"{np.median(x):.3f}" for x in values)])
-    return lines + _table(["measure", *arms], medians)
+    a4 = next(p for f, p in pairs.items() if f.id == "A4")
+    lines += [*_table(["measure", *arms], medians), "", "## D - N by skill group", ""]
+    return lines + _table(GROUP_HEAD, _group_rows(a4, flat))
 
 
-def b3_families(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
-    """The families and the extractor check for a folder with arm K, none for B2."""
+def b3_families(
+    d: Path, rows: Rows, prices: Mapping[str, Prices], tags: Mapping[str, Tags]
+) -> list[str]:
+    """The families and the extractor check for a folder with arm K, none for B2.
+    Every question of a B3 folder needs its skill group."""
     if Arm.KNOWLEDGE not in {r["agent"] for r in rows}:
         return []
+    groups = {q: g for q, t in tags.items() if (g := t.skill_group) is not None}
+    if bare := sorted(tags.keys() - groups.keys()):
+        raise ConfigError(f"questions {bare} have no skill_group")
     priced = _priced(d, rows, prices).items()
     metrics = {i: (c.peak_context, k.total) for i, (_, c, k) in priced}
-    return families(rows, metrics) + extractor_check(d, rows)
+    return families(rows, metrics, groups) + extractor_check(d, rows)
 
 
 class CheckVerdict(BaseModel, frozen=True, extra="forbid"):

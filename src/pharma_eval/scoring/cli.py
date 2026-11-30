@@ -198,7 +198,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
     tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows)]
     prices = context.price_tables(common.DEFAULT_CONFIG)
-    tail += [*report.table_25(d, rows, prices), *report.b3_families(d, rows, prices)]
+    tail += [*report.table_25(d, rows, prices)]
+    tail += report.b3_families(d, rows, prices, tags)
     tail += [*go, ""]
     text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")

@@ -375,16 +375,22 @@ Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 
 
 def _report_args(
-    d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
+    d: Path,
+    strict: Strict,
+    phase: str = "p0",
+    edit: Edit = lambda r, x: (r, x),
+    bare: Iterable[str] = (),
 ) -> list[str]:
-    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
+    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited.
+    The question files of the bare questions have no skill_group."""
     with (d / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
         writer.writerows(_rows(strict))
     (schemas := d / "h/schemas").mkdir(parents=True)
     for i, qid in enumerate(QIDS):
-        doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
+        drop = {"skill_group"} if qid in bare else None
+        doc = TAGS[qid].model_dump(mode="json", exclude=drop) | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
     (d / "m.json").write_text("{}")
     one = {"name": phase, "sections": ["a", "b"], "questions": ["Q1", "Q2"], "seed": 7}
