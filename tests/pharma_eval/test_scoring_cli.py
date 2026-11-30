@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import question_tags
-from pharma_eval.scoring.scores import SAMPLE_FILE, read_jsonl, write_jsonl
+from pharma_eval.scoring.scores import CHECK_SHEET, SAMPLE_FILE, read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
@@ -211,6 +213,41 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     assert score_main(["extract", *args.split(), str(second)]) == EXIT_OK
     assert (read_jsonl(second / SAMPLE_FILE), len(llm.requests)) == (drawn, calls)
     assert read_jsonl(second / "extract.jsonl") == before
+
+
+TOOLED = [
+    replace(_sampled(a, 1, i), final_answer=f"Via get_context: {ANSWER}")
+    for i, a in enumerate("WNW")
+]
+HIDDEN: dict[str, Callable[[RunRecord], str]] = {"run id": lambda r: r.run_id}
+HIDDEN |= {"arm": lambda r: f'"{r.arm.value}"', "question id": lambda r: r.question_id}
+HIDDEN["tool name"] = lambda _: "get_context"
+
+
+@pytest.mark.parametrize("hidden", HIDDEN.values(), ids=list(HIDDEN))
+def test_check_sheet_shows_each_sampled_answer_blind(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hidden: Callable[[RunRecord], str],
+) -> None:
+    """One row per sampled run, by item, with the scrubbed answer and no arm trace."""
+    monkeypatch.chdir(root)
+    for record in TOOLED:
+        append_run(tmp_path / "runs.jsonl", record)
+    drawn = TOOLED[:2]  # the third run is not sampled
+    write_jsonl(
+        tmp_path / SAMPLE_FILE, [SONNET_ROW | {"run_id": r.run_id} for r in drawn]
+    )
+    schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in TOOLED})
+    args = ["check-sheet", "--results-dir", str(tmp_path), *_hashed(schemas)]
+    assert score_main(args) == EXIT_OK
+    lines = (tmp_path / CHECK_SHEET).read_text().splitlines()
+    facts = [{"name": "units", "prompt": "How many?", "value": 4217}]
+    want = [{"item": sha256(r.run_id.encode()).hexdigest()[:12]} for r in drawn]
+    want = [w | {"answer": f"Via [tool]: {ANSWER}", "facts": facts} for w in want]
+    assert [json.loads(line) for line in lines] == sorted(want, key=lambda w: w["item"])
+    assert not [r.run_id for r in TOOLED for line in lines if hidden(r) in line]
 
 
 def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None:

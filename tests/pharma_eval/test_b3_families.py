@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,10 +9,12 @@ import numpy as np
 import pytest
 from pytest import MonkeyPatch
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import SCORES_COLUMNS
 from pharma_eval.scoring import report
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import OUTSIDE, Rows, families, family_rows, holm
+from pharma_eval.scoring.scores import CHECK_FILE, SAMPLE_FILE, check_item, write_jsonl
 
 from .test_scores_report import CALM, PAIRS, _report_args
 
@@ -114,4 +117,43 @@ def test_report_adds_the_families_only_for_arm_k(
     priced = lambda _d, rows, _p: {r["run_id"]: (0, one, one) for r in rows}  # noqa: E731
     monkeypatch.setattr(report, "_priced", priced)
     score_main(_report_args(tmp_path, CALM | dict.fromkeys(extra, PAIRS)))
-    assert ("## B3 families" in (tmp_path / "report.md").read_text()) == shown
+    text = (tmp_path / "report.md").read_text()
+    assert ("## B3 families" in text, "## Extractor check" in text) == (shown, shown)
+
+
+GOOD = "item,verdict\na,right\nb,wrong\n"
+VERDICT_FILES = [(GOOD, ""), (GOOD + "c,right\n", r"unknown items \['c'\]")]
+VERDICT_FILES += [(GOOD.replace("wrong", "unsure"), "a right or wrong verdict")]
+VERDICT_FILES += [(GOOD[:-8], r"items \['b'\] have no verdict")]
+
+
+@pytest.mark.parametrize(("text", "error"), VERDICT_FILES)
+def test_verdicts_cover_each_sampled_item(
+    tmp_path: Path, text: str, error: str
+) -> None:
+    (path := tmp_path / CHECK_FILE).write_text(text)
+    with pytest.raises(ConfigError, match=error) if error else nullcontext():
+        assert report.read_verdicts(path, ["a", "b"]) == {"a": False, "b": True}
+
+
+NOT = "not checked | not checked"
+CHECKED = [
+    ({"W0r0": "wrong", "W1r0": "right", "K0r0": "right"}, ["0 | 0.000", "1 | 0.500"])
+]
+CHECKED += [({}, [NOT, NOT])]
+
+
+@pytest.mark.parametrize(("verdicts", "cells"), CHECKED)
+def test_extractor_check_table(
+    tmp_path: Path, verdicts: dict[str, str], cells: list[str]
+) -> None:
+    """Failed quotes sum over every run of the arm; an empty cell counts 0."""
+    rows = _rows(dict(W=[[1], [0]], K=[[2], [""]]), "failed_quotes")
+    write_jsonl(
+        tmp_path / SAMPLE_FILE, [{"run_id": i} for i in ("W0r0", "W1r0", "K0r0")]
+    )
+    lines = [f"{check_item(i)},{v}\n" for i, v in verdicts.items()]
+    if verdicts:
+        (tmp_path / CHECK_FILE).write_text("item,verdict\n" + "".join(lines))
+    got = report.extractor_check(tmp_path, rows)
+    assert got[-2:] == [f"| K | 1 | {cells[0]} | 2 |", f"| W | 2 | {cells[1]} | 1 |"]
