@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Generator, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -37,9 +38,9 @@ import httpx2
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
+from pharma_eval.agent.gateway import SDK_HEADERS_ENV, _env_hidden
 from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
-from pharma_eval.agent.gateway import SDK_HEADERS_ENV, _env_hidden
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError
 from pharma_eval.agent.gateway import _bare_host as _bare_host
 from pharma_eval.agent.infra import is_infra_failure
@@ -56,6 +57,10 @@ PAYLOAD_TOO_LARGE = 413
 CONTEXT_TOO_LONG_STATUSES = frozenset({400, PAYLOAD_TOO_LARGE})
 PROMPT_TOO_LONG = "prompt is too long"
 CACHE_USAGE_FIELDS = ("cache_read_input_tokens", "cache_creation_input_tokens")
+
+# The environment the SDK would read for its headers, host and bearer token. The
+# direct client hides them while it builds, and reads only its key.
+DIRECT_HIDDEN_ENV = (SDK_HEADERS_ENV, "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
 
 REDACTED = "<redacted>"
 SECRET_HEADERS = frozenset({"authorization", "proxy-authorization", "x-api-key"})
@@ -143,6 +148,25 @@ class _RequestCapturedError(Exception):
     def __init__(self, request: httpx2.Request) -> None:
         super().__init__("dry run: request not sent")
         self.request = request
+
+
+def _capture(request: httpx2.Request) -> httpx2.Response:
+    raise _RequestCapturedError(request)
+
+
+def _direct_sdk(transport: httpx2.BaseTransport | None, max_retries: int) -> Any:
+    """An anthropic.Anthropic client for the SDK's own host and key. The shell's
+    headers, host and bearer token are hidden while it builds, so none reach it."""
+    import anthropic
+
+    http_kwargs = {} if transport is None else {"transport": transport}
+    with ExitStack() as hidden:
+        for name in DIRECT_HIDDEN_ENV:
+            hidden.enter_context(_env_hidden(name))
+        return anthropic.Anthropic(
+            http_client=anthropic.DefaultHttpxClient(**http_kwargs),
+            max_retries=max_retries,
+        )
 
 
 @dataclass(frozen=True)
@@ -239,25 +263,29 @@ class AnthropicMessagesClient:
     ) -> AnthropicMessagesClient:
         """A client for the Anthropic API at the SDK's own host.
 
-        The SDK reads its key from the environment itself. The requests carry no
+        The SDK reads its key from the environment itself. It builds one request
+        that never leaves the process first, so a missing key raises
+        LLMRequestError here with the SDK's own error. The requests carry no
         Databricks tags. transport, when given, carries every request.
         """
-        import anthropic
 
-        http_kwargs = {} if transport is None else {"transport": transport}
-        with _env_hidden(SDK_HEADERS_ENV):
-            client = anthropic.Anthropic(
-                http_client=anthropic.DefaultHttpxClient(**http_kwargs),
-                max_retries=max_retries,
+        def build(
+            sdk_transport: httpx2.BaseTransport | None, retries: int
+        ) -> AnthropicMessagesClient:
+            return cls(
+                model=model,
+                max_tokens=max_tokens,
+                effort=effort,
+                thinking_display=thinking_display,
+                client=_direct_sdk(sdk_transport, retries),
+                send_tags=False,
             )
-        return cls(
-            model=model,
-            max_tokens=max_tokens,
-            effort=effort,
-            thinking_display=thinking_display,
-            client=client,
-            send_tags=False,
-        )
+
+        try:
+            build(httpx2.MockTransport(_capture), 0).preview(system="", messages=[])
+        except TypeError as exc:
+            raise LLMRequestError(f"the Anthropic SDK cannot sign in: {exc}") from exc
+        return build(transport, max_retries)
 
     def request_kwargs(
         self,
@@ -413,12 +441,8 @@ class AnthropicMessagesClient:
     ) -> AnthropicMessagesClient:
         """A client whose requests stop before they leave the process. It never
         signs in."""
-
-        def capture(request: httpx2.Request) -> httpx2.Response:
-            raise _RequestCapturedError(request)
-
         client = gateway.sdk_client(
-            _PreviewAuth(), max_retries=0, transport=httpx2.MockTransport(capture)
+            _PreviewAuth(), max_retries=0, transport=httpx2.MockTransport(_capture)
         )
         return cls(
             model=model,
