@@ -390,6 +390,15 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **S4:** The control rows' label, and that W's control rerun is expected to fall below 1.
   - **NITs:** N1 is the design file's stale L92 cite. N2 is one term, skill group or skill stratum. N3 is B2's single-run spread, 0.324.
   - **The lead's actions:** The `b3-families` builder was told at 00:41Z that the A1 to A3 p is pending olliz's pick. It adds no second p formula and uses the two-sided p with the sign rule for now. Switching A1 to A3 to (a) is a one-line change, and its report names that line. S1 to S4 and N1 to N3 wait for olliz. If olliz rules in time, they fold as pre-registration 1.6, docs only, before 02:00Z.
+- 2026-11-30T00:46Z **FOR TOQ: pre-registration 1.6 is at `f449972970c2c2b663ed4896456f70bb0834f110`**, docs only. It folds in olliz's rulings of about 01:05Z on seq's re-check:
+  - **M1, option (b):** A1 to A3 are directional rows, in olliz's L151 wording. They use the two-sided p with the sign rule, and 3.48 holds for all 6 rows. `b3-families` needs no change, and its builder was told at 00:46Z.
+  - **S1:** The order is: the W-miss check, the second hash, the scored and control draws, the control key check, then the control hash. seq's sentence is in. A replacement comes from the same "control" stream, in draw order.
+  - **S2:** The spreads are fixed at 0.226, 0.232 and 0.324, beside 0.28 and 0.45. At 0.324, 60 questions detect about 0.15. The gaps are recomputed at the real n, and W's trial runs are not a spread source. N3 is folded in here.
+  - **S3:** s is the misses after the check over the questions left after its drops. A second round is likely. It is a possible line in the design file's run table, with its own go, outside the 795 runs.
+  - **S4:** The control label is "on questions W got right in the trial", with the regression line.
+  - **N1:** The design file cites the pre-registration's "seq's review" rule, now at L133, and the check's scope names the 15 control keys.
+  - **N2:** "Skill group" is the one term. "Stratum" is defined once, at the draw.
+  - **Next:** seq re-checks the fold if free before 02:00Z, or first thing next session.
 - 2026-11-30T00:21Z **FOR TOQ: seq's re-check of `23fd30fb` and `73698c45`**, in scratch `seq-recheck-v14-0030.md`, relayed by toq:
   - **Pre-registration 1.4:** READY. Two NITs wait, N1 at L109 and N2 at the L35 slot.
   - **The diagnosis:** READY.
