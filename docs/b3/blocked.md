@@ -61,6 +61,10 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 
 ## Open
 
+None.
+
+## Closed
+
 - **BLK-6, 2026-11-30T17:09Z, editing pinned files: the guard refuses the question author and the key checker, so calibration cannot be written or keyed.**
   - **What happened:** The lead started a `question-author` run at 17:08Z with the `kq-1.md` brief. The guard hook refused all 5 of its calls, Read, Write and Bash, with "agent type 'question-author' is not one of builder, reviewer". It wrote nothing. The sealed area `semantic-pharma-b3-sealed` still does not exist.
   - **Why:** `.claude/hooks/guard_rules.py:191` sets `AGENT_TYPES = ISOLATED`, the builder and the reviewer only, with the comment "The b3 guard refuses the B2 benchmark agents, so only these may run". The file already defines `AUTHORS = {"question-author", "key-checker"}` at L188 and has author rules for reads, writes and git at L1202 to L1522. Only that gate leaves them out. The key checker is refused the same way.
@@ -68,8 +72,7 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
   - **Needs, toq's call:** Either let the two author types run, or give another route for O7's calibration questions and keys. The smallest change the lead sees is `AGENT_TYPES = ISOLATED | AUTHORS` at L191, with its comment, plus the new pin hash in `docs/b3/approval.md` and any guard test that checks the set. Both files are pinned, so the lead does not edit them. The settings already allow the author's exact `duck.py` command, its `check_questions.py` command and the sealed area.
   - **What waits:** Calibration authoring and keying, the rest of O7. Pre-registration 2 waits only on seq's diff check of draft 2.1.
   - **2026-11-30T17:27Z, toq:** BLK-6 is the user's, because it is a guard change. toq logged it in the plan's section 8 in `935a9a31`, with option (a), the one-line `AGENT_TYPES` change, recommended. The lead starts no author or key checker until the user answers. seq found pre-registration 2 READY, so it no longer waits.
-
-## Closed
+  - **Closed, 2026-11-30T19:00Z:** The user chose option (a) in a dialog in toq's session at about 18:50Z, recorded in `docs/b3/approval.md`. toq's `50616fcf` sets `AGENT_TYPES = ISOLATED | AUTHORS`, re-pins `guard_rules.py` and adds guard test cases. The lead starts the calibration author.
 
 - **BLK-5, 2026-11-29T15:53Z, olliz go before merge (lead's own rule, not a hard limit): `op/b3-eval-budget` loosens the merge gate.** `scripts/b2/fast_checks.py` is not pinned, and `docs/b3/approval.md` has no budget rows. So the lead rules this change itself and holds the merge for olliz's go, as if the file were pinned, because the lead is loosening its own gate.
   - **The problem:** Package `eval` stands at 7942 source and 7273 test lines, against budgets of 3400 and 2300. The ratchet therefore fails any net line in `eval`.
