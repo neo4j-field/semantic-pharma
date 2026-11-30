@@ -985,14 +985,13 @@ def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
     _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])
 
 
-B3 = {"KQ": ("dev", 10), "PQ": ("eval", 30)}
 GROUP = "skill_group: a KQ or PQ question has one, a CQ or GQ question has none"
 TRAP = {"key_status": "needs_trap", "current_output": {"total_units": 1}}
 
 
 def _b3q(folder: Path, qid: str, edit: str | dict[str, object] = "C1m1") -> None:
     """Write a B3 question in author/, its group set by its number."""
-    set_, per = B3[qid[:2]]
+    set_, per = check_questions.B3_SETS[qid[:2]]
     group = check_questions.GROUPS[(int(qid[2:]) - 1) // per]
     changes = _spec(edit) if isinstance(edit, str) else _spec("C1m1") | edit
     _question(folder, "author", qid, **({"set": set_, "skill_group": group} | changes))
@@ -1004,7 +1003,7 @@ def _b3(folder: Path, prefix: str) -> None:
     (folder / "keycheck" / "keys" / "GQ01.yaml").unlink()
     _half(folder, "author")
     _write(folder / "author" / "trap-notes.yaml", {})
-    for n in range(1, B3[prefix][1] * 3 + 1):
+    for n in range(1, check_questions.B3_SETS[prefix][1] * 3 + 1):
         _b3q(folder, f"{prefix}{n:02}")
     _write(folder / "keycheck" / "inbox" / "run-1.yaml", [f"{prefix}01"])
     _key(folder, f"{prefix}01")
