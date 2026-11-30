@@ -65,12 +65,30 @@ class Prices:
         return self
 
 
+class LLMRoute(StrEnum):
+    """Where the model calls go: the Databricks AI Gateway or the Anthropic API."""
+
+    GATEWAY = "gateway"
+    ANTHROPIC = "anthropic"
+
+
 @dataclass(frozen=True)
 class LLMSettings:
     """Where the model calls go. endpoint is the model name the Databricks AI
-    Gateway serves. harness.yaml model stays the name the results record."""
+    Gateway serves. The anthropic route sends harness.yaml model instead, which the
+    results record on both routes."""
 
     endpoint: str = "system.ai.claude-opus-5-5"
+    route: LLMRoute = LLMRoute.GATEWAY
+
+
+def _llm_settings(data: Mapping[str, Any]) -> LLMSettings:
+    settings = dict(data)
+    try:
+        route = LLMRoute(settings.pop("route", LLMRoute.GATEWAY))
+    except ValueError as exc:
+        raise ConfigError(f"llm.route must be gateway or anthropic: {exc}") from exc
+    return LLMSettings(route=route, **settings)
 
 
 @dataclass(frozen=True)
@@ -197,7 +215,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         max_turns=int(data.get("max_turns", 25)),
         max_tokens=int(data.get("max_tokens", 16000)),
         thinking_display=str(data.get("thinking_display", "summarized")),
-        llm=LLMSettings(**data.get("llm", {})),
+        llm=_llm_settings(data.get("llm", {})),
         prices=Prices(**prices, long_context=None if long is None else Prices(**long)),
         databricks=dict(data.get("databricks", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),

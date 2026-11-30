@@ -5,7 +5,9 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 - **How it started:** It began with the answer format contract, by toq's ruling of 2026-11-29T15:55Z, made at the user's request. The tuned arm D plan joined it at 16:22Z, by plan rev 7.
 - **What was added:** At 2026-11-29T19:28Z the lead added the arms, the model list, the question pool, power and size, and the tuned layer plan.
 - **The user's decisions, rev 10:** At about 20:35Z, in a dialog, the user set the main model to Sonnet and the weaker model to Haiku. The user also cut the arms to 5 and fixed the size at 60 questions. toq relayed the decisions, and the lead updated the Arms, Model list, Size and Cost sections at 20:36Z.
-- **Review status:** seq reviewed this file and the diagnosis at `5fd9132d`. The lead folded in seq's findings at 2026-11-30T00:01Z, with toq's ruling on DS8 and olliz's rulings on DS7 to DS9 of about 00:00Z. The pre-registration is fixed at version 1.3. It settles the three questions this file once left open for seq.
+- **Review status:** seq reviewed this file and the diagnosis at `5fd9132d`. The lead folded in seq's findings at 2026-11-30T00:01Z, with toq's ruling on DS8 and olliz's rulings on DS7 to DS9 of about 00:00Z. The pre-registration is fixed at version 1.4, which adds the W-miss check by olliz's GO of about 00:10Z. It settles the three questions this file once left open for seq.
+- **Pre-registration 1.5 governs:** At 2026-11-30T00:35Z the lead folded olliz's 5(a) into the Question pool, Power and size, and Cost sections, under the user's decisions of 2026-11-30 in `docs/b3/review-v2.md`. Elsewhere, this file still names the old families A to C, the readiness fallback and the k = 5 rule. Where it differs from pre-registration 1.5, the pre-registration wins: one tested family of 6 Sonnet gaps, no fallback, and every other row descriptive. The one-page rewrite in the next session replaces those lines.
+- **Pre-registration 1.7 governs:** At 2026-11-30T00:52Z the lead wrote pre-registration 1.7, from the user's three cuts and olliz's rulings of about 00:50Z and 01:10Z. Tuning moves to B4, Haiku leaves the benchmark, and the W screen is gone. Sonnet runs W, K, D and N once each on 90 scored questions, with D as B2's layer as deployed. That is 360 runs plus 30 calibration runs, about $84. Calibration guards against a ceiling, with a pass line of 12 of 30 after a key check on the misses, by olliz's acceptance of gogogo's C1 to C5 at about 01:20Z. A second calibration miss goes to the user. Every section below that names tuned D, untuned D, Haiku, the W trial, the draws, the control group, 60 questions or 180 candidates is superseded by 1.7. Its "What goes" section lists the removed rules. The one-page rewrite in the next session replaces those lines.
 
 ## Answer format contract
 
@@ -20,7 +22,7 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 
 - daz hand-sorted the B2 extracts on the 38 headline questions. Most strict-0 runs gave a right answer in a format the scorer rejects: W 16 of 25, D 16 of 21 and N 17 of 21.
 - `b2_D_GQ24_r1` and `b2_N_GQ24_r1` carry the same figures with the same sign, and they scored differently. daz lists GQ24 as a sign error against the key. Both answers carry that sign, so it does not explain why D scored 1 and N scored 0. See `docs/b3/b2-diagnosis.md`.
-- For B2's answers, the B2 report uses daz's lenient score, which replaces O-16. Backlog item 26 ports it onto `b3`. Its rules cover code-to-name aliases, digits-only keys, a fixed list of date formats, a rate tolerance of half a unit of the last stated digit with a 0.1 pp floor, and the first number after a digit-free lead-in.
+- For B2's answers, the B2 report uses daz's lenient score, which replaces O-16. Backlog item 26 ports it onto `b3`. Its rules cover code-to-name aliases, digits-only keys, a fixed list of date formats, a rate tolerance of half a unit of the last stated digit, capped at 0.05 pp, and the first number after a digit-free lead-in. For example, against a key of 12.38%, the answer "12.3%" fails, because its gap of 0.08 pp is over the 0.05 pp cap. This line follows the code, by olliz's triage of audit SHOULD 9, of about 00:45Z on 2026-11-30.
 
 **Both scores pre-registered:** By toq's ruling of 2026-11-29T16:01Z, the Phase 4 pre-registration fixes both the strict and the lenient score for every hypothesis. Lenient is strict OR lenient, so it never turns a pass into a fail. On B2, it flipped 48 runs from 0 to 1. On the 38 headline questions, the headline moved to W 0.882, D 0.934 and N 0.934.
 
@@ -71,7 +73,7 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 
 **Discriminating questions:**
 - **The rule:** Each candidate runs once on arm W in a trial on the main model, Sonnet. A candidate W gets right is dropped. W gets it right when `lenient_strict` is 1 on its trial run, as pre-registration L83-84 says. An F1 trial run is retried under B2 section 10, and the candidate is kept if it still fails. Only W's trial result is used, so the layer arms never shape the pool. The trial is a live step for "After B3".
-- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So every row against W is conditional on a pool selected by W, and the report labels each one. That covers A3, A4 and A5, B6, B7 and B8, and C1 to C4. It also covers B5, C1 and C3 when untuned D stands in for tuned D. The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the C1 to C4 label says that W's side of those rows is selected on the outcome they measure. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N and N minus K.
+- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So every row against W is conditional on a pool selected by W, and the report labels each one "on questions W missed in the trial". That covers A3, A4 and A5, B6, B7 and B8, and C1 to C4. It also covers B5, C1 and C3 when untuned D stands in for tuned D. The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the C1 to C4 label says that W's side of those rows is selected on the outcome they measure. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N and N minus K.
 - **B2 evidence:** W was right on both runs of 24 of 39 questions, and every arm got the same score on 32 of 39. A layer beat W on only 5. The authors' `w_answerable: false` tag did not predict a W miss, because W scored 0.538 on those 13.
 
 **Skill strata:** The three parts below are the pre-registration's skill strata. Each question belongs to one stratum, and the draw takes 20 scored questions from each, 60 in all. The candidate count per stratum fills the pre-registration's "Candidate pool hash, count and skill mix" slot at the candidate freeze.
@@ -94,34 +96,28 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 - **Disagreements:** A disagreement goes to seq. So does a key that an offline DuckDB check against the data rejects.
 - **B2 evidence:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. On GQ17, the cause was the extract prompt, not the key.
 
-**Candidates:** Each skill stratum holds ceil(25 / s) candidates at the candidate freeze, at least 60 and at most 80. s is W's per-run miss rate under `lenient_strict` on B2's 38 headline questions, computed offline from the B2 records before authoring starts. At s = 0.38, a stratum holds 66 candidates, with about a 90% chance of 20 survivors. This is olliz's ruling on seq's DS9, of about 00:00Z.
-- **Survival guess:** A run is a miss when `lenient_strict` is not 1, the trial's own rule. seq's 38% counts a question as missed when W missed at least one of its 2 runs, which overstates a single trial run's miss rate, so it is not used for s.
-- **The cap:** If s is below 0.31, the cap of 80 binds and the pool may come out short. The pre-registration's short-stratum rule then records the final n. A short stratum costs power only, never validity.
-- **No dry run:** There is no W dry run to calibrate s. It is a paid step and adds a stage.
-- **Other drops:** seq's ambiguity and key review covers all candidates, blind to the trial, and its drops are made at or before the candidate freeze, as pre-registration L92 says. The text-similarity drops, against B2's questions and the dev questions, are made at or before the candidate freeze too. The pre-registration has no slot for a drop after the trial, so a later drop would be a choice made after results are seen. Authors write enough that the count still holds after these drops.
+**Candidates:** Each skill stratum holds 60 candidates at the candidate freeze, 180 in all, by the user's decision 8 of 2026-11-30. Going past 60 per stratum is the user's call.
+- **s from B2:** s is W's per-run miss rate under `lenient_strict`. On B2's records it is 0.10, 7 of 70 W runs, by seq's re-check of about 00:21Z. At s = 0.10, 60 candidates give about 6 survivors per stratum, so the scored pool would come out near 18.
+- **The aim:** ceil(25 / s) is at most 60 only when s is about 0.42 or more. So the authors aim the pool at questions W misses.
+- **Calibration:** Before the full pool is written, W runs once on Sonnet on 30 new keyed dev questions, 10 per skill group, at about $6, by the user's decision 9. It needs the user's go when it comes. s is the misses after the W-miss check, divided by the questions left after its drops. The pass line is at least 13 misses of 30 pooled, s of at least 0.43, by olliz's mechanics of about 01:00Z. A group with 2 or fewer misses gets its brief aimed harder. On a miss, the authors revise the brief and one more round runs, with its own go. The pre-registration's Calibration section holds the full rule.
+- **The expected short pool:** If the aim is missed after the second round, the pool is still written at 60 per stratum. The expected scored pool is then about 60 × s per stratum, capped at 20, and the pre-registration's short-stratum rule records the final n. A short stratum costs power only, never validity.
+- **No extra margin:** The W-miss check's drops get no extra margin factor, by olliz's follow-up GO of about 00:10Z.
+- **Survival guess:** A run is a miss when `lenient_strict` is not 1, the trial's own rule.
+- **Other drops:** seq's ambiguity and key review covers all candidates, blind to the trial, and its drops are made at or before the candidate freeze, as the pre-registration's "seq's review" rule says, at L133 in version 1.6. The text-similarity drops, against B2's questions and the dev questions, are made at or before the candidate freeze too. The one drop after the trial is the pre-registration's W-miss check, from version 1.4. It sees only W's misses and the 15 control keys, and has four closed outcomes. Its check on W's misses runs before the seeded draw, and its control key check runs after the draws. Any other later drop would be a choice made after results are seen. Authors write enough that the count still holds after these drops.
 - **Slot note:** s, the formula and each stratum's count are a planning note beside the pre-registration's candidate pool slot. They change no pre-registration rule.
 
 **Tonight:** The pool waits for the next session, by the lead's call of 19:28Z. It cannot be whole before 02:00Z, for three reasons:
 - The Codex half waits for "After B3" and its own go.
-- The candidate count waits on s, which the lead computes offline before authoring starts.
+- The full pool waits on the calibration run, a live step that needs the user's go.
 - The W trial is a live step.
 
 ## Power and size
 
 **Method:** The method is B2's, from `docs/b2/design.md` section 11.3. It is a paired normal test with 80% power, at alpha 0.05 divided by the number of tested gaps, the first Holm step. The detectable gap is the multiplier times the spread, divided by the square root of the number of scored questions. The spread is the standard deviation of the per-question gaps, with a question's score the mean of its runs on an arm.
 
-**Tested gaps:**
-- **Sonnet's 6 gaps:** The draft family has 6 gaps on Sonnet:
-  - tuned D minus untuned D;
-  - tuned D minus N;
-  - tuned D minus W;
-  - N minus W;
-  - K minus W;
-  - N minus K.
-- **Haiku's 3 gaps:** Haiku runs only W, tuned D and N, so its family has tuned D minus N, tuned D minus W and N minus W.
-- **If tuned D is not ready:** Readiness is one status for both models. If tuned D fails the pre-registration's readiness test, both models run untuned D. Its gaps then use untuned D on both models, and tuned D minus untuned D drops from Sonnet's family, with A1 and B1 to B4.
-- **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48. At 0.05/3, it is 2.39 plus 0.84, which is 3.23.
-- **Holm families:** Each model is its own Holm family, so Haiku's 3 gaps add no correction to Sonnet's.
+**Tested gaps:** The one tested family is the 6 pairwise gaps among Sonnet's W, K, T and N, by the user's decision 3: T minus W, N minus W and K minus W, directional, and T minus N, T minus K and N minus K, two-sided. The directional rows use the two-sided p with the sign rule, by olliz's ruling of about 01:05Z on seq's M1. Every Haiku row and untuned D are descriptive.
+- **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48. It holds for all 6 rows.
+- **One run:** A question's score is its one run's score, by the user's decision 6.
 
 **B2 spreads:** These come from the lead's per-question strict tally in `docs/b3/b2-diagnosis.md`. They cover the 38 headline questions, with 2 runs per arm, on Opus.
 
@@ -131,28 +127,40 @@ The main model runs on 5 arms, and the weaker model on 3, as the Model list says
 | N minus W | 0.280 | 0.13 |
 | D minus N | 0.232 | 0.10 |
 
-**Size:** The user fixed the size at 60 scored questions with 2 replicates. At B2's largest spread of 0.280, Sonnet's detectable gap is 3.48 × 0.280 / √60, about 0.13. Haiku's is 3.23 × 0.280 / √60, about 0.12. This replaces the 0.10 power target and the fixed-budget fallback.
-- **Larger spread:** A pool aimed at W misses should widen the spread. At B2's pilot spread of 0.35, 60 questions detect about 0.16 on Sonnet.
-- **More replicates:** More replicates shrink only the within-question part of the spread, so the size stays at 2 replicates.
-- **Recheck:** The lead recomputes the spreads from both B2 score files: strict from `scores.csv` and lenient from `scores-lenient.csv`. The pre-registration's rechecked spreads slot records both with their detectable gaps, as planning figures only. The size stays at 60.
-- **Lenient spreads:** seq computed them on the 38 headline questions at `5fd9132d`: D minus W 0.194, N minus W 0.226 and D minus N 0.201. The detectable gaps on Sonnet at 60 questions are about 0.09, 0.10 and 0.09.
+**Size:** The user fixed the size at 60 scored questions, at 1 run per arm. At a spread of 0.28, Sonnet's detectable gap is 3.48 × 0.28 / √60, about 0.13. At 0.45, it is about 0.20, by the user's decision 11. One run per question widens the spread over B2's 2-run figures, and a pool aimed at W misses should too, so the higher figure is the likelier one.
+- **Fixed spreads:** The spreads are fixed now from B2's single-run lenient gaps on the 38 headline questions: 0.226, 0.232 and 0.324, beside the 0.28 and 0.45 figures. At 0.324, 60 questions detect about 0.15.
+- **Recheck:** At the scored-pool freeze, the lead recomputes the detectable gaps at the actual scored-pool size from the fixed spreads. The pre-registration's rechecked spreads slot records them, as planning figures only. W's trial runs are not a spread source, because W scores 0 on the survivors. The size stays at 60.
+- **A short pool:** At s = 0.10 the pool comes out near 18, and the detectable gap at a spread of 0.28 is about 0.23.
+- **B2 lenient spreads:** seq computed them on the 38 headline questions at `5fd9132d`, on 2-run means: D minus W 0.194, N minus W 0.226 and D minus N 0.201.
 
-**Runs:** Sonnet runs 60 questions × 2 replicates × 5 arms, which is 600 scored runs. Haiku runs 60 × 2 × 3, which is 360. The W trial adds one Sonnet run per candidate: 198 at s = 0.38, and 180 to 240 within the per-stratum bounds. The total is about 1,160 runs at s = 0.38.
+**Runs:** These come from toq's run plan of about 00:50Z, at 1 run everywhere and 180 candidates.
+
+| Section | Runs | Estimate |
+|---|---|---|
+| Calibration, W on 30 dev questions | 30 | $6 |
+| W trial, Sonnet, 180 candidates | 180 | $35 |
+| Sonnet W, K, T and N, 60 questions | 240 | $53 |
+| Sonnet untuned D, 60 questions | 60 | $17 |
+| Haiku W, T and N, 60 questions | 180 | $14 |
+| Control group, 15 questions on 7 arm-model pairs | 105 | $17 |
+| **Total** | **795** | **about $142** |
+| Possible: a second calibration round, on a miss | 30 | $6 |
+
+The possible line is outside the total. A second round is likely, because 13 of 30 passes with a chance of about 0.55 at a true s of 0.43. Each round needs its own go.
 
 **Cost:** These are list-price estimates built from the platform cost per run that daz measured for B2. B2's runs were at Opus prices, so each row scales B2's model share by its own model's prices, as the Sonnet and Haiku notes below say. The model share comes from the billing reads, which bill at 1.651 times the runner's prices.
 
-| Section | Runs | Per run | Estimate |
-|---|---|---|---|
-| Sonnet, W and K | 240 | $0.195 | $47 |
-| Sonnet, untuned D and tuned D | 240 | $0.280 | $67 |
-| Sonnet, N | 120 | $0.200 | $24 |
-| Haiku, W | 120 | $0.061 | $7 |
-| Haiku, tuned D | 120 | $0.125 | $15 |
-| Haiku, N | 120 | $0.051 | $6 |
-| W trial, Sonnet, at s = 0.38 | 198 | $0.195 | $39 |
-| **Total** | **1,158** | | **about $205** |
+| Arm and model | Per run |
+|---|---|
+| Sonnet, W and K | $0.195 |
+| Sonnet, untuned D and tuned D | $0.280 |
+| Sonnet, N | $0.200 |
+| Haiku, W | $0.061 |
+| Haiku, tuned D | $0.125 |
+| Haiku, N | $0.051 |
 
-- **W trial range:** The trial row scales with the candidate count. At 180 to 240 runs, it costs about $35 to $47.
+- **Totals:** The run table under Power and size gives the totals, about 795 runs and $142.
+- **Billed parts:** The report's cost table is built from billed parts, by the user's decision 11, under pre-registration 1.5.
 
 - **Sonnet:** Its rows halve B2's Opus model share, at Sonnet's $2 and $10 against Opus's $4 and $20 per million tokens. They keep B2's warehouse and Genie share.
 - **Haiku:** Its rows take one 40th of B2's Opus model share, at $0.10 and $0.50 per million tokens. They keep the same warehouse and Genie share, so the warehouse and Genie make up most of each Haiku run's cost. Calls over 100K tokens cost more, but B2's peak context per run was 16k to 28k tokens, so the estimate leaves that tier out.

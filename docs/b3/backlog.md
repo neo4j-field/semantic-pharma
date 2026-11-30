@@ -73,8 +73,28 @@ Two branches would put items 29 to 32 at about 390 lines, at the limit, and woul
 | 33 | B2 numbers: the lead runs items 28 to 32 on the archived B2 records and writes the result in `docs/b3/b2-diagnosis.md`, matching the baseline table within rounding or explaining each gap | `docs/b3/b2-diagnosis.md` | docs | the completion criteria in the plan | | Open; after each metric merges |
 | 34 | Table 12, the drift table, takes any number of sections. Each later section is compared with the first. Today `pharma-score report` refuses more than 2 sections, so the Haiku batch, with sections r1 to r3, has no `report.md`. The B3 batch needs more than 2 replicates for its power target | `src/pharma_eval/scoring/report.py` | 40 | the existing `three-sections` table row gives two comparisons | | Added 2026-11-29T17:07Z, a lead ruling on toq's relay; olliz can overrule it before the merge. Brief `drift-sections`. Done 2026-11-29T17:22Z in `drift-sections` (`9e074f8c`) |
 
+## Benchmark-design audit, olliz's triage
+
+Added 2026-11-30T00:40Z from olliz's triage of `docs/b3/audits/benchmark-design.md`, of about 00:45Z, relayed by toq. User decision 3 overrides the audit's fix wording: only the 6 Sonnet gaps are tested. Nothing here starts tonight, beyond the reviewer check in item 35. The MUSTs land before the batch tag.
+
+| # | Item | Kind | Joins | Waits on |
+|---|---|---|---|---|
+| 35 | Audit MUST 1: the T and K rows, the 6-gap `lenient_strict` family and Holm over 6. The new rows use the brief's leave-out rule for a question with no run and never call `_question_means`, which raises. The reviewer checks this | MUST | `b3-families` tonight | Open; in `b3-families` |
+| 36 | The `_question_means` raise itself, on B2's H1 and H2 path, and NIT 11, the `NO_KNOWLEDGE_ARM` and `FLOOR` text | MUST 1 follow-up, NIT | M-e | Next session |
+| 37 | Audit MUST 2: T gets its own Genie space env, its own governance path and a per-arm snapshot in each run record. The second space is a live create After B3, with its own go. No batch holding both D and T starts until it exists | MUST | Tuned-plan MUST 1 | Dropped 2026-11-30T00:46Z: tuning moves to B4, by the user's decision relayed by toq |
+| 38 | Audit MUST 3, merged with tuned-plan MUST 1: the pre-registration names the tuned prefix, T's tools read only it, and a test proves T's context and metric-view SQL never names untuned D's schema. Decided before item 19's deploy | MUST | Tuned-plan MUST 1 | Dropped 2026-11-30T00:46Z: tuning moves to B4, by the user's decision relayed by toq |
+| 39 | Audit MUST 4: `uc_get_context` goes into `eval/grader/scrub.yaml`, with a table test that every tool in `arms.yaml` is in `scrub.yaml`, K's tools included | MUST | M-b and M-c, the first code batch | Next session |
+| 40 | Audit MUST 5: render `semantic/shared/knowledge/reference/*.json` into K's text, with a test that every reference file reaches K's prompt. K's prompt size goes in the run manifest | MUST | New | Next session |
+| 41 | Audit SHOULD 8, part upgraded to MUST: seeded scripts for the pool draw, the control draw and the calibration miss count, named in the run manifest and landed before the scored-pool freeze. The W-miss check stays manual, and the pre-registration lists its inputs and outputs | MUST | Run manifest | Next session |
+| 42 | SHOULD 6: `KNOWLEDGE_OPEN_GAPS` moves to a fill slot at the batch tag, reconciled with the change list. SHOULD 7 is folded into M-c, and K maps like W | SHOULD | M-c | Next session |
+| 43 | SHOULD 9: design line 23 says floor, but the code applies a cap. The code and the pre-registration win, so line 23 changes to the cap, with the audit's 12.38% example | SHOULD, docs only | Lead docs | Done 2026-11-30T00:41Z in a lead docs push |
+| 44 | SHOULD 10: one model route per batch becomes a pre-registration run rule, and the manifest records the route. `llm_route` goes into `RunSetup` | SHOULD | direct-api SHOULD 2 | Next session |
+| 45 | NIT 12: `docs/evaluation.md` points to the design file and the pre-registration | NIT | The NIT batch | Next session |
+| 46 | Question 13, a key-checker step: the pool's similarity check also runs against `reference_sets.yaml` `prior_decisions`, and any match is dropped at or before the candidate freeze | Key-checker step | Pool authoring | Next session |
+
 ## Not in B3
 
 - `builder.md` says to search with Grep, but builder sessions have no Grep tool. That file is pinned under `.claude/`, so it goes to the operator, not a branch.
 - The OpenSSL link note (BLK-20) and the certifi manifest line (BLK-18) are B2 backend setup, not B3 scope.
 - A local merge-queue script, which waits for B4. It would test each reviewed branch merged onto `b3` along with the branches queued ahead of it, using CI as today, and then merge them in order. That saves the repeat merge and CI run that every waiting branch needs today after each merge. It needs no app, no pull requests and no new dependency. Wiring it in changes the guard's merge rules, which is a user item that olliz reviews, so it is built offline and wired in at B4 setup. The user placed it in B4 on 2026-11-29 at about 15:55Z, after weighing it against Mergify and GitHub's merge queue. Rev 5 limits B3 to benchmark work and its four kit parts.
+- For B4's call-time table: B4 says how it counts the warehouse time inside `genie_latency_s`, which is Genie's own SQL. Pre-registration 1.9 sums `elapsed_s` over the warehouse tools and treats Genie apart, but does not say how. This is seq's NIT on 1.9, placed here by toq on 2026-11-30 at about 01:19Z.
