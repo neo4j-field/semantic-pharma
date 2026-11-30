@@ -399,6 +399,11 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **N1:** The design file cites the pre-registration's "seq's review" rule, now at L133, and the check's scope names the 15 control keys.
   - **N2:** "Skill group" is the one term. "Stratum" is defined once, at the draw.
   - **Next:** seq re-checks the fold if free before 02:00Z, or first thing next session.
+- 2026-11-30T00:47Z **Two user decisions, relayed by toq, recorded as the plan's rev 11 note.** Docs only.
+  - **Tuning moves to B4:** The user said "let's move tuning to a future phase 4 and drop that." The plan's Phase 4 is the design, so it is recorded as B4. This drops from B3 the tuning work, the tuned layer redeploy and Genie tuning from "After B3", and T's second Genie space and the tuned prefix. Those were audit MUSTs 2 and 3, backlog 37 and 38, now marked dropped. The tuned layer plan's MUSTs, the plan items "Tuned layer plan" and "Tuned arm D plan", and backlog 19 move to B4 too.
+  - **The arm set:** olliz rules on it. toq's proposal is that T is gone, and D is the B2 layer as deployed, in place of untuned D. The 6 tested gaps would be among W, K, D and N, at about 735 runs and $125. Until olliz rules, `b3-families` keeps going with the tuned arm's label as a parameter. Its builder was told at 00:45Z.
+  - **Half the candidates:** The user said "let's also cut the number of new harder questions in half". toq reads it as 90 candidates, 30 per skill group, with the calibration set still at 30. At s = 0.43, about 13 survive per group, so the scored pool is near 39, not 60. olliz rules on the effects.
+  - **Held:** The pre-registration and the design file stay at 1.6 for the arm set and the pool size until olliz rules. The user is weighing more cuts, and toq relays them.
 - 2026-11-30T00:21Z **FOR TOQ: seq's re-check of `23fd30fb` and `73698c45`**, in scratch `seq-recheck-v14-0030.md`, relayed by toq:
   - **Pre-registration 1.4:** READY. Two NITs wait, N1 at L109 and N2 at the L35 slot.
   - **The diagnosis:** READY.
