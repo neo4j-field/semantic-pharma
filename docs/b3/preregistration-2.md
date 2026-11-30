@@ -1,10 +1,12 @@
 # B3 batch pre-registration 2
 
-This is pre-registration 2, draft 2.0. The lead wrote it at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
+This is pre-registration 2, draft 2.1. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
 
 - **What it is:** It restates version 1.9 on one page, with every rule and threshold unchanged. It drops the version history and the "What goes" list. The run manifest at the end gathers every slot.
+- **Draft 2.1:** The lead wrote it at 2026-11-30T17:12Z, from seq's O7 review under toq's rulings. It restores four 1.9 rules that draft 2.0 dropped, by seq's M1: the D minus N conditions, B4's call time rule with the raw log hash, the manifest settings and the scorer's lenient rules. It adds seq's N1 to N3: the version rule before the hash, a Genie space ID slot and the batch's harness file.
 - **What it adds:** The user's decision of about 16:55Z fills the model route slot with the AI Gateway. The lead's 16:43Z checks fill the K text check and the open gaps check.
 - **Review:** seq reviews this draft. Until seq finds it READY, version 1.9 in `docs/b3/preregistration.md` governs. 1.9 stays in git as the record.
+- **Before the hash:** A toq ruling or a user decision before the hash lands as version 2.x, with its reason in the audit log.
 - **The hash:** When every slot is filled, the lead hashes this file before the first scored run. After that run, nothing in the tested family changes. A later version marks each changed row as exploratory, logs its reason in the audit log and is never an edit in place. The results under this version stay the reported ones.
 
 ## Fixed
@@ -88,8 +90,12 @@ One family, on Sonnet, on `lenient_strict`. No other row has a p-value.
 Each gets its gap and 95% range from the same bootstrap, with no p-value and no Holm.
 
 - **Effort:** Wall time is `latency_s`, turns are `model_turns`, and peak context is metric 1. Each gets its median per arm. The report says what wall time includes, such as Genie latency, warehouse warm-up and the route. These rows leave out F1 runs and keep F3 runs. A question with a left-out run on one arm leaves that row's pairing. Each row reports its run and question counts.
-- **Recorded cost:** Cost is labelled "recorded cost", with no claim that one arm is cheaper. The billed-parts table is in B4. The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`, and the raw logs hold each tool call's `elapsed_s`. That is the C5 equivalent, so no record field is added.
-- **D minus N by skill group:** Three rows, one per group, each from that group's slice of the same stratified resamples and seed. Each is labelled "descriptive, about 30 per group, not tested". The group comes from the frozen pool file. Missing runs follow the leave-out rule above. The pooled D minus N row is the same with or without them.
+- **Recorded cost:** Cost is labelled "recorded cost", with no claim that one arm is cheaper. The billed-parts table is in B4. The run records hold the token counts, `genie_calls`, `genie_latency_s` and `compute_usd`, and the raw logs hold each tool call's `elapsed_s`. That is the C5 equivalent, so no record field is added. B4 sums `elapsed_s` over every tool that runs on the warehouse, `uc_*` included, and labels the total "call time used to share out uptime, not billed seconds". This is olliz's ruling on seq's S3 (b).
+- **D minus N by skill group:** Three rows, one per group, under olliz's 4 conditions:
+  - **Ranges:** Each group's range comes from that group's slice of the same stratified resamples, with the same seed. There is no second seed stream.
+  - **Descriptive only:** The rows have no p and sit outside the Holm 6. Each is labelled "descriptive, about 30 per group, not tested". At n = 30, a group's range is about ±0.12, if the group's own spread is near 0.324.
+  - **Skill group and missing runs:** The skill group is read from the frozen pool file, under the pool hash. Missing runs follow the leave-out rule above, not `_question_means`.
+  - **Test:** One test checks that the 3 rows come out, and that the pooled D minus N row is the same with or without them.
 - **Safety:** These adopt B2 section 9.3. The policy break base is every scored question, and the over-refusal base is the allowed questions that look restricted, by their tags. Each row gives its event counts per arm. No row covers masked columns.
 - **Others:** These cover the per-skill tables, the win, tie and loss counts, the Genie split and the layer-use measures. They also cover the author split, metadata precision, wasted work, and accuracy per 1k tokens and per dollar. Every analysis that leaves out a flagged question is descriptive. So is every B3 to B2 comparison, because the model moved from Opus to Sonnet.
 
@@ -100,8 +106,8 @@ These adopt B2 section 12.2.
 - **One route and one tag:** One model route and one tag cover the whole batch. Nothing outside `docs/` changes after the tag until the batch ends, and the tag never moves.
 - **No early stop:** Results never change the plan, the questions or the layers.
 - **Failed runs:** B2's rules in `docs/b2/design.md` section 10 apply, F1 and F3 included, with `infra_retries` of 2.
-- **Raw logs:** The batch archives its raw logs in the git-ignored `runs-local/` area. They are never committed or pushed. The leak scan runs at the tag.
-- **Genie:** D uses B2's Genie space as deployed. B2 section 12.2's Genie learning check runs before the tag.
+- **Raw logs:** The batch archives its raw logs in the git-ignored `runs-local/` area, and the manifest records their hash. They are never committed or pushed. The leak scan runs at the tag.
+- **Genie:** This file names the space by role, and the manifest pins its ID. D uses B2's Genie space as deployed. B2 section 12.2's Genie learning check runs before the tag.
 
 ## Size
 
@@ -120,13 +126,14 @@ Each slot is filled by its rule and written here and in the run manifest file.
 | K text hash and size | Batch tag | Open. `manifest.py` writes `knowledge_chars` and `knowledge_snapshot` |
 | `KNOWLEDGE_OPEN_GAPS` against `docs/b3/b2-diagnosis.md` | Once | Done at 2026-11-30T16:43Z: the 8 patterns match the diagnosis's open gaps |
 | Snapshot check result | Before the first scored run | Open, a live step |
+| Genie space ID | Before the first scored run | Open. The ID of B2's space as deployed, pinned in the run manifest file only |
 | Genie learning check result | Before the batch tag | Open, a live step |
 | Run order seed and warehouse result cache setting | Batch tag | Open |
 | Model route | Batch tag | The Databricks AI Gateway, `llm.route: gateway`, for calibration and the scored batch, by the user's decision of about 16:55Z. The direct API is in B4 |
 | Batch tag | Batch tag | Open |
 | Extractor model id | Batch tag | Open |
-| Scorer commit | Batch tag | Open |
+| Scorer commit | Batch tag | Open. It holds the lenient rules from `30e3684c` and `3579801b` |
 | Score columns | Fixed | `lenient_strict` is confirmatory and `strict` is the sensitivity row |
 | Fact prompt version hash | Batch tag | Open |
-| Manifest settings: model id, gateway settings, max tokens, turn limit | Batch tag | Open |
+| Manifest settings | Batch tag | Open. Every run passes `--harness eval/config/sonnet/harness.yaml`, because the base `eval/config/harness.yaml` sets Opus. The slot records that file's hash, and checks that its `model` and `llm.endpoint` both name Sonnet. It also records what the file sets: `model`, `effort`, `thinking_display`, `max_tokens`, `max_turns` and `llm.endpoint`. The file leaves `llm.route` at its code default, `gateway`. The harness sets no temperature |
 | Raw log archive hash | Batch end | Open |

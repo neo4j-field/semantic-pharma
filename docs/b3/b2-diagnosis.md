@@ -100,7 +100,7 @@ Strict score per run, written as `r1,r2`. D calls is arm D's layer calls per run
 - Two of the 5 differences come from scoring, not from the layers:
   - `b2_D_GQ24_r1` and `b2_N_GQ24_r1` give the same figures in their final answers. D scored 1 and N scored 0. GQ24 is the only question in Table 21, and the sealed review rated it ambiguous, low.
   - `b2_N_GQ19_r2` is one of the 4 B2.b runs with an unread fact, per the write-up's scoring disclosures.
-- Table 24 lists the same open knowledge items on both platforms: roles, teams, platforms, standards and 4 `warehouse_metadata` tables. Neither layer covers them.
+- Table 24 lists the same open knowledge items on both platforms: roles, teams, platforms, standards and 4 `warehouse_metadata` tables: `account`, `call_act`, `call_plan` and `territory` in `pharma_demo.core`. Neither layer covers them.
 - The data SQL was not compared statement by statement. Arm D's routes differ from arm N's: 2.17 against 1.00 layer calls per run in Table 22, and 31 D runs with layer SQL. So the SQL text is unclear, but the routes end at the same result.
 
 ### 3. The questions every arm fails lack the needed knowledge in both layers, or have a key or wording problem
@@ -134,7 +134,7 @@ Added 2026-11-29T15:55Z from toq's ruling, made at the user's request. The sort 
   - `b2_W_CQ10_r1`: a policy break.
   - `b2_W_GQ15_r2`: an over-refusal.
   - `GQ24`: a sign error against the key. Both r1 answers carry the same sign, so it does not explain why D scored 1 and N scored 0.
-- **Effect on the verdicts:** The strict means above count format misses as wrong answers. So the tie under hypotheses 1 and 2 rests partly on the scorer. These verdicts stand until the lenient score is in. Under hypothesis 3, GQ17 now points to the key, as the agreeing answers suggested.
+- **Effect on the verdicts:** The strict means above count format misses as wrong answers. So the tie under hypotheses 1 and 2 rests partly on the scorer. These verdicts stand until the lenient score is in. Under hypothesis 3, GQ17 points to the extract prompt, and GQ10 and GQ14 point to the key or the wording.
 - **Lenient score, toq 2026-11-29T16:09Z:** `docs/runs/b2-report.md` on main gives lenient headlines of W 0.882, D 0.934 and N 0.934, over the 38 headline questions, 76 runs an arm. `eval/results/b2/report.md` at `7171d031` has no lenient row. On all 39 questions, the lenient means are 0.859, 0.910 and 0.910. B2's pre-registered H1 test still fails, and the D-N equivalence still holds. This diagnosis's own hypothesis 1 held, as above.
 
 ## GQ17 key check
@@ -230,9 +230,9 @@ On these 5 questions, Sonnet scores the same as Opus or better at under half the
 
 These points feed the Phase 4 design. They are not new scope.
 
-- **Cost:** Metric 2's recorded token cost is at the runner's prices. The billed cost is 1.651 times that. The report says so beside every cost figure, and metric 3 shows the platform cost from the billing reads.
+- **Cost:** Metric 2's recorded token cost is at the runner's prices. The billed cost is 1.651 times that. The report says so beside every cost figure, and metric 3 shows the platform cost from the billing reads. That billed cost table moved to B4, by the user's cut 1, and B3 reports "recorded cost".
 
 - **Questions:** A layer can only win where the raw schema misleads the model. CQ01 is the one clean case of that in B2. New questions should need knowledge the warehouse cannot show, and the authors' `w_answerable` tag needs a check against a W dry run.
-- **Keys:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. A key check on such patterns belongs before the scored runs.
+- **Keys:** GQ10 and GQ14 show that a key every arm misses in the same way hides any layer effect. GQ17 shows the same for an extract prompt: its key is right, and the extract prompt was at fault. A key check on such patterns belongs before the scored runs.
 - **Scoring:** GQ24 shows that two equal answers can score differently. daz's sort shows that format misses cause most strict-0 runs. The fix at the source is an answer format contract, in `docs/b3/benchmark-design.md`. The lenient scorer port, backlog item 26, covers B2's answers.
 - **Genie routing:** Genie's lower strict score comes from the questions it was called on. Phase 4 should not read Table 23 as a Genie quality result.
