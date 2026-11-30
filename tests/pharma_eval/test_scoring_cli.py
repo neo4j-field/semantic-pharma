@@ -247,9 +247,15 @@ def test_check_sheet_shows_each_sampled_answer_blind(
     assert score_main(args) == EXIT_OK
     lines = (tmp_path / CHECK_SHEET).read_text().splitlines()
     facts = [{"name": "units", "prompt": "How many?", "value": 4217}]
-    want = [{"item": sha256(r.run_id.encode()).hexdigest()[:12]} for r in drawn]
-    want = [w | {"answer": f"Via [tool]: {ANSWER}", "facts": facts} for w in want]
-    assert [json.loads(line) for line in lines] == sorted(want, key=lambda w: w["item"])
+    want = [
+        {
+            "item": sha256(r.run_id.encode()).hexdigest()[:12],
+            "answer": f"Via [tool]: {ANSWER}",
+            "facts": facts,
+        }
+        for r in drawn
+    ]
+    assert [json.loads(line) for line in lines] == sorted(want, key=lambda w: str(w["item"]))
     assert not [r.run_id for r in TOOLED for line in lines if hidden(r) in line]
 
 

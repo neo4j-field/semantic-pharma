@@ -121,7 +121,10 @@ def cmd_check_sheet(args: argparse.Namespace) -> int:
     for r in records:
         scrub = scrubber.for_resources(scoring_files._run_resources(d, r)).scrub
         got, facts = sample[r.run_id].values, question_schemas[r.question_id][0]
-        row = {"item": scores.check_item(r.run_id), "answer": scrub(r.final_answer)}
+        row: dict[str, object] = {
+            "item": scores.check_item(r.run_id),
+            "answer": scrub(r.final_answer),
+        }
         row["facts"] = [
             {"name": f.name, "prompt": f.prompt, "value": got.get(f.name)}
             for f in facts.answer_schema
