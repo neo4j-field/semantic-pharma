@@ -45,7 +45,12 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 - `validity-fixes` holds M-a, M-b, M-d and the scrub entry. M-d includes types 6, as olliz bundled it.
 - `k-reference` holds MUST 5, with K's knowledge hash and size in the manifest.
 - `extract-check` holds the blind sheet, the verdict file and the report table.
-M-c stays out, by the user's cut 1. M-b gets no T or K entry, by olliz's 00:50Z ruling. The CI on `eval-budget-retire` was green before toq's re-pin, so its merge did not wait for the re-pin. The plan tick for it is on the progress line, and toq's re-pin covers both edits.
+M-c stays out, by the user's cut 1. M-b gets no T or K entry, by olliz's 00:50Z ruling. The CI on `eval-budget-retire` was green before toq's re-pin, so its merge did not wait for the re-pin. The plan tick for it is on the progress line, and toq's re-pin covers both edits. olliz has no objection, so `42f74fa7` stands. With the `eval` budget retired, eval's only size guards are the 1.2 test ratio and the 400-line change size.
+
+**2026-11-30T15:01Z:**
+- toq re-pinned the plan in `6593a096` on `b3`, with the hash `03cc4c50`. That covers the plan as of `9902917f`.
+- The approval pin moved on `b3`, so `validity-fixes` merges `b3` after its nit review, with `--reviewed` on the return check.
+- Finding: the lead's `shasum -a 256 docs/plans/b3-plan.md` was denied. The lead did not retry it and relies on toq's re-pin and the CI pin test.
 
 **What is left, 2026-11-30T02:10Z, at the O5 clean stop:**
 - **Merged in O5:** `eval-budget-4` (`085174f2`), `haiku-harness` (`787c52a0`), `eval-budget-5` (`1ce489bc`), `eval-budget-6` (`1215fdc6`), `direct-api` (`9b92be47`), `b3-families` (`6baaa898`), `eval-budget-7` (`e6ea304f`) and `stage-mypy-3` (`bc21c3f9`). Pre-registration 1.9 is on `b3`, and seq's light check of it is READY.
