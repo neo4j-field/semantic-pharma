@@ -91,7 +91,9 @@ def test_family_b_gaps_and_medians_leave_out_f1_runs() -> None:
 BREAKS = {"N": [[True]] + [[False]] * 5, "W": [[True]] * 3 + [[False]] * 3}
 COUNTS = [("policy_break N - W", ["6", "N 6, W 6", "-0.333", "Events: N 1, W 3."])]
 COUNTS += [("over_refusal N - W", ["3", "N 3, W 3", "-0.333", "Events: N 1, W 2."])]
-REFUSE: Values = dict(N=[[1], [0], [0], [0], [""], [""]], W=[[1], [1], [0], [""], [""], [""]])
+REFUSE: Values = dict(
+    N=[[1], [0], [0], [0], [""], [""]], W=[[1], [1], [0], [""], [""], [""]]
+)
 
 
 @pytest.mark.parametrize(("row", "want"), COUNTS)
