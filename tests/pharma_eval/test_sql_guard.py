@@ -10,7 +10,6 @@ from pharma_eval.agent.sql_guard import (
     semantic_fence,
     strip_sql,
 )
-from pharma_eval.scoring.auditor import table_refs
 
 
 @pytest.mark.parametrize(
@@ -177,13 +176,6 @@ def test_non_sql_is_a_tool_error(sql: str) -> None:
 def test_tsql_admin_keywords_are_rejected(sql: str) -> None:
     with pytest.raises(ReadOnlyViolationError, match="is not allowed"):
         check_read_only(sql)
-
-
-def test_table_refs_ignore_comment_markers_in_strings() -> None:
-    refs = table_refs("SELECT '--' AS a FROM core.ic_goal")
-    assert "core.ic_goal" in [r.name for r in refs]
-    refs = table_refs("SELECT '/*' AS a FROM core.ic_goal WHERE b = '*/'")
-    assert "core.ic_goal" in [r.name for r in refs]
 
 
 FENCE = SemanticFence(

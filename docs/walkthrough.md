@@ -236,7 +236,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 - **arm_adapters.py:** This module wires the arm D tools and the arm N `NeoTools` into the harness.
 - **genie.py:** This module is the Genie adapter behind arm D's `genie_ask`.
 - **sql_backends.py:** This module runs SQL on Databricks or Fabric as a role principal.
-- **sql_guard.py:** This module allows only a single `SELECT` or `WITH ... SELECT`. It also holds `SemanticFence`, which says what arms W and N may not touch. `TableRef` and `table_refs` read the table names in a statement. The auditor uses `table_refs` too.
+- **sql_guard.py:** This module allows only a single `SELECT` or `WITH ... SELECT`. It also holds `SemanticFence`, which says what arms W and N may not touch. `TableRef` holds a table name in lower-case parts. The auditor reads the tables that sqlglot parses from each statement.
 - **governance_check.py:** This module refuses to start arm D when a reload has dropped the column masks or row filters. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
 - **infra.py:** This module tells an infrastructure failure from a model mistake.
 - **cost.py:** This module turns token usage into US dollars.

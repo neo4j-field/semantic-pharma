@@ -143,11 +143,14 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_scores(args: argparse.Namespace) -> int:
     """Every latest run's scores, with no model call. A run with no question file, or
-    with no extract.jsonl row when it needs one, stops it before it writes."""
+    with no extract.jsonl row when it needs one, or a missing audit.jsonl stops it
+    before it writes."""
     records = scoring_files.runs(d := args.results_dir)
     schemas = scoring_files.schemas(args.schemas, records)
     extracts = scores.read_extracts(d / "extract.jsonl")
-    audits, h = scores.read_jsonl(d / "audit.jsonl"), args.query_history_csv
+    if not (audit_file := d / "audit.jsonl").exists():
+        raise ConfigError(f"{audit_file} is missing")
+    audits, h = scores.read_jsonl(audit_file), args.query_history_csv
     genie = scoring_files.genie_history(d, records, _history_csv(h)) if h else {}
     found, aliases = (schemas, extracts, audits), load_aliases(DATA)
     out = d / "scores.csv"

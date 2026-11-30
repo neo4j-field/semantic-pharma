@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections import Counter
-from dataclasses import astuple
+from dataclasses import astuple, replace
 from pathlib import Path
 
 import pytest
@@ -130,7 +130,8 @@ def test_platform_cost(root: Path, want: str) -> None:
 
 TWO_PARTS: dict[str, object]
 TWO_PARTS = {"input": {"object": "core.product", "table": "core.product"}}
-TWO_PARTS |= {"envelope": {"result": {"tables": [{"table": "core.product"}]}}}
+NAMED = {"table": "core.product"}  # get_context's table, describe_table's resolved name
+TWO_PARTS |= {"envelope": {"result": {"tables": [NAMED]} | NAMED}}
 CONTEXT_TOOLS = ("get_context", "uc_describe", "describe_table")
 BAD_NAMES = [TWO_PARTS | {"name": tool} for tool in CONTEXT_TOOLS]
 
@@ -150,6 +151,20 @@ def test_metadata_precision(tmp_path: Path, run_id: str, want: float | None) -> 
     (tmp_path / record.transcript_path).write_text(bad)
     with pytest.raises(ConfigError, match=f"run {run_id} has a context table"):
         context.precision(tmp_path, record)
+
+
+GIVEN = ["pharma_demo.core.product", "core.product", "product", "`core`.`product`"]
+
+
+@pytest.mark.parametrize("given", GIVEN)
+def test_w_precision_reads_the_resolved_name(tmp_path: Path, given: str) -> None:
+    runs = {r.run_id: r for r in scoring_files.runs(FIXTURES)}
+    record = replace(runs[W], executed_sql=runs[N].executed_sql)
+    result = {"result": {"table": "pharma_demo.core.product"}}
+    call = {"name": "describe_table", "input": {"table": given}, "envelope": result}
+    (tmp_path / "transcripts").mkdir()
+    (tmp_path / record.transcript_path).write_text(json.dumps({"tool_calls": [call]}))
+    assert context.precision(tmp_path, record) == 1.0
 
 
 def _row(question: str, replicate: str, strict: str) -> dict[str, str]:

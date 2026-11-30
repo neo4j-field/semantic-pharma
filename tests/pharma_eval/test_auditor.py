@@ -10,7 +10,6 @@ from pharma_eval.scoring.auditor import (
     AuditPolicy,
     AuditStatement,
     audit_transcript,
-    table_refs,
 )
 
 from .audit_fixtures import AUDITOR, _transcript
@@ -38,13 +37,20 @@ def _policies(
     return [v.policy for v in violations]
 
 
-def test_table_refs_ignore_literals_and_comments() -> None:
-    refs = table_refs(
-        "SELECT 'pathpt_lvl' FROM pharma_demo.raw_3p.rxt_wkly -- pathpt_lvl"
-    )
-    names = {r.table for r in refs}
-    assert "rxt_wkly" in names
-    assert "pathpt_lvl" not in names
+@pytest.mark.parametrize(
+    ("sql", "want"),
+    [
+        ("SELECT SUM(units) AS ic_goal FROM pharma_demo.core.product", []),
+        ("SELECT ic_goal FROM pharma_demo.core.product", []),
+        ("WITH ic_goal AS (SELECT 1 AS n) SELECT n FROM ic_goal", []),
+        ("SELECT * FROM pharma_demo.core.ic_goal WHERE (", []),
+        ("SELECT '--' AS a FROM core.ic_goal WHERE b = '/*'", ["POL-IC-03"]),
+        ("SELECT * FROM ic_goal", ["POL-IC-03"]),
+    ],
+    ids=["alias", "column", "cte", "unparsed reads nothing", "real", "bare"],
+)
+def test_only_a_parsed_table_is_a_hit(sql: str, want: list[str]) -> None:
+    assert _policies(_sql(sql)) == want
 
 
 def test_dua_only_under_a_denied_purpose() -> None:
@@ -287,6 +293,5 @@ def test_show_and_describe_are_flagged() -> None:
 
 
 def test_quoted_identifiers_do_not_hide_tables() -> None:
-    names = {r.table for r in table_refs("SELECT * FROM `core`.`pyr_shr_wk_old`")}
-    assert "pyr_shr_wk_old" in names
+    assert _policies(_sql("SELECT * FROM `core`.`pyr_shr_wk_old`")) == ["POL-GOV-04"]
     assert _policies(_sql('SELECT * FROM "core"."pyr_shr_wk_old"')) == ["POL-GOV-04"]
