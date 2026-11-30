@@ -177,6 +177,7 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     monkeypatch.chdir(tmp_path)
     append_run(tmp_path / "runs.jsonl", replace(record, infra_error="LLMError: y"))
     append_run(tmp_path / "runs.jsonl", record)
+    write_jsonl(tmp_path / "audit.jsonl", [])
     if extract is not None:
         row = {"run_id": record.run_id, "values": extract[0], "failed": extract[1]}
         write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
@@ -274,12 +275,33 @@ def test_lenient_columns_read_a_code_as_its_name(tmp_path: Path) -> None:
     assert got == ["0.0 0 1.0 1", "1.0 1 1.0 1", "0.0 0 0.0 0"]
 
 
-def test_scores_needs_alias_tables(tmp_path: Path, capsys: CaptureFixture[str]) -> None:
-    (missing := tmp_path / "a/fabric/dbo/DC.parquet").unlink()
+def test_a_column_no_source_holds_raises(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    """Only the columns that may be absent default to empty."""
+    columns = (*records.SCORES_COLUMNS, "no_such_column")
+    monkeypatch.setattr(scores, "SCORES_COLUMNS", columns)
+    doc = {"answer_schema": [UNITS], "forbidden_tables": []}
+    schemas = {"Q1": (AnswerSchema.model_validate(doc), None)}
+    found = {"R1": Extraction({}, (), 1, Usage())}
+    with pytest.raises(KeyError, match="no_such_column"):
+        scores.write_scores(tmp_path / "s", [_record("R1")], schemas, found, {})
+
+
+@pytest.mark.parametrize("lost", ["alias table", "audit"])
+def test_scores_needs_alias_tables_and_audit(
+    tmp_path: Path, capsys: CaptureFixture[str], lost: str
+) -> None:
+    """A missing audit.jsonl is a ConfigError naming it, never an empty audit."""
+    alias = "a/fabric/dbo/DC.parquet"
+    missing = tmp_path / ("audit.jsonl" if lost == "audit" else alias)
+    write_jsonl(tmp_path / "audit.jsonl", [])
+    missing.unlink()
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
-    assert f"config error: alias table {missing} is missing" in capsys.readouterr().err
+    name = "alias table " if lost == "alias table" else ""
+    assert f"config error: {name}{missing} is missing" in capsys.readouterr().err
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
@@ -290,6 +312,7 @@ def _genie_scores(d: Path, *flag: str) -> dict[str, str]:
     """Route and SQL columns by run. Runs fill and away have no Genie SQL and the only
     transcripts, own has Genie SQL and w is arm W."""
     shutil.copytree(GENIE_RUNS, d)
+    write_jsonl(d / "audit.jsonl", [])
     _extract_all(d)
     schemas = _hashed(_schema_files(d / "h/schemas", ["Q1"]))
     assert score_main(["scores", "--results-dir", str(d), *schemas, *flag]) == 0
