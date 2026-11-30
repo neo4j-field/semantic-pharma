@@ -3,15 +3,16 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
+from pharma_eval.agent.config import ConfigError, LLMRoute, Prices, load_harness_config
 from pharma_eval.agent.fakes import FAKE_USAGE
+from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.agent.manifest import holdout_sha256
 from pharma_eval.bench import EXIT_CAP
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
@@ -22,11 +23,64 @@ from pharma_eval.scoring.scores import CHECK_SHEET, SAMPLE_FILE, read_jsonl, wri
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
+from ._gateway_fakes import HOST, PROFILE, _ask
 from .scores_fixtures import TAGS, _record
 from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _hashed, _schema_files
 
 KEY_TEXT = "KEY-TEXT-7"
+
+
+@dataclass
+class _SentLLM(_LLM):
+    """The extract fake, with the model name its client sends on its route."""
+
+    model: str = "claude-opus-5-5"
+
+
+@pytest.mark.parametrize(
+    ("route", "model", "guard"),
+    [
+        (LLMRoute.GATEWAY, "system.ai.claude-opus-5-5", "live Gateway in tests"),
+        (LLMRoute.ANTHROPIC, "claude-opus-5-5", "live HTTP in tests"),
+    ],
+)
+def test_the_extractor_client_follows_the_route_offline(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    route: LLMRoute,
+    model: str,
+    guard: str,
+) -> None:
+    """With no fixture transport, the gateway build and the direct client's first
+    request both stop at the test fence."""
+    monkeypatch.setenv("DATABRICKS_HOST", HOST)
+    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-placeholder")
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+    opus = load_harness_config(root / "eval/config/harness.yaml")
+    harness = replace(opus, llm=replace(opus.llm, route=route))
+    built: Callable[..., AnthropicMessagesClient] = getattr(
+        AnthropicMessagesClient, builder := f"for_{route}"
+    )
+    calls: list[dict[str, object]] = []
+
+    def record(*args: object, **kwargs: object) -> AnthropicMessagesClient:
+        calls.append(kwargs)
+        return built(*args, **kwargs)
+
+    monkeypatch.setattr(AnthropicMessagesClient, builder, record)
+    with pytest.raises(BaseException) as caught:
+        _ask(score_cli._messages_client(harness))
+    assert (type(caught.value).__name__, str(caught.value)) == (
+        "LiveClientInTests",
+        guard,
+    )
+    settings = {"effort": opus.effort, "thinking_display": opus.thinking_display}
+    assert calls == [{"model": model, "max_tokens": opus.max_tokens, **settings}]
+
+
 GOOD_KEY = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
 
 
@@ -139,9 +193,10 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     rows: list[str],
     calls: int,
 ) -> None:
-    """An E1 run gets no row, so a rerun extracts only that run."""
+    """An E1 run gets no row, so a rerun extracts only that run. A row's model is the
+    name the client sent."""
     monkeypatch.chdir(root)
-    llm = _LLM(list(steps))
+    llm = _SentLLM(list(steps))
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     for kind in kinds:
         append_run(tmp_path / "runs.jsonl", RUNS[kind])
@@ -158,7 +213,7 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     assert "done" not in kinds or written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
-        new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
+        new |= {"usage": asdict(FAKE_USAGE), "model": "claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
 
 
@@ -191,7 +246,7 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     """A group under 8 gives all its runs, never the infra run. A rerun draws the same
     runs, skips the drawn runs with a row, and never reads or writes extract.jsonl."""
     monkeypatch.chdir(root)
-    llm = _LLM([GOOD] * 60)
+    llm = _SentLLM([GOOD] * 60, model=SONNET)
     monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
     plan = _plan(tmp_path / "plan.yaml", "p0")
     schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in SAMPLED})
