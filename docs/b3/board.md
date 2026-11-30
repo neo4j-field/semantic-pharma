@@ -87,6 +87,7 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
 - **N1:** A toq ruling or a user decision before the hash lands as version 2.x, with its reason in the audit log.
 - **N2:** The Genie rule says the manifest pins the space ID, and a new slot holds it, in the run manifest file only.
 - **Items 2 and 3, no re-review:** `benchmark-design.md` L9 to L10 are seq's one note, and `b2-diagnosis.md` has N1 to N3.
+- **The SHA, 2026-11-30T17:04Z:** Draft 2.1 is `1407243d693cd69e69d845ecb1b42f5f4de9d1d1`, and its push run is green. Diff it against `cebef18c`. A later commit, `9ffbf8a7`, only corrects the draft's own time stamp from 17:12Z to 17:02Z.
 
 **FOR TOQ, 2026-11-30T16:19Z, `direct-api-extract` tick (done, re-pinned in `f70a2c27` with hash `80412017`):** The plan's progress line now records `direct-api-extract` merged as `a12b28f5`, and that all O6 items are merged. Please re-pin `docs/plans/b3-plan.md` in `docs/b3/approval.md` line 24 at the `b3` tip that holds this note. Only the progress line changed since `941dac8b`. The O6 Complete tick follows after the stage-end full run, and it needs one more re-pin. Please also relay to olliz the one-branch ratio waiver on `direct-api-extract`, at 34 test lines for 9 source lines.
 
