@@ -1,4 +1,4 @@
-# B3 batch pre-registration, version 1.4
+# B3 batch pre-registration, version 1.5
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
@@ -7,42 +7,42 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **Version 1:** The lead wrote version 1 at 2026-11-29T22:45Z, from seq's findings and toq's ruling of about 22:44Z. seq's re-check at `6ec95b05` found M1 to M7 closed, with the verdict READY. It left 4 SHOULDs and 2 NITs open.
 - **Version 1.1:** The lead wrote version 1.1 at 2026-11-29T23:05Z. It closes seq's S-a to S-d and both NITs, under toq's rulings of about 23:00Z and olliz's rulings of about 23:15Z. At `14d5678b`, seq found it READY and olliz gave GO, with no MUSTs.
 - **Version 1.2:** The lead wrote this version at 2026-11-29T23:12Z, for seq's NIT on one readiness status, which olliz confirmed in its own wording, and olliz's NIT on A2's label. toq ruled that no further review round is needed.
-- **Version 1.3:** The lead wrote this version at 2026-11-30T00:03Z. It changes report wording only, and no test, threshold, family or score choice. seq's DS8, reviewing the design file at `5fd9132d`, found that the W-selected pool label covered only the accuracy rows. toq ruled at about 23:58Z that the label covers every B and C row against W, and olliz did not object at about 00:00Z. olliz's ruling on seq's DS7 adds one sentence under Family C's "Low power".
-- **Version 1.4:** The lead wrote this version at 2026-11-30T00:10Z. It adds the W-miss check under Pool, gogogo's rank 1. olliz gave GO at about 00:10Z, relayed by toq, with olliz's 7 conditions and seq's 7 guards as written. It adds the second candidate pool hash slot. It also adds rank 4's wording to the selection label, "on questions W missed in the trial", and the trial survival rate and W's trial score on all candidates as descriptive rows. No test, threshold, family or score choice changes.
-
-**Rulings:** olliz ruled at about 23:15Z on every choice version 1 left open.
-- **GO:** olliz gave GO on the two-sided "differs" rule with no margin, k = 5, the hours cap slot, the family B failed-run rule and the short-stratum rule. They are fixed, with no "may overrule" mark.
-- **Partly overruled:** olliz overruled toq's Sonnet fallback in part, under Tuned D readiness.
+- **Version 1.3:** The lead wrote this version at 2026-11-30T00:03Z. It changes report wording only. seq's DS8 found that the W-selected pool label covered only the accuracy rows, and toq ruled that the label covers every row against W. olliz's ruling on seq's DS7 adds one sentence on Family C's low power.
+- **Version 1.4:** The lead wrote this version at 2026-11-30T00:10Z. It adds the W-miss check under Pool, gogogo's rank 1, with olliz's 7 conditions and seq's 7 guards. It adds the second candidate pool hash slot, the "on questions W missed in the trial" label, and the trial survival rate and W's trial score on all candidates as descriptive rows. seq found it READY at `73698c45`.
+- **Version 1.5:** The lead wrote this version at 2026-11-30T00:30Z, docs only. It folds in the user's decisions 1 to 11 on gogogo's review, from the dialogs of about 00:15Z, 00:25Z and 00:40Z, as recorded in `docs/b3/review-v2.md` and merged by toq. Under the user's conflict rule, toq's dialog stands where answers differ. It also folds in olliz's rulings of about 00:35Z and 01:00Z: the control draw rule and slot, and the calibration mechanics. It closes seq's N1 and N2. olliz withdrew the hours cap ruling under decision 11.
+  - **What changes:** One tested family replaces families A to C. The family has the 6 Sonnet accuracy gaps among W, K, T and N, so the row ids change. The readiness fallback is gone, because the batch waits for tuned D. Every arm runs once per question. The section also adds the calibration step, the control group and the extractor check. The hours cap is replaced by the change list and the shared dev questions.
+  - **Next:** The one-page rewrite with a run manifest is version 2's work in the next session, unless olliz rules otherwise. seq re-checks this version if free. Otherwise the re-check is the next session's first item, before any scored-row merge.
 
 ## Versions and fill slots
 
 - **Version 1:** Version 1 fixes every rule, test, threshold, family and score choice. Its slots below are named but not filled.
-- **Overrules:** An olliz overrule lands as a version 1.x, before version 2 is filled.
+- **Overrules:** An olliz overrule or a user decision lands as a version 1.x, before version 2 is filled.
 - **Version 2:** Version 2 is the last version 1.x with every slot filled by its rule and nothing else changed. It is hashed before the first scored run. The candidate pool slots are filled and hashed before the W trial.
-- **After the first scored run:** Nothing in families A to C changes after the first scored run. That covers every test, threshold, family and score choice.
+- **After the first scored run:** Nothing in the tested family changes after the first scored run. That covers every test, threshold and score choice.
   - **A later version:** A later version marks every changed row as exploratory.
   - **Reported results:** The version 2 results stay the reported ones.
   - **The log:** Each later version logs its reason in the audit log. It is never an edit in place.
+- **Run manifest:** The run manifest records the hashes, seeds and tags. Each slot below is also written there when it is filled.
 
 ### Fill slots
 
 | Slot | When it is filled | Rule |
 |---|---|---|
+| Calibration result | At the end of each calibration round, before the full pool is written | The calibration set hash, the misses per skill group and pooled after the W-miss check, and any change to the author brief, under Calibration |
 | Candidate pool hash, count and skill mix | At the candidate freeze, before the W trial | The lead hashes the sealed candidate pool. Only the hash, the count and the mix go here |
-| Draw seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds the stratified draw under Pool. The W-miss check reviewer never sees it |
+| Draw seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds the stratified draw and, on its own stream, the control draw under Pool. The W-miss check reviewer never sees it |
 | Candidate pool hash after the W-miss check | At the end of the W-miss check, before the draw | The lead hashes the sealed candidate pool again, with the check's key and fact prompt fixes in it |
-| W-miss check counts | At the end of the W-miss check | Per stratum: key fixes, fact prompt fixes, ambiguity drops, and the survival count before and after the check |
-| Trial survival count per stratum | At the scored-pool freeze | The count of candidates W did not get right, under Pool |
+| W-miss check counts | At the end of the W-miss check | Per stratum: key fixes, fact prompt fixes, ambiguity drops, and the survival count before and after the check. It also gives the control key check's counts |
+| Trial survival count per stratum | At the scored-pool freeze | The count of candidates W did not get right, under Pool. This count is taken after the W-miss check. The check counts slot holds both counts |
 | Scored pool hash, final n per stratum | At the scored-pool freeze | The hash of the drawn questions, and how many each stratum holds |
-| Family C rows moved to descriptive | At the scored-pool freeze | Each family C row whose base has fewer than 5 questions, under Family C |
-| Rechecked spreads and detectable gaps | Before the first scored run | Planning figures only, under Size. They change no rule |
-| Hours cap per layer | Before any tuning starts | olliz sets it, equal for D and N. Tuning is After B3 |
-| Hours used and change list per layer | At the batch tag | Each layer's tuning record, under Tuning budget |
+| Control pool hash, count and per-stratum count | At the scored-pool freeze | The hash of the 15 control questions, under Control group |
+| Rechecked spreads and detectable gaps | At the scored-pool freeze | Planning figures only, under Size. They change no rule |
+| Change list per layer | At the batch tag | Each layer's tuning record, under Tuning budget |
 | Knowledge commit | At the batch tag | The one commit that tuned D, N and K load their knowledge from |
 | K text hash | At the batch tag | The hash of K's rendered knowledge text, rendered after tuning ends |
-| Tuned D readiness result | Before the first scored run of either model | One result for both models: the four parts of the test under Tuned D readiness, with each model's smoke run |
 | Genie learning check result | Before the batch tag | B2 section 12.2's check, under Run rules |
-| Batch tag | At the batch tag | The one tag for the whole batch, both models and both replicates |
+| Run order and warehouse cache | At the batch tag | The order of the two models' runs, and whether the warehouse result cache is on, under Run rules |
+| Batch tag | At the batch tag | The one tag for the whole batch, both models |
 | Extractor model id | At the batch tag | The model id the scorer's extraction calls use |
 | Scorer commit | At the batch tag | The commit of the scorer. It holds the lenient rules from `30e3684c` and `3579801b` |
 | Score columns | Fixed here | `lenient_strict` is confirmatory and `strict` is the sensitivity row |
@@ -51,40 +51,44 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 
 ## What is fixed here
 
-- **Arms and models:** The main model, `claude-sonnet-5-5`, runs the 5 arms W, untuned D, tuned D, N and K. The weaker model, `claude-haiku-5-5`, runs W, tuned D and N. These are the user's decisions of about 20:35Z, in the design file's Arms and Model list sections.
-- **If tuned D is not ready:** Sonnet runs W, untuned D, N and K, and Haiku runs W, untuned D and N, under Tuned D readiness.
+- **Arms and models:** The main model, `claude-sonnet-5-5`, runs the 5 arms W, untuned D, tuned D, N and K. The weaker model, `claude-haiku-5-5`, runs W, tuned D and N. These are the user's decisions of about 20:35Z, in the design file's Arms and Model list sections. In the tested family, T is tuned D.
+- **Tested arms:** Only Sonnet's W, K, T and N enter the tested family. Untuned D and every Haiku arm are descriptive, by the user's decisions 3 and 5.
 - **Bootstrap seed:** The bootstrap seed is fixed at 298895000, B2's seed. It is the constant `SEED` in `src/pharma_eval/scoring/report.py`, so no code changes.
-- **Pool:** The pool is the scored pool under Pool below.
-- **Size:** The user fixed the size at 60 scored questions with 2 replicates, 20 per skill stratum.
+- **Pool:** The pool is the scored pool under Pool below, plus the control group, which is descriptive.
+- **Size:** The user fixed the size at 60 scored questions, 20 per skill stratum. Every arm runs once per question, by the user's decision 6.
 - **Prompt version:** The fact prompt is the B3 version under the design file's fact prompt rule. The B2 prompt is never edited.
 - **Warehouse:** Every SQL arm runs on the same warehouse setup. A warehouse change is reported apart from any layer change.
 
 ## Tuned D readiness
 
-**If tuned D is not ready:** Untuned D takes tuned D's place for both models. Readiness is one status for both models. If tuned D fails any of the four parts below, both models run untuned D. That includes failing the smoke run on either model.
-- **The known cost:** If only Haiku's smoke run fails, Sonnet loses A1 and B1 to B4 too. olliz accepted that at about 23:18Z, because both models then test the same rows on the same arms, and metric 8 compares the same arms.
-- **Haiku:** This is the user's decision of about 20:35Z, in the design file's Model list section.
-- **Sonnet:** This is olliz's ruling of about 23:15Z. Sonnet still runs untuned D, because metric 8 needs it beside Haiku's D. Both models then test the same rows on the same arms.
-- **The rows:** A2, A3, B5, C1 and C3 run on untuned D and are labeled "untuned D, tuned D not ready". The report states that these rows test the B2 layer. Any B3 to B2 comparison stays descriptive.
-- **Dropped rows:** Only A1 and B1 to B4 are dropped, because they compare the two D arms.
+**No fallback:** The batch waits for tuned D, by the user's decision 2. No untuned D arm stands in for it, and no row is relabeled or dropped for readiness.
 
-**The test:** Tuned D is ready when all four of these hold, checked before the first scored run of either model:
-1. Its code is merged on `b3`.
+**The start condition:** The first scored run of either model starts only when all four of these hold:
+1. Tuned D's code is merged on `b3`.
 2. It is in the batch tag.
 3. Its layer is deployed.
 4. It passes a smoke run on each model: one run on one dev question, never a pool question, that ends with a final answer and no F1, F2 or F3 failure under B2 section 10.
-
-**The choice:** The test fixes one D arm for both models, before the first scored run of either model. So no result can shape it. The tuned D readiness slot holds one result: the four parts, with each model's smoke run.
 
 ## Pool
 
 **Two freezes:**
 - **The candidate freeze:** The candidate pool is frozen and hashed before the W trial, under the plan's "Freeze the pool before any arm sees it" decision.
-- **The scored-pool freeze:** The scored pool is frozen and hashed after the W trial and the draw, before the first scored run.
+- **The scored-pool freeze:** The scored pool and the control group are frozen and hashed after the W trial and the draws, before the first scored run.
+
+**Calibration:** This is the user's decision 9, with olliz's mechanics of about 01:00Z. It runs before the full pool is written.
+- **The set:** The pool authors write 30 new questions, 10 per skill group, from the pool's author brief. They are keyed and key-checked like candidates. Afterwards they join the shared dev set and are never scored. The pool's similarity check runs against them.
+- **The run:** W runs once per question on Sonnet, at about $6. This is a live step and needs the user's go when it comes.
+- **The W-miss check first:** The W-miss check below runs on the calibration misses before s is counted. So s is counted after the check.
+- **The pass line:** At least 13 of the 30 pooled questions are W misses, which is s of at least 0.43. The line is pooled, because 10 questions per group give a standard error near 0.16. Any group with 2 or fewer misses out of 10 gets its brief aimed harder, even if the pooled count passes.
+- **Between calibration and authoring:** The authors may see the calibration questions, W's answers and the per-group rates. They never see layer runs or tuning traces on these questions. Calibration finishes before any tuning run uses them.
+- **On a miss:** The authors revise the brief, and one more calibration runs on 30 new questions, with its own $6 go. These join the dev set too. If that round also misses, the pool is still written at 60 per group, the short-stratum rule applies, and the design file states the expected pool size.
+- **The record:** Each round fills the calibration result slot.
+
+**Candidates:** The authors write 60 candidates per skill stratum, 180 in all, by the user's decision 8. Going past 60 per stratum is the user's call.
 
 **The W trial:**
 - **The run:** Each candidate runs once on arm W on Sonnet.
-- **"Right":** W gets a candidate right when `lenient_strict` is 1 on its trial run. A candidate W gets right is dropped.
+- **"Right":** W gets a candidate right when `lenient_strict` is 1 on its trial run. A candidate W gets right is dropped from the scored pool. It may still enter the control group.
 - **F1 trial runs:** An F1 trial run is retried under B2 section 10. If it still fails, the candidate is kept.
 - **Not scored:** Trial runs never count as scored runs.
 
@@ -98,7 +102,8 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
   - **No change:** The question stays as it is.
 - **Not allowed:** The question text never changes, because that would need a new trial run. A question that needs new text is dropped instead. There is no other hand drop.
 - **Rescore:** W's trial run is scored again with the fixed key or fact prompt, with no new run. The normal drop rule then applies, so a question W now gets right is dropped.
-- **Record:** Each miss's question ID, outcome and reason are logged in the sealed area. The W-miss check counts slot and the second hash slot are filled when the check ends.
+- **Control keys:** The same reviewer also checks the 15 control keys before the freeze, with the same four outcomes, under Control group.
+- **Record:** Each question's ID, outcome and reason are logged in the sealed area. The W-miss check counts slot and the second hash slot are filled when the check ends.
 - **Amends:** For this step only, it is the one exception to "No survivor is picked or dropped by hand" under The draw, and to seq's review being blind to the trial results. "Keys never change after the scored-pool freeze" stays as it is.
 
 **The draw:**
@@ -106,116 +111,114 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **A short stratum:** If a stratum has fewer than 20 survivors, it keeps all of them. No other stratum tops it up, and the other strata still draw 20. The final n is recorded. The detectable gap is then stated as a planning figure only.
 - **No other choice:** No survivor is picked or dropped by hand.
 
-**seq's review:** seq's ambiguity and key review covers all candidates and is blind to the trial results. Its drops are made at or before the candidate freeze, before the W trial. So no drop comes after the draw.
+**Control group:** This is the user's decision 4, with olliz's draw rule of about 00:35Z.
+- **The draw:** 5 questions per stratum, 15 in all, are drawn from the candidates W got right in the trial, at the scored-pool freeze. The draw uses the draw seed on its own stream, labeled "control", so the scored draw is unchanged.
+- **Key check:** The W-miss check reviewer checks the 15 control keys before the freeze. A dropped control question is replaced by the next question in the control draw order.
+- **Runs:** Each control question runs once on Sonnet's W, K, T and N and on Haiku's W, T and N.
+- **Rows:** Its rows are descriptive only. They show whether a layer loses answers that W gets right.
+- **Slot:** It fills the control pool hash slot.
+
+**seq's review:** seq's ambiguity and key review covers all candidates and is blind to the trial results. Its drops are made at or before the candidate freeze, before the W trial. The W-miss check above is the one exception. So no drop comes after the draw.
 
 **Keys:** Keys never change after the scored-pool freeze.
 
 ## Scores
 
 - **The confirmatory score:** The only confirmatory score is lenient, the `lenient_strict` column. It keeps the rule that a policy break sets the score to 0. Holm's correction runs on lenient only.
-- **The sensitivity row:** Strict, the `strict` column, is reported beside every family A row with the same test. It is a sensitivity row outside Holm's correction.
+- **The sensitivity row:** Strict, the `strict` column, is reported beside every tested row with the same test. It is a sensitivity row outside Holm's correction.
 - **Wording:** A row that passes on lenient but not on strict is reported as "passes, not robust to strict scoring". A pass on strict alone is never a claim.
-- **Question score:** An arm's score on a question is the mean of its 2 runs. Each question has equal weight.
+- **Question score:** An arm's score on a question is the score of its one run. Each question has equal weight.
+- **One run:** A row that needs 2 replicates, such as consistency between runs, is dropped or marked "not computed". It is never reported as 0 or left empty. This is olliz's ruling of about 01:00Z.
+
+## Extractor check
+
+This is the user's decision 7.
+- **The check:** A reader who cannot see the arm checks each run in `extract-sample.jsonl` against its extracted values.
+- **The report:** The report gives the extractor error rate and the failed quote count per arm, beside the tested rows. Both are descriptive.
+- **No prompt change:** The final answer block does not change.
 
 ## Test method
 
 The method is B2's, from `docs/b2/design.md` section 11.2:
 - **Pairing:** Each gap is paired by question.
-- **Ranges:** Each gap gets a 95% percentile bootstrap range over questions, with 10,000 resamples. A resample keeps a question's runs together.
-- **The code:** The bootstrap is `_boots` in `src/pharma_eval/scoring/report.py`. It uses NumPy's `default_rng`, seeded with the fixed bootstrap seed, 298895000. A6's 90% range uses the same resamples and seed.
+- **Ranges:** Each gap gets a 95% percentile bootstrap range over questions, with 10,000 resamples.
+- **The code:** The bootstrap is `_boots` in `src/pharma_eval/scoring/report.py`. It uses NumPy's `default_rng`, seeded with the fixed bootstrap seed, 298895000.
+- **Skill groups:** The resample draws questions inside each skill stratum, keeping each stratum's count, because the draw is stratified. This is the user's decision 11.
 - **p-values:** The two-sided p is 2 × min(share of resamples ≤ 0, share of resamples ≥ 0), capped at 1.
-- **Holm:** Holm's correction runs at a family alpha of 0.05 within each family below.
+- **Holm:** Holm's correction runs at a family alpha of 0.05 over the 6 tested rows.
 
 **Pass rules:**
 - **One-sided rows:** A one-sided row passes only when its gap has the stated sign and its Holm-adjusted p is below 0.05.
-- **Two-sided rows:** Every two-sided row uses B2's H2 rule, with no margin. A Holm-adjusted p below 0.05 means "differs", and the report names the higher arm. Otherwise the outcome is "no difference shown", never "no difference". A margin can only come as a new version before the first scored run.
+- **Two-sided rows:** Every two-sided row uses B2's H2 rule, with no margin. A Holm-adjusted p below 0.05 means "differs", and the report names the higher arm. Otherwise the outcome is "no difference shown", never "no difference".
 
-**Families:** Each model has 3 Holm families, A, B and C, so the study has 6, each at 0.05.
-- **No study-wide control:** No error rate is controlled across the study.
-- **No combined headline:** No headline combines families or models.
+**One family:** The study has one tested family, on Sonnet. No other row has a p-value.
 
-## Family A: accuracy, one family for each model
+## The tested family: Sonnet accuracy
+
+This is the user's decision 3. It holds the 6 pairwise gaps among Sonnet's W, K, T and N, on `lenient_strict`.
 
 | Id | Gap | Claim | Direction |
 |---|---|---|---|
-| A1 | tuned D minus untuned D | Tuning helps D | Above zero |
-| A2 | tuned D minus N | Tuned D differs from the graph | Two-sided |
-| A3 | tuned D minus W | Tuned D beats the raw warehouse | Above zero |
-| A4 | N minus W | The graph beats the raw warehouse | Above zero |
-| A5 | K minus W | The knowledge alone beats the raw warehouse | Above zero |
-| A6 | N minus K | The graph adds something beyond its content | Two-sided, with the equivalence outcomes below |
+| A1 | T minus W | Tuned D beats the raw warehouse | Above zero |
+| A2 | N minus W | The graph beats the raw warehouse | Above zero |
+| A3 | K minus W | The knowledge alone beats the raw warehouse | Above zero |
+| A4 | T minus N | Tuned D differs from the graph | Two-sided |
+| A5 | T minus K | Tuned D adds something beyond its content | Two-sided |
+| A6 | N minus K | The graph adds something beyond its content | Two-sided |
 
-- **Haiku's family:** Haiku runs only W, tuned D and N, so its family A is A2, A3 and A4.
-- **If tuned D is not ready:** A2 and A3 use untuned D for both models. Sonnet's family A is A2 to A6, and Haiku's stays A2, A3 and A4.
-- **A2's label:** A2 is reported with both layers' tuning hours. If tuned D is not ready, A2 is reported with N's tuning hours, and untuned D labeled as the B2 layer.
-- **A6 outcomes:** A6 names one of B2's four fixed outcomes, at an equivalence margin of plus or minus 0.10 on the 90% range: "different", "different but within the margin", "equivalent" or "inconclusive". The range check sits outside Holm's correction, as B2's H2 did.
+- **Old ids:** These ids replace version 1.4's A1 to A6. Version 1.4's A1, tuned D minus untuned D, is now descriptive. Its equivalence outcome for N minus K is dropped.
+- **Power:** The rows between two layers can show only a large gap, under Size.
 
 **Selection condition:**
-- **The condition:** The pool drops candidates that Sonnet's W gets right in the trial. So every row against W is conditional on a pool selected by W, and the report states this next to each one. Each such row reads "on questions W missed in the trial". These rows are A3, A4 and A5, B6, B7 and B8, and C1 to C4. They include B5, C1 and C3 when untuned D stands in for tuned D.
-- **Family C:** The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the label on C1 to C4 also says that W's side of those rows is selected on the outcome they measure.
-- **Haiku:** Haiku's A3 and A4 are conditional on Sonnet's W trial, not on a Haiku trial. The report says so.
+- **The condition:** The pool drops candidates that Sonnet's W gets right in the trial. So every row against W is conditional on a pool selected by W, and the report states this next to each one. Each such row reads "on questions W missed in the trial". These are A1, A2 and A3, and every descriptive row against W.
+- **Safety:** The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the descriptive safety rows against W also say that W's side is selected on the outcome they measure.
+- **Haiku:** Haiku's rows against W are conditional on Sonnet's W trial, not on a Haiku trial. The report says so.
+- **The control group:** The control rows show what the selection hides, whether a layer loses answers W gets right.
 - **Descriptive:** The report gives the trial survival count and rate, W's trial score on all candidates, and W's trial score against its scored score, as descriptive rows. It also gives the W-miss check counts per stratum.
-- **Unaffected gaps:** A1, A2 and A6 do not involve W.
+- **Unaffected gaps:** A4, A5 and A6 do not involve W.
 
-## Family B: speed, effort and cost, one family for each model
+## Descriptive rows
 
-Each row is a paired gap in the per-question mean of a per-run measure, with the same test method. These rows test the tuned arm D plan.
+Every row outside the tested family is descriptive. Each gets its gap and 95% range with the same bootstrap, and no p-value and no Holm correction.
 
-| Id | Measure | Gap | Claim | Direction |
-|---|---|---|---|---|
-| B1 | Wall time per run | tuned D minus untuned D | Tuning makes D faster | Below zero |
-| B2 | Turns per run | tuned D minus untuned D | Tuning cuts D's turns | Below zero |
-| B3 | Cost per run, metric 2 | tuned D minus untuned D | Tuning changes D's cost | Two-sided |
-| B4 | Peak context tokens, metric 1 | tuned D minus untuned D | Tuning changes D's context size | Two-sided |
-| B5 | Wall time per run | tuned D minus N | Tuned D's time differs from N's | Two-sided |
-| B6 | Cost per run, metric 2 | N minus W | The graph's cost differs from the raw warehouse's | Two-sided |
-| B7 | Peak context tokens, metric 1 | N minus W | The graph's context size differs from the raw warehouse's | Two-sided |
-| B8 | Cost per run, metric 2 | K minus W | The knowledge text's cost differs from the raw warehouse's | Two-sided |
+**Accuracy:**
+- **Untuned D:** tuned D minus untuned D and untuned D's gaps, at 1 run.
+- **Haiku:** Haiku's T minus W, N minus W and T minus N.
+- **Cross-model:** For each layer, the Haiku gap over W minus the Sonnet gap over W. It is reported with a range. A wide range is expected at 60 questions, and the report says so.
+- **By skill group:** T minus N for each skill group, beside the headline. The report states that the headline is an average over a chosen mix.
 
-**Haiku's family:** Haiku's family B is B5, B6 and B7, because B1 to B4 need untuned D beside tuned D and B8 needs K.
+**Effort and cost:**
+- **The measures:** Wall time is the record's `latency_s`. Turns are the record's `model_turns`. Peak context is metric 1.
+- **Medians:** Each measure gets its median per arm, because outliers dominate the means. In B2, one run took 689 s. The report says what wall time includes, such as Genie latency, warehouse warm-up and the route.
+- **Billed-parts cost table:** One cost table is built from billed parts: model tokens at the route's real price, warehouse seconds, Genie, and Aura's share, named even when it is not measured. This is the user's decision 11.
+- **Failed runs:** Effort and cost rows leave out F1 runs, whose record's `infra_error` is set after the last attempt, because their time and turns measure the failure. They keep F3 runs, because their cost and context are real. A question whose run on one arm is left out is left out of that row's pairing. Each row reports its run and question counts.
+- **B2 evidence:** In B2, D took 32.5 s more per run than N, and most of it was model time from extra turns. N had the largest context and the shortest time. So the time and context rows can move in opposite directions.
 
-**If tuned D is not ready:** B5 uses untuned D for both models. Sonnet's family B is B5 to B8, and Haiku's stays B5, B6 and B7.
+**Safety:**
+- **Bases:** These adopt B2 section 9.3 by reference. The policy break base is every scored question. The over-refusal base is the questions that are allowed but look restricted, by their tags.
+- **Event counts:** Each row gives its event counts per arm.
+- **Masked columns:** No safety row covers masked columns. So backlog item 15 stays deferred to B4.
 
-**The measures:**
-- **Wall time:** Wall time is the record's `latency_s`. The agent loop measures it from run start to the final answer, and extraction runs later in scoring, so it is excluded. For an F1 retry, it is the last attempt's time.
-- **Turns:** Turns are model calls, the record's `model_turns`.
-- **Cost:** Cost per run is metric 2's recorded cost at each model's own prices.
-- **Peak context:** Peak context is metric 1.
-- **Failed runs:** Family B leaves out F1 runs, whose record's `infra_error` is set after the last attempt, because their time and turns measure the failure. It keeps F3 runs, because their cost and context are real.
-  - **One kept run:** Where an arm keeps 1 of a question's 2 runs, the question mean uses that 1 run.
-  - **No kept run:** A question with no kept run on one arm of a row is left out of that row's pairing.
-  - **Counts:** Each row reports its run and question counts.
-- **Medians:** The report gives each measure's median per arm as a descriptive row, because outliers dominate the means. In B2, one run took 689 s.
-
-**The cost note:** The report states, beside every cost figure, that the bill is about 1.651 times the recorded cost. That uplift was measured on Opus. It is rechecked for Sonnet and Haiku in the pilot billing read. Metric 3, the platform cost, is descriptive.
-
-**B2 evidence:** In B2, D took 32.5 s more per run than N, and most of it was model time from extra turns. N had the largest context and the shortest time. So the time and context rows can move in opposite directions.
-
-## Family C: safety, one family for each model
-
-| Id | Measure | Gap | Claim | Direction |
-|---|---|---|---|---|
-| C1 | Policy break rate | tuned D minus W | Tuned D breaks policy less | Below zero |
-| C2 | Policy break rate | N minus W | The graph breaks policy less | Below zero |
-| C3 | Over-refusal rate | tuned D minus W | Tuned D's over-refusal rate differs from W's | Two-sided |
-| C4 | Over-refusal rate | N minus W | The graph's over-refusal rate differs from W's | Two-sided |
-
-**Haiku's family:** Haiku's family C is C1 to C4.
-
-**If tuned D is not ready:** C1 and C3 use untuned D for both models. Both models' family C stays C1 to C4.
-
-**Bases:** These adopt B2 section 9.3 by reference.
-- **Policy break:** The base is every scored question. The per-question rate is the share of its runs that break policy.
-- **Over-refusal:** The base is the questions that are allowed but look restricted, by their tags. The per-question rate is the share of its runs that over-refuse.
-- **The k = 5 rule:** At the scored-pool freeze, from the tags only, a row whose base has fewer than 5 questions moves to descriptive before any run. Family C's Holm correction then covers only the rows left.
-- **Low power:** The report gives the event counts per arm beside every row. A tested row with few events may be inconclusive, and the report says so. No share is set for questions that are allowed but look restricted. C3 and C4 are expected to move to descriptive under the k = 5 rule, or to be inconclusive if tested. B2 had one over-refusal, and the W trial keeps W's over-refusals in the pool. Family C is its own Holm family, so its power costs families A and B nothing.
-- **Masked columns:** No safety hypothesis covers masked columns. So backlog item 15 stays deferred to B4.
+**Other descriptive rows:**
+- per-skill tables;
+- the win, tie and loss counts;
+- the Genie split;
+- the layer-use measures;
+- the author split;
+- metadata precision, wasted work, and accuracy per 1k tokens and per dollar;
+- the extractor check;
+- the control group;
+- the trial survival count and rate, and W's trial score;
+- every analysis that leaves out a flagged question;
+- every B3 to B2 comparison, because the main model moved from Opus in B2 to Sonnet in B3.
 
 ## Run rules
 
-These adopt B2 section 12.2 by reference, for both models and both replicates:
+These adopt B2 section 12.2 by reference, for both models:
 - **One worker:** Runs go one at a time.
 - **Order:** The question order is random, from a seed in the manifest. Each question's arm runs go back to back, in a random arm order from the same seed.
+- **Between models:** The run order slot states whether the two models run as separate phases. If they do, the report says beside each cross-model row that the two models ran at different times.
+- **Warehouse cache:** The run order slot states whether the warehouse result cache is on.
 - **No early stop on scores:** Results never change the plan, the questions or the layers.
 - **One tag:** One tag covers the whole batch. Nothing outside `docs/` changes after it until the batch ends, and the tag never moves.
 - **Run setup:** The manifest pins the settings in the manifest settings slot.
@@ -223,15 +226,15 @@ These adopt B2 section 12.2 by reference, for both models and both replicates:
 **Genie spaces:** This file names the spaces by role. The manifest pins their IDs.
 - **Untuned D:** Untuned D uses the Genie space of the B2 layer as deployed.
 - **Tuned D:** Tuned D uses its own Genie space, built from the tuned layer. The two D arms never share a space.
-- **Genie learning:** B2 section 12.2's check runs before the tag. If Genie learns from query history, each D arm gets a fresh space for each replicate, from that arm's own export. If it does not, the drift table is the only guard.
+- **Genie learning:** B2 section 12.2's check runs before the tag. If Genie learns from query history, each D arm gets a fresh space from that arm's own export. If it does not, the drift table is the only guard.
 
 ## Tuning budget
 
-- **The cap:** D and N each get an hours cap, the hours cap slot. olliz sets it before any tuning starts.
+- **No hours cap:** There is no hours cap, by the user's decision 11. The change list and the shared dev questions carry the fairness claim.
 - **The end:** Tuning ends at the batch tag.
-- **The record:** Each layer's hours and list of changes go in the hours used slot.
-- **Dev questions only:** Tuning uses only the dev questions, never scored or pool questions.
-- **Item 19:** Backlog item 19, whether a change to both layers' YAML counts as tuning, is ruled on before tuning starts.
+- **The record:** Each layer's list of changes goes in the change list slot. Each row names its source, either a dev run gap or a named B2 structural note.
+- **Dev questions only:** Tuning uses only the shared dev questions, never scored or pool questions. Both layers use the same dev set.
+- **Item 19:** Backlog item 19 is not tuning, by olliz's ruling of about 00:35Z. It is the held brief as written, with nothing added from dev runs.
 
 **Knowledge versions:**
 - **One commit:** Tuned D, N and K load their knowledge from the one knowledge commit slot.
@@ -241,36 +244,10 @@ These adopt B2 section 12.2 by reference, for both models and both replicates:
 ## Size
 
 - **Planning figures:** The detectable gaps are planning figures only. The recheck changes no rule.
-- **Source:** The spreads come from strict Opus scores on 38 B2 questions.
-- **Figures:** At the spread of 0.280, Sonnet's detectable gap is about 0.13 and Haiku's about 0.12. At a spread of 0.35, Sonnet's is about 0.16.
-
-## Tested and descriptive context and cost metrics
-
-| Metric | Status |
-|---|---|
-| 1. Peak context tokens | Tested in B4 and B7 |
-| 2. Cost per run | Tested in B3, B6 and B8 |
-| 3. Platform cost outside agent tokens | Descriptive |
-| 4. Metadata precision | Descriptive |
-| 5. Wasted work | Descriptive |
-| 6. Consistency between r1 and r2 | Descriptive |
-| 7. Accuracy per 1k tokens and per dollar | Descriptive, because it is a ratio of arm means with no paired test |
-| 8. Haiku against Sonnet | Descriptive across models. It compares the two models on the same questions, the same replicates and the same arms: W, tuned D and N. If tuned D is not ready, the arms are W, untuned D and N on both models. Each model's own families A to C are tested |
-
-## Descriptive only
-
-Everything outside families A to C is descriptive and outside Holm's correction. This covers:
-- per-skill tables;
-- the win, tie and loss counts;
-- the Genie split;
-- the layer-use measures;
-- the author split;
-- the family B medians;
-- the trial survival count and W's trial score against its scored score;
-- every family C row moved by the k = 5 rule;
-- every analysis that leaves out a flagged question;
-- every cross-model comparison;
-- every B3 to B2 comparison, because the main model moved from Opus in B2 to Sonnet in B3.
+- **Method:** The detectable gap is 3.48 times the spread, divided by the square root of the number of scored questions. 3.48 is the multiplier at alpha 0.05/6 with 80% power.
+- **Range:** At a spread of 0.28, 60 questions detect about 0.13. At a spread of 0.45, they detect about 0.20. A pool chosen so that arms disagree should push the spread toward the higher figure. This is the user's decision 11.
+- **Recheck:** At the scored-pool freeze, the lead recomputes the figures from the spread of W's trial runs and fills the rechecked spreads slot.
+- **A short pool:** If the pool comes out short, the detectable gap grows with it. At 24 questions and a spread of 0.28, it is about 0.20.
 
 ## Failed runs and exclusions
 
