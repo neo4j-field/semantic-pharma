@@ -293,7 +293,9 @@ def test_scores_needs_alias_tables(
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     schemas = _hashed(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     assert score_main(["scores", "--results-dir", str(tmp_path), *schemas]) == 2
-    assert f"{missing} is missing" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "config error: " in err
+    assert f"{missing} is missing" in err
 
 
 GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
