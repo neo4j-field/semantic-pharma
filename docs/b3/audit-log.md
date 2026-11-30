@@ -156,6 +156,12 @@
 
 ## Later
 
+- 2026-11-30T00:08Z From the `direct-api` builder's report, Later:
+  - `run_needs` still asks for the AI Gateway service, and so a Databricks profile, on the `anthropic` route.
+  - `runner.py:125` writes `model_endpoint: harness.llm.endpoint` on the `anthropic` route too, where that endpoint is not sent.
+  - The 401 and 404 hints in `llm.py` still name Databricks and AI Gateway on the `anthropic` route. This is olliz's NIT, noted and not fixed.
+  - The manifest does not name `llm.route`. The commit pin stops a run whose harness changed, but a route field would make the record plain. It is part of the pre-registration L46 change before any scored run on that route.
+  - The scoring extractor switch, `direct-api-extract`, after `b3-families` merges.
 - 2026-11-29T22:46Z From the pre-registration version 1 and the `b3-families` draft, Later:
   - The B2 report tables need arms W, D and N. A Haiku folder with tuned D and no untuned D cannot run them yet.
   - Closed at 23:06Z: the `SEED` branch is no longer needed, because version 1.1 fixes the bootstrap seed at 298895000, which is `SEED`.
