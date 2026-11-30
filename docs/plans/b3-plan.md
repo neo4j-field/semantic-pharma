@@ -155,6 +155,24 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - **B3 never edits `docs/b2/` or the B2 report:** The B2 records stay as B2 left them. The B2 report is quick's, on main. B3's records live in `docs/b3/`.
 - **Questions:** The lead decides blocks itself and logs them. Hard limits go in `docs/b3/blocked.md`. toq settles them with daz first. For now, by the user's temporary change of 2026-11-29, B3 user questions go in dialogs. Each one is also logged in section 8.
 
+## Roles, lead calls and mypy, from 2026-11-30
+
+The user decided these at about 16:45Z on 2026-11-30, relayed by toq.
+
+- **Roles:** olliz stands down. toq handles design and scope questions. seq stays the independent reviewer for pre-registration 2, the calibration keys and the pool.
+- **The lead decides alone:** The lead decides the following without a FOR TOQ line, and logs each call on the board.
+  - The four fold-ins: line budget bumps, type fixes, test trims and ratio fixes. Each one goes on the branch that caused it.
+  - A test ratio waiver of up to 20 test lines.
+  - A merge after one reviewer's APPROVED and a green branch CI run.
+  - Builder and reviewer briefs inside this plan's scope.
+  - Stage-end steps.
+- **FOR TOQ:** A FOR TOQ line on the board is only for these:
+  - anything that changes a score, a report row or the pre-registration;
+  - scope or order changes;
+  - live, paid, key, guard, settings or CI items;
+  - blocks.
+- **Full mypy before return:** Every builder runs full `timeout 900 uv run mypy < /dev/null` before it returns and reports the last line. A reviewer refuses a branch that is not mypy-clean. This keeps the stage-end Stage mypy job green.
+
 ## Deliberately not doing
 
 - **No LangGraph work and no full kit:** Both are future work in `docs/plans/b3-plan-future.md`.
