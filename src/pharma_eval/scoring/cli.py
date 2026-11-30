@@ -128,9 +128,11 @@ def cmd_check_sheet(args: argparse.Namespace) -> int:
     for r in records:
         scrub = scrubber.for_resources(scoring_files._run_resources(d, r)).scrub
         got, facts = sample[r.run_id].values, question_schemas[r.question_id][0]
-        named = [(f.name, f.prompt, got.get(f.name)) for f in facts.answer_schema]
         row = {"item": scores.check_item(r.run_id), "answer": scrub(r.final_answer)}
-        row["facts"] = [dict(zip(("name", "prompt", "value"), n)) for n in named]
+        row["facts"] = [
+            {"name": f.name, "prompt": f.prompt, "value": got.get(f.name)}
+            for f in facts.answer_schema
+        ]
         rows.append(row)
     rows.sort(key=lambda row: str(row["item"]))
     count = scores.write_jsonl(out := d / scores.CHECK_SHEET, rows)
@@ -214,7 +216,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     parser = argparse.ArgumentParser("pharma-score", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -246,8 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_extract)
 
     what = f"write {scores.CHECK_SHEET}, the sampled answers with no arm, for a blind "
-    what += f"reader whose verdicts go in {scores.CHECK_FILE}"
-    p = sub.add_parser("check-sheet", help=what)
+    p = sub.add_parser("check-sheet", help=f"{what}reader to fill {scores.CHECK_FILE}")
     schema_folder(p)
     p.set_defaults(func=cmd_check_sheet)
 
