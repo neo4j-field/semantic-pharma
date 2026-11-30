@@ -1,4 +1,4 @@
-# B3 batch pre-registration, version 1.3
+# B3 batch pre-registration, version 1.4
 
 This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`. It holds no question text, no keys, no SQL and no resource IDs.
 
@@ -8,6 +8,7 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **Version 1.1:** The lead wrote version 1.1 at 2026-11-29T23:05Z. It closes seq's S-a to S-d and both NITs, under toq's rulings of about 23:00Z and olliz's rulings of about 23:15Z. At `14d5678b`, seq found it READY and olliz gave GO, with no MUSTs.
 - **Version 1.2:** The lead wrote this version at 2026-11-29T23:12Z, for seq's NIT on one readiness status, which olliz confirmed in its own wording, and olliz's NIT on A2's label. toq ruled that no further review round is needed.
 - **Version 1.3:** The lead wrote this version at 2026-11-30T00:03Z. It changes report wording only, and no test, threshold, family or score choice. seq's DS8, reviewing the design file at `5fd9132d`, found that the W-selected pool label covered only the accuracy rows. toq ruled at about 23:58Z that the label covers every B and C row against W, and olliz did not object at about 00:00Z. olliz's ruling on seq's DS7 adds one sentence under Family C's "Low power".
+- **Version 1.4:** The lead wrote this version at 2026-11-30T00:10Z. It adds the W-miss check under Pool, gogogo's rank 1. olliz gave GO at about 00:10Z, relayed by toq, with olliz's 7 conditions and seq's 7 guards as written. It adds the second candidate pool hash slot. It also adds rank 4's wording to the selection label, "on questions W missed in the trial", and the trial survival rate and W's trial score on all candidates as descriptive rows. No test, threshold, family or score choice changes.
 
 **Rulings:** olliz ruled at about 23:15Z on every choice version 1 left open.
 - **GO:** olliz gave GO on the two-sided "differs" rule with no margin, k = 5, the hours cap slot, the family B failed-run rule and the short-stratum rule. They are fixed, with no "may overrule" mark.
@@ -28,7 +29,9 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 | Slot | When it is filled | Rule |
 |---|---|---|
 | Candidate pool hash, count and skill mix | At the candidate freeze, before the W trial | The lead hashes the sealed candidate pool. Only the hash, the count and the mix go here |
-| Draw seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds the stratified draw under Pool |
+| Draw seed | At the candidate freeze | The lead writes one integer before the W trial. It seeds the stratified draw under Pool. The W-miss check reviewer never sees it |
+| Candidate pool hash after the W-miss check | At the end of the W-miss check, before the draw | The lead hashes the sealed candidate pool again, with the check's key and fact prompt fixes in it |
+| W-miss check counts | At the end of the W-miss check | Per stratum: key fixes, fact prompt fixes, ambiguity drops, and the survival count before and after the check |
 | Trial survival count per stratum | At the scored-pool freeze | The count of candidates W did not get right, under Pool |
 | Scored pool hash, final n per stratum | At the scored-pool freeze | The hash of the drawn questions, and how many each stratum holds |
 | Family C rows moved to descriptive | At the scored-pool freeze | Each family C row whose base has fewer than 5 questions, under Family C |
@@ -85,6 +88,19 @@ This file is for the Phase 4 "Pre-registration" item of `docs/plans/b3-plan.md`.
 - **F1 trial runs:** An F1 trial run is retried under B2 section 10. If it still fails, the candidate is kept.
 - **Not scored:** Trial runs never count as scored runs.
 
+**The W-miss check:** It runs after the W trial and before the seeded draw and the scored-pool freeze. It covers every W trial miss, not a sample. It is olliz's ruling on gogogo's rank 1, of about 00:10Z, with seq's guards.
+- **Who:** seq does the check, or another reviewer with no layer access who is not the question's author or its key checker. The lead and the layer builders never do it. The reviewer never sees the draw seed.
+- **What the reviewer sees:** For each W miss, only the question, its key, its fact prompt, W's trial answer and the extracted values.
+- **Four outcomes:** Each miss gets exactly one:
+  - **Key fixed:** The key is fixed because the spec and an offline DuckDB check against the data show it is wrong, with the check recorded. A key is never changed to W's extracted value, or on W's answer alone.
+  - **Fact prompt fixed:** The fix goes into the B3 fact prompt version, hashed at the batch tag, so it applies to every arm.
+  - **Dropped:** The question is dropped as ambiguous or unanswerable.
+  - **No change:** The question stays as it is.
+- **Not allowed:** The question text never changes, because that would need a new trial run. A question that needs new text is dropped instead. There is no other hand drop.
+- **Rescore:** W's trial run is scored again with the fixed key or fact prompt, with no new run. The normal drop rule then applies, so a question W now gets right is dropped.
+- **Record:** Each miss's question ID, outcome and reason are logged in the sealed area. The W-miss check counts slot and the second hash slot are filled when the check ends.
+- **Amends:** For this step only, it is the one exception to "No survivor is picked or dropped by hand" under The draw, and to seq's review being blind to the trial results. "Keys never change after the scored-pool freeze" stays as it is.
+
 **The draw:**
 - **Seeded and stratified:** A seeded draw picks 20 questions from each skill stratum's survivors, with the draw seed slot.
 - **A short stratum:** If a stratum has fewer than 20 survivors, it keeps all of them. No other stratum tops it up, and the other strata still draw 20. The final n is recorded. The detectable gap is then stated as a planning figure only.
@@ -135,10 +151,10 @@ The method is B2's, from `docs/b2/design.md` section 11.2:
 - **A6 outcomes:** A6 names one of B2's four fixed outcomes, at an equivalence margin of plus or minus 0.10 on the 90% range: "different", "different but within the margin", "equivalent" or "inconclusive". The range check sits outside Holm's correction, as B2's H2 did.
 
 **Selection condition:**
-- **The condition:** The pool drops candidates that Sonnet's W gets right in the trial. So every row against W is conditional on a pool selected by W, and the report states this next to each one. These rows are A3, A4 and A5, B6, B7 and B8, and C1 to C4. They include B5, C1 and C3 when untuned D stands in for tuned D.
+- **The condition:** The pool drops candidates that Sonnet's W gets right in the trial. So every row against W is conditional on a pool selected by W, and the report states this next to each one. Each such row reads "on questions W missed in the trial". These rows are A3, A4 and A5, B6, B7 and B8, and C1 to C4. They include B5, C1 and C3 when untuned D stands in for tuned D.
 - **Family C:** The trial keeps W's policy breaks and over-refusals, because each is a W miss. So the label on C1 to C4 also says that W's side of those rows is selected on the outcome they measure.
 - **Haiku:** Haiku's A3 and A4 are conditional on Sonnet's W trial, not on a Haiku trial. The report says so.
-- **Descriptive:** The report gives the trial survival count, and W's trial score against its scored score, as descriptive rows.
+- **Descriptive:** The report gives the trial survival count and rate, W's trial score on all candidates, and W's trial score against its scored score, as descriptive rows. It also gives the W-miss check counts per stratum.
 - **Unaffected gaps:** A1, A2 and A6 do not involve W.
 
 ## Family B: speed, effort and cost, one family for each model
