@@ -8,7 +8,8 @@ The record's own cost_usd is never read.
 Wasted work counts failed agent SQL, failed calls with no executed statement at their
 step and tool, and the attempts after the first. No count reads error text.
 Metadata precision is the share of a run's context tables that its agent SQL read.
-The context tables come from its transcript's structured fields, per arm.
+The context tables come from its transcript's structured fields, per arm. Arm W's
+is the name describe_table resolved, never the model's input.
 """
 
 from __future__ import annotations
@@ -31,13 +32,24 @@ from pharma_eval.scoring.auditor import load_transcript
 DATA_TOOLS = frozenset({"run_sql"})
 PER = 1_000_000  # prices are per million tokens
 Names = Callable[[Mapping[str, Any]], list[str]]  # a tool call's context tables
+
+
+class _Described(BaseModel, frozen=True):
+    """The fully qualified name describe_table resolved its input to."""
+
+    table: str
+
+
 CONTEXT_TABLES: dict[Arm, tuple[str, Names]] = {
     Arm.NEO4J: (
         "get_context",
         lambda c: [t["table"] for t in c["envelope"]["result"]["tables"]],
     ),
     Arm.DATABRICKS: ("uc_describe", lambda c: [c["input"]["object"]]),
-    Arm.WAREHOUSE: ("describe_table", lambda c: [c["input"]["table"]]),
+    Arm.WAREHOUSE: (
+        "describe_table",
+        lambda c: [_Described.model_validate(c["envelope"]["result"]).table],
+    ),
 }
 
 
@@ -149,7 +161,11 @@ def precision(d: Path, record: RunRecord) -> float | None:
     tool, names = CONTEXT_TABLES[record.arm]
     calls = load_transcript(d / record.transcript_path)["tool_calls"]
     ok = [c for c in calls if c["name"] == tool and not c["envelope"].get("error")]
-    found = [n.casefold() for c in ok for n in names(c)]
+    try:
+        found = [n.casefold() for c in ok for n in names(c)]
+    except ValidationError:
+        bad_result = f"run {record.run_id} has a {tool} result with no table"
+        raise ConfigError(bad_result) from None
     if bad := [n for n in found if len(n.split(".")) < 3]:
         raise ConfigError(
             f"run {record.run_id} has a context table {bad} not in 3 parts"
