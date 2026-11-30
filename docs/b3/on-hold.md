@@ -27,8 +27,14 @@ The plan is `docs/plans/b3-plan.md`. It is not pinned, and nobody re-pins it. It
 - Pre-registration 2 is at draft 2.1, `1407243d`. toq asked seq at about 17:02Z for the review of draft 2.0, `benchmark-design.md` rev 11 and `b2-diagnosis.md`. Check the board for seq's answers before resuming.
 
 **Open:**
-- **seq's key rulings:** These are the five groups in the board's "FOR TOQ and seq, 2026-11-30T20:57Z" entry. They cover main facts with no main partner, the `w_answerable` splits, tables of record, dropped supporting facts and the checker's other readings. toq sent seq the ask at about 21:35Z. seq writes the rulings to a scratch file in `semantic-pharma-b3-scratch`.
-- **Fold-ins:** Once seq rules, the lead folds the rulings in with one author revision run and, for changed questions, one checker rekey.
+- **seq's key rulings are in:** seq ruled on the five groups after 21:40Z, in `~/projects/neo4j-field/semantic-pharma-b3-scratch/seq-o7-key-rulings.md`. Its sha256 is `1966b3feaaa309bc9ad05b32a99bc3a1adfc4a4e276214f5b05e62e5862e0b56`. The file holds no question text, key values or SQL. seq first checked all 334 sealed files against the hash list, and all match. The verdict is CHANGES NEEDED. seq differs from the lead's proposed call in three places:
+  - KQ07's top prior-authorization pack becomes a main fact.
+  - The W floor does not apply to this round, so KQ01, KQ04 and KQ22 need no rewrite.
+  - Tables of record use the union, except `dbo.plant` in KQ07, KQ22 and KQ28.
+- **The fold-in:** It is one author revision run, covering the fixes listed under "What the fold-in needs" in seq's file. Then the checker rekeys KQ08 and KQ22, the only questions whose wording changes. Nothing is folded in until the hold ends.
+- **Two toq decisions are due before the 90-question pool.** seq raised both, and toq decides them at the resume:
+  - **Short pack names:** An answer that names a pack by brand and size without the strength matches neither key form. One option keeps this as a miss-check call, which counts it as a format miss. The other adds `core.product` names to the lenient aliases, but that changes the scorer against the pre-registered scorer commit. toq's leaning is the miss-check call, because it leaves the pre-registration alone.
+  - **Days-of-supply window:** In KQ17 and KQ19, the author uses the 28 days ending on the data date. The checker uses the 28 days ending on the last Friday. The business spec says "last 28 days" at L181 and L348, and "week-ending Fridays" at L100. toq reads the spec and sets one window in the O8 author brief.
 - **W calibration:** The calibration round of W waits for the user's go.
 
 ## Sealed files
@@ -65,7 +71,7 @@ No output means every file matches. The stage file lists 72 files in `key-checke
 
 ## Next steps, in order
 
-1. seq rules on the five key groups. The lead folds them in, and O7's keys are settled.
+1. The lead folds in seq's rulings: one author revision run, then a checker rekey of KQ08 and KQ22. O7's keys are then settled. toq makes the two decisions above before O8.
 2. W calibration, 1 or 2 rounds, plus the no-layer miss check. This needs the user's go.
 3. O8: write the 90-question pool with keys, run the DuckDB key checks, get seq's blind review, run the similarity check, and freeze the pool.
 4. After B3: the live snapshot check and the dry run, then the scored batch, then the O9 report.
@@ -73,7 +79,7 @@ No output means every file matches. The stage file lists 72 files in `key-checke
 
 | Work | Hours | Needs a go |
 |---|---|---|
-| seq's key rulings and the fold-ins | 1 to 2 | No |
+| The fold-in of seq's rulings and the KQ08 and KQ22 rekey | 1 to 2 | No |
 | Calibration: 1 or 2 W rounds and the no-layer miss check | 2 to 5 | Yes, about $6 per round |
 | O8 pool: 90 questions with keys, the DuckDB key checks, seq's blind review, the similarity check, the freeze | 5 to 8 | No |
 | The D and N snapshot check and a dry run | about 1 | Yes, live |
@@ -107,7 +113,7 @@ Run these in order, from `~/projects/neo4j-field/semantic-pharma-b3`.
 
    `start` starts the watcher. It does not start a second lead, because the lead's session file is still there. `next` reads the marker `O7` and resumes the lead's session with the stage kickoff. While the marker exists, the watcher resumes no lead on its own.
    If the old session will not resume, start a fresh lead instead: move `runs-local/b3/lead-session-id` aside, then run `start`.
-6. **Tell the lead the hold is over.** Point it at this file and at seq's rulings file, with `tmux send-keys -t =b3-lead: -l "Operator (toq): ..."` and then a separate `tmux send-keys -t =b3-lead: Enter`.
+6. **Tell the lead the hold is over.** Point it at this file and at seq's rulings file. The lead's allow list may not reach `semantic-pharma-b3-scratch`, so if it can't read the rulings, copy them into the lead's inbox. Send the message with `tmux send-keys -t =b3-lead: -l "Operator (toq): ..."` and then a separate `tmux send-keys -t =b3-lead: Enter`.
 7. **Restart the operator check:** one cron at :13 and :43, using the toq B3 operator check prompt. Continue its log in `semantic-pharma-b3-scratch/toq-b3-checks.log`, where the last check is 29.
 8. **Tell seq and daz** that B3 has resumed.
 
