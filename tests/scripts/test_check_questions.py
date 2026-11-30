@@ -985,6 +985,116 @@ def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
     _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])
 
 
+B3 = {"KQ": ("dev", 10), "PQ": ("eval", 30)}
+GROUP = "skill_group: a KQ or PQ question has one, a CQ or GQ question has none"
+TRAP = {"key_status": "needs_trap", "current_output": {"total_units": 1}}
+
+
+def _b3q(folder: Path, qid: str, edit: str | dict[str, object] = "C1m1") -> None:
+    """Write a B3 question in author/, its group set by its number."""
+    set_, per = B3[qid[:2]]
+    group = check_questions.GROUPS[(int(qid[2:]) - 1) // per]
+    changes = _spec(edit) if isinstance(edit, str) else _spec("C1m1") | edit
+    _question(folder, "author", qid, **({"set": set_, "skill_group": group} | changes))
+
+
+def _b3(folder: Path, prefix: str) -> None:
+    """Swap in a clean B3 author/ with empty trap notes and a key in its prefix."""
+    shutil.rmtree(folder / "author")
+    (folder / "keycheck" / "keys" / "GQ01.yaml").unlink()
+    _half(folder, "author")
+    _write(folder / "author" / "trap-notes.yaml", {})
+    for n in range(1, B3[prefix][1] * 3 + 1):
+        _b3q(folder, f"{prefix}{n:02}")
+    _write(folder / "keycheck" / "inbox" / "run-1.yaml", [f"{prefix}01"])
+    _key(folder, f"{prefix}01")
+
+
+@pytest.mark.parametrize(
+    ("stem", "last"),
+    [(s, None) for s in ("CQ01", "GQ24", "KQ01", "KQ30", "PQ01", "PQ90")]
+    + [("KQ31", 30), ("PQ91", 90), ("PQ00", 90), ("CQ25", 24)],
+)
+def test_b3_ids_run_kq01_to_kq30_and_pq01_to_pq90(
+    tmp_path: Path, stem: str, last: int | None
+) -> None:
+    fails: list[str] = []
+    paths = [tmp_path / f"{stem}.yaml"]
+    prefix = check_questions.check_ids(tmp_path, "author", paths, None, fails)
+    line = f"{stem}.yaml: name is not an id 01 to {last}"
+    assert (prefix, fails) == ((stem[:2], []) if last is None else (None, [line]))
+
+
+def test_kq_and_pq_questions_have_a_skill_group_and_cq_and_gq_do_not(
+    folder: Path,
+) -> None:
+    _question(folder, "author", "CQ01", skill_group="Graph")
+    assert _fails(folder) == [Q + GROUP]
+    kq01 = "author/questions/KQ01.yaml: "
+    short = A + "skill_group raw-schema: needs 10, has 9"
+    _b3(folder, "KQ")
+    _question(folder, "author", "KQ01", set="dev", **_spec("C1m1"))
+    assert _fails(folder) == [kq01 + GROUP, short]
+    _b3q(folder, "KQ01", {"skill_group": "graph"})
+    wrong = "skill_group: Input should be 'raw-schema', 'Graph' or 'Databricks'"
+    assert _fails(folder) == [kq01 + wrong, short]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "edits", "lines"),
+    [
+        ("KQ", {}, []),
+        ("PQ", {}, []),
+        ("KQ", {"KQ01": {"dropped": True, "w_answerable": False}}, []),
+        ("KQ", {"KQ30": None}, [A + "skill_group Databricks: needs 10, has 9"]),
+        ("PQ", {"PQ90": None}, [A + "skill_group Databricks: needs 30, has 29"]),
+        ("KQ", {"KQ01": {"set": "eval"}}, [A + "set: needs dev, has KQ01"]),
+        ("PQ", {"PQ01": {"set": "dev"}}, [A + "set: needs eval, has PQ01"]),
+        ("KQ", {"KQ01": TRAP}, [A + "key_status: needs final, has KQ01"]),
+        (
+            "KQ",
+            {"KQ01": "S1e1"},
+            [A + "single-source: needs one platform and 0 hops, has KQ01"],
+        ),
+        (
+            "KQ",
+            {"KQ01": "C1m0"},
+            [A + "cross-source: needs both platforms and 1 to 4 hops, has KQ01"],
+        ),
+        (
+            "KQ",
+            {"KQ01": "S7ef"},
+            [A + "S7: needs Databricks only and no tables of record, has KQ01"],
+        ),
+    ],
+)
+def test_b3_mix_has_equal_groups_one_set_and_final_keys(
+    folder: Path,
+    prefix: str,
+    edits: dict[str, str | dict[str, object] | None],
+    lines: list[str],
+) -> None:
+    _b3(folder, prefix)
+    for qid, edit in edits.items():
+        if edit is None:
+            (folder / "author" / "questions" / f"{qid}.yaml").unlink()
+        else:
+            _b3q(folder, qid, edit)
+    assert _fails(folder) == lines
+
+
+def test_b3_key_files_take_the_author_prefix(folder: Path) -> None:
+    _b3(folder, "PQ")
+    _key(folder, "GQ02")
+    assert _fails(folder) == [
+        "keycheck/keys/: ids must have the PQ prefix",
+        "keycheck/keys/: ids mix prefixes",
+    ]
+    shutil.rmtree(folder / "author")
+    (folder / "keycheck" / "keys" / "GQ02.yaml").unlink()
+    assert _fails(folder) == []
+
+
 def test_rerun_runs_each_author_half_and_not_keycheck(
     planted: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
