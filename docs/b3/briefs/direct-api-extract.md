@@ -71,7 +71,7 @@ size estimate: 60 changed lines.
 - **Data:** Never write under `data/`.
 - **Git:** Never write under `.git/info`, change shared git config or start a git gc. Never force-push, and push only `op/b3-direct-api-extract`. Stage by path.
 - **Warehouse:** `1ad956697a680c71` is never touched.
-- **Guard:** The guard refuses a bare `eval` path argument and a `git grep` whose text holds the word `eval`, so use full paths. A denied command is a finding. Report it, and do not retry it another way.
+- **Guard:** The guard refuses a bare `eval` path argument and a `git grep` whose text holds the word `eval`, so use full paths. A denied command is a finding. Report it, and do not retry it another way. A narrower or plainer form of the same command counts as a retry.
 
 ## No stalls
 
