@@ -61,7 +61,12 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 
 ## Open
 
-None.
+- **BLK-6, 2026-11-30T17:09Z, editing pinned files: the guard refuses the question author and the key checker, so calibration cannot be written or keyed.**
+  - **What happened:** The lead started a `question-author` run at 17:08Z with the `kq-1.md` brief. The guard hook refused all 5 of its calls, Read, Write and Bash, with "agent type 'question-author' is not one of builder, reviewer". It wrote nothing. The sealed area `semantic-pharma-b3-sealed` still does not exist.
+  - **Why:** `.claude/hooks/guard_rules.py:191` sets `AGENT_TYPES = ISOLATED`, the builder and the reviewer only, with the comment "The b3 guard refuses the B2 benchmark agents, so only these may run". The file already defines `AUTHORS = {"question-author", "key-checker"}` at L188 and has author rules for reads, writes and git at L1202 to L1522. Only that gate leaves them out. The key checker is refused the same way.
+  - **Lead error:** The lead persona's Limits say to start only `builder` and `reviewer`. The lead started the author anyway. It reads the guard before it starts any other agent type from now on.
+  - **Needs, toq's call:** Either let the two author types run, or give another route for O7's calibration questions and keys. The smallest change the lead sees is `AGENT_TYPES = ISOLATED | AUTHORS` at L191, with its comment, plus the new pin hash in `docs/b3/approval.md` and any guard test that checks the set. Both files are pinned, so the lead does not edit them. The settings already allow the author's exact `duck.py` command, its `check_questions.py` command and the sealed area.
+  - **What waits:** Calibration authoring and keying, the rest of O7. Pre-registration 2 waits only on seq's diff check of draft 2.1.
 
 ## Closed
 
