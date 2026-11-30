@@ -42,9 +42,10 @@ tests/pharma_eval/test_scores_report.py
 tests/pharma_eval/scores_fixtures.py
 tests/pharma_eval/test_scoring_cli.py
 tests/pharma_eval/test_extract.py
+tests/fixtures/scoring/context/transcripts/t_W_QX1_r2.json
 ```
 
-Touch no other file.
+Touch no other file. The lead added the fixture path at 2026-11-30T14:52Z, so rule 2's W fixture can carry the resolved `"table"` name the real `describe_table` envelope returns.
 
 ## Checks
 
