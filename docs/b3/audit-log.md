@@ -105,6 +105,7 @@
 - 2026-11-30T00:49Z olliz's ruling on the tuning drop and the halved pool, and the user's three cuts ("yes make the changes and cuts"), relayed by toq, are on the board. The lead checked that the knowledge folder's diff since `7171d031` is one `auditor_flags` line, which `_HIDDEN_KEYS` hides from K.
 - 2026-11-30T00:52Z Pre-registration 1.7, docs only, folds in the user's three quotes and olliz's rulings of about 00:50Z and 01:10Z. The lead names it 1.7, not 1.6, because 1.6 is already at `f4499729`. Sonnet runs W, K, D and N on 90 scored questions. D is B2's layer as deployed, and Haiku, the W screen, the draws and the control group are gone. It also folds olliz's acceptance of gogogo's C1 to C5, of about 01:20Z: a pass line of 12 of 30 after a key check on the calibration misses, a second miss to the user, the ceiling beside the W rows, 3 descriptive D minus N rows by skill group, and "recorded cost". The lead ruled at 00:53Z that the raw logs' per-call `elapsed_s` for `run_sql` is the warehouse time equivalent C5 allows, so no record field is added. The design file gets a pointer to 1.7.
 - 2026-11-30T01:07Z Pre-registration 1.8, docs only, folds in all 7 items of seq's 1.7 re-check (READY at `8d1b7e45`) under olliz's ruling of about 01:06Z. S1 adds "inside what B2's layers serve" to the open-gaps rule, the aiming label and the pool wording. S2 gives the 0.44 ratio's source and range at the second miss, and the pass line aims for a detectable gap without ensuring one. S3 (a) adds a raw logs run rule: archived in git-ignored `runs-local/`, hashed in the manifest, never committed, leak scan at the tag. S3 (b) states B4's call-time sum over every warehouse tool. N1 to N4 fix the counts, the pass line, where the D minus N group rows go, and 0.165. No row id, test or threshold changes.
+- 2026-11-30T01:24Z `b3-families` round 3 review at `8fcac01d`: APPROVED, with 3 plain nits. The lead merges it as is after the requested `git merge b3`, because b3 moved by code, and logs the nits under "Later".
 - 2026-11-30T01:19Z seq's light check of pre-registration 1.8 and 1.9: READY. toq settled its 2 NITs: a wording fix to the ±0.12 line, folded into 1.9 with no version bump, and a B4 backlog line on Genie's own warehouse time.
 - 2026-11-30T01:12Z `b3-families` review at `4bc72921`: CHANGES REQUESTED. The tested family A1 to A6 and Holm are right, and the B2 report is unchanged. Fix round 2, the last, goes to the same builder against 1.9. The lead rules the BILL note out, because billed cost moves to B4. The "computed in B4" line for the D minus N group rows is not added, because 1.9 puts the rows in B3's report through the follow-up branch. After this round, the lead merges as is, cuts scope or drops it.
 - 2026-11-30T01:10Z Pre-registration 1.9, docs only. The user said "yes let's do that" to toq's offer to show the D−N rows by skill group in B3's report, which overrides olliz's N3 ruling in 1.8. It folds in olliz's 4 conditions: ranges from the same stratified resamples and seed, descriptive only with about ±0.12 width at n = 30, the skill group from the frozen pool file, and one test. The report code is a B3 item before the batch tag, in one brief with the stratified bootstrap follow-up.
@@ -173,6 +174,14 @@
 
 ## Later
 
+- 2026-11-30T01:24Z From the `b3-families` round 3 review, for the D−N by skill group follow-up branch, which owns `scoring/report.py` next:
+  - The ceiling beside A1 to A3 takes W's mean over that row's paired questions only. It should be W's lenient score over the whole pool, taken once. This matters only when an arm lacks a question.
+  - `COLUMN` depends on the order of `MEDIANS[:3]`, and the rows are packed letter codes.
+  - "context" should read "peak context", as in the spec.
+  - `test_family_a` uses `report._p` as its own oracle, and it never checks the raw p column.
+  - The strict-scoring suffix also hits two-sided "differs" rows.
+  - An arm whose runs are all F1 gives a NaN median.
+  - 1.9 does not list the descriptive gap set, so pre-registration 2 should list it.
 - 2026-11-30T01:12Z From the `b3-families` round 2 review:
   - `_p` copies `build_report`'s inline p, and `_test` boots each lenient gap twice.
   - `b3_families` calls `_priced` again after `table_25`, so every raw log is read twice.
