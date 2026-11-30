@@ -6,9 +6,10 @@ pharma-eval gateway-check [--dry-run]
 dry-run runs one dev question on every arm with fakes. open_runner, the run setup of
 pharma-bench run, requires only the settings and credentials the arms and questions
 use (run_needs), and stops before any backend connects when the inputs differ from
-the manifest. The model calls go through the Databricks AI Gateway. run_main exits 2
-on a config error or a refused request, and 3 when a model call fails for an infra
-reason. gateway-check sends one message through the gateway, or prints it redacted.
+the manifest. The model calls go through the Databricks AI Gateway, or to the
+Anthropic API when harness.yaml llm.route is anthropic. run_main exits 2 on a config
+error or a refused request, and 3 when a model call fails for an infra reason.
+gateway-check sends one message on that route, or prints the gateway one redacted.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from pharma_eval.agent.arm_adapters import (
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.cli_check import cmd_gateway_check
+from pharma_eval.agent.cli_check import cmd_gateway_check, model_client
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -56,12 +57,7 @@ from pharma_eval.agent.fakes import (
     dry_run_catalog,
 )
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    Gateway,
-    LLMError,
-    LLMRequestError,
-)
+from pharma_eval.agent.llm import LLMError, LLMRequestError
 from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
@@ -160,8 +156,8 @@ def run_needs(
 
     Each arm runs every question, so its tools sign in as every question's role.
     The setup also connects at start-up: arm D's governance guard reads Unity Catalog
-    as every principal, and arm N reads its catalog from Neo4j. Every run calls the
-    model through the AI Gateway, which signs in as no role.
+    as every principal, and arm N reads its catalog from Neo4j. The setup requires the
+    AI Gateway settings on either llm.route. The gateway signs in as no role.
     """
     question_roles = frozenset(roles)
     needs = defaultdict(frozenset[Role], {Service.AI_GATEWAY: frozenset[Role]()})
@@ -216,13 +212,7 @@ def open_runner(
                 client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
                 settings=harness.genie,
             ).handler
-        llm = AnthropicMessagesClient.for_gateway(
-            Gateway.from_env(harness),
-            model=harness.llm.endpoint,
-            max_tokens=harness.max_tokens,
-            effort=harness.effort,
-            thinking_display=harness.thinking_display,
-        )
+        llm = model_client(harness, max_tokens=harness.max_tokens)
         governance = Path(harness.governance_sql)
         if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
             expected = governance_check.load_deployed_governance(governance)
