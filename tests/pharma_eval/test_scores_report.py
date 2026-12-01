@@ -314,8 +314,6 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
-    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n\n" in text
-    assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
@@ -381,7 +379,7 @@ def test_report_checks_the_go_rules(
 
 ZERO = [[0]] * 40
 TWENTIETH = [1] + [0] * 19
-LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
+LINES = ["| n |"]  # the table 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
@@ -507,7 +505,7 @@ GENIE_NO = "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.
 GENIE_NO += "0.000 | 0.000 |\n\nNo arm D"
 SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
 SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
-SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17"
+SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n"
 
 
 def _sim() -> str:
@@ -638,19 +636,12 @@ def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
 
 
-DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
-DOC += "**Table 19 lines:**\n\n| b |\n|---|\nText.\n| x |\n"
-WANT = "facts.\n\n## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n"
-WANT += "\\* **Two readings:** Q4.\n\n## Table 19: deviations\n\n| b |\n|---|\n"
-
-
-@pytest.mark.parametrize("cut", ["x", "## A", "| a", "Two", "**Table", "| b"])
-def test_tables_17_and_19_copy_doc_lines(tmp_path: Path, cut: str) -> None:
-    """Copied in place. No heading, table under it or two-readings line stops it."""
-    (path := tmp_path / "doc.md").write_text(DOC.replace(cut, "x" + cut))
-    with nullcontext() if cut == "x" else pytest.raises(ConfigError, match="no table"):
-        d = report.doc_table(path, *report.T17), report.doc_table(path, report.T19), []
-        assert build_report(_rows(CALM), TAGS, d, title="t").endswith(WANT)
+def test_the_report_ends_with_table_16() -> None:
+    """The report copies no design or re-score doc, so table 16 closes it."""
+    text = build_report(_rows(CALM), TAGS, LINES, title="t")
+    assert text.endswith(f"{report.SPEC.format(0, 40, 0)}\n")
+    assert "## Table 17" not in text
+    assert "## Table 19" not in text
 
 
 OPEN = "open_gaps:\n- {pattern: t, platform: neo4j}\n"

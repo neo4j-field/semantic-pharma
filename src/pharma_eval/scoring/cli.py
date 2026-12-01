@@ -10,7 +10,7 @@ pharma-score holdout-audit --results-dir <d>
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
 file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
-report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
+report also reads the parity files, extract-sample.jsonl and
 ../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
 
@@ -40,7 +40,6 @@ from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
-DESIGN, C1 = Path("docs/b2/design.md"), Path("docs/b2/c1-rescore.md")
 NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
 PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
 
@@ -135,12 +134,11 @@ def cmd_report(args: argparse.Namespace) -> int:
     rows = scores.read_scores((d := args.results_dir) / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
-    t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
-    docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
+    table24 = report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
     go, failed = report.go_rules(load_plan(args.plan), d, harness)
     tail = [*report.table_15(d, rows, tags), *report.table_18(d, rows), *go, ""]
-    text = report.build_report(rows, tags, docs, title=title) + "\n".join(tail)
+    text = report.build_report(rows, tags, table24, title=title) + "\n".join(tail)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     sys.stderr.write("".join(f"{line}\n" for line in failed))
