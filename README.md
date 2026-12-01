@@ -93,7 +93,6 @@ Runbooks:
 
 Plans:
 
-- [Benchmark overview](docs/benchmark-overview.md): the run plan, the fairness rules and the statistics.
 - [Benchmark design](docs/benchmark-design.md): the scoring, failed-run, stop and go rules and the statistical tests.
 - [Question author docs](docs/questions/): the business spec, data dictionary and examples that question authors work from.
 - [Pharma schema](docs/pharma-schema.md): the tables and the columns.

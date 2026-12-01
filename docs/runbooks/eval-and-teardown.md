@@ -1,7 +1,5 @@
 # Runbook: run the evaluation, then stop cost and tear down
 
-The benchmark phases P0, P1, MB1 and B1 run through the phase scripts. This runbook is the reference for the manual commands.
-
 This runbook runs the agent evaluation from pilot to report. It then stops the cloud bill each day and deletes every resource at the end. Run every command from the repository root.
 
 ![One eval run](../images/eval-run.svg)
@@ -213,7 +211,7 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ### Reset the arm N graph
 
-Run this reset before each scored batch after the B1 slice. For the B1 slice, b1-aura.sh's empty-instance check stands in for the wipe, and aura-1.id is recorded after its build. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
+Run this reset before each scored batch. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
 
 Only the operator runs the check and the wipe, in bash or zsh. First run the setup block in "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md). Record the instance 1 id once, as "Record the instance ids" there shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
 
@@ -245,11 +243,9 @@ uv run pharma-neo snapshot
 - **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
 - **Step 7:** Step 7 freezes the commit only.
-- **B1 slice reference:** The arm N reference hash is the before-batch snapshot of the `~/b1-aura.sh` build from the frozen commit. It is recorded in the B1 slice record. The operator records `aura-1.id` after that build and runs the host compare first.
-- **Later batches:** Each later scored batch runs this reset before step 10. The reset wipes, builds from the frozen commit, then takes a snapshot. The snapshot hash must equal the B1 slice reference. A mismatch stops the batch.
-- **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
+- **Later batches:** Each later scored batch runs this reset before step 10. The reset wipes, builds from the frozen commit, then takes a snapshot. The snapshot hash must equal the frozen N hash. A mismatch stops the batch.
 - **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
-- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, the B1 slice record.
+- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file.
 - **Hash check:** Each later freeze file, `docs/freeze/<batch>.md`, records the hash that `pharma-neo snapshot` prints here as its before-batch hash. That hash must equal the frozen N hash. A mismatch stops the batch.
 
 ### 10. Run the full batch

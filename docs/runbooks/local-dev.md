@@ -250,3 +250,24 @@ uv run mypy
 | The Docker tests skip with "Docker is not available" | The tests need a running Docker daemon. | Start Docker, or run `uv run pytest -m "not docker"`. |
 | `uv sync` cannot find Python 3.13 | The project accepts only Python 3.13. | Run `uv python install 3.13`, then `uv sync`. |
 | "OpenSSL library could not be loaded" on macOS | The ODBC driver in `mssql-python` loads only OpenSSL 1.0, 1.1 or 3. Homebrew's `openssl` alias points to OpenSSL 4. | Allow the repo `.envrc` with direnv, or export `DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib"`. See `fabric-commands.md`. |
+
+## TLS on macOS
+
+Two TLS fixes keep the live steps working on a Mac. Certificate checks stay on in both.
+
+### Aura certificate
+
+- **Error:** A connection to Aura fails with `self-signed certificate in certificate chain`.
+- **Cause:** Python's default CA file, `/private/etc/ssl/cert.pem`, lacks SSL.com TLS RSA Root CA 2022. That root signs Aura's certificate. The `certifi` bundle has it.
+- **Fix:** `connect()` in `src/pharma_semantic/neo4j/graph.py` trusts the certifi bundle for every `+s` URI. No setting is needed.
+- **Rule:** Never use `neo4j+ssc://`, and never turn off certificate checks.
+
+### Fabric SQL and OpenSSL 4
+
+- **Error:** Opening Fabric SQL fails with `OpenSSL library could not be loaded, make sure OpenSSL 1.0, 1.1, or 3.0 is installed`.
+- **Cause:** The ODBC driver bundled in `mssql-python` opens only the unversioned `libssl.dylib` and `libcrypto.dylib` in `/opt/homebrew/opt/openssl/lib`. Homebrew now points that folder to openssl@4, and the driver rejects OpenSSL 4.
+- **Quick fix:** Set `DYLD_LIBRARY_PATH` to `$(brew --prefix openssl@3)/lib`, as the repo `.envrc` does. macOS strips `DYLD_*` variables when a command runs through a protected binary such as `/bin/zsh`, so this fix does not reach every command.
+- **Lasting fix:** In `/opt/homebrew/Cellar/openssl@4/<version>/lib`, point `libssl.dylib` and `libcrypto.dylib` to the openssl@3 files in `/opt/homebrew/opt/openssl@3/lib`. Installed programs load the versioned `.4` files, so they are not affected.
+- **Undo:** In that folder, run `ln -sfn libssl.4.dylib libssl.dylib` and `ln -sfn libcrypto.4.dylib libcrypto.dylib`.
+- **Upgrade risk:** A `brew upgrade`, `brew reinstall` or `brew link --overwrite` of openssl@4 restores the old links. Fabric SQL then fails again.
+- **Check:** `src/pharma_infra/core/openssl.py` runs before each live Fabric step. It refuses unless `libssl.dylib` loads as OpenSSL 3. A quick manual check is `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`, which must name openssl@3.

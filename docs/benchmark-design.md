@@ -93,4 +93,5 @@ Extraction failures follow their own rules:
 - **Order:** In each section the question order is random, from the seed in the plan file. Each question's three arm runs go back to back, in a random arm order from the same seed.
 - **Sections:** Each section runs every question once on every arm. The first section gives a complete result. The second adds a second run per question.
 - **No early stop on scores:** Both sections run unless a stop rule fires. Section results never change the plan, the questions or the layers.
+- **Holdout text:** Never copy a holdout question, check text or answer into a semantic layer. This covers the shared knowledge YAML, Genie sample questions and benchmarks, metric views, Unity Catalog comments, the Neo4j graph and the tool descriptions in code. The holdout audit does not scan layer content, so this rule is the guard.
 - **Frozen setup:** The manifest pins the model id, the gateway settings, the temperature, the max tokens and the turn limit. Nothing that affects a run changes between the smoke phase and the last section.
