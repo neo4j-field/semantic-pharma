@@ -53,7 +53,7 @@ def _fake(
     spec.loader.exec_module(script)
     fakes = Fakes(db_id)
     mp.setattr(script.guard, "require_ready", guard or (lambda: None))
-    mp.setattr(script.guard, "B1_DONE", tmp / "b1-done")
+    mp.setattr(script.guard, "SCRATCH", tmp)
     mp.setattr(script, "load_settings", fakes.settings_loads.append)
     mp.setattr(script, "connect", fakes.connect)
     mp.setattr(script, "build_plan", lambda inputs: inputs)

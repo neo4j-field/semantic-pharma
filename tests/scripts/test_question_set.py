@@ -26,7 +26,7 @@ TEXTS = {
     "GQ05": "Made-up text five about limes?",
 }
 SETS = {"CQ01": "eval", "CQ02": "eval", "CQ03": "dev", "GQ01": "eval", "GQ05": "dev"}
-SEALED = "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run"
+SEALED = "../semantic-pharma-b2-sealed/run"
 
 
 def _load() -> ModuleType:

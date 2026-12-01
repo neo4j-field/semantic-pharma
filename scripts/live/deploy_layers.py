@@ -74,7 +74,7 @@ WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 SEALED: Path = guard.ROOT.parent / f"{guard.ROOT.name}-sealed"
 SEALED_FOLDERS = ("question-author", "codex")
-OUT_DIR: Path = guard.B1_DONE.parent / "live-keycheck"
+OUT_DIR: Path = guard.SCRATCH / "live-keycheck"
 SLOW_S = 30.0
 PLATFORMS = dict(zip(("databricks", "fabric"), DIALECTS, strict=True))
 DEPLOY_SELECTIONS = (

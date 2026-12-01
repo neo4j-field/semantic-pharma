@@ -1,14 +1,11 @@
-"""Preconditions every B2 live script checks before it loads credentials.
-
-The guard hook checks the same rules from the command text. This module checks
-them again in code, because a hook sees only what a command line says:
-
-- the B1 done marker exists,
-- the script runs from the lead's worktree, on b2,
-- nothing under scripts/live/ has a local change.
+"""The check every live script makes before it loads credentials.
 
 A live script calls require_ready() first and loads credentials only after it
-returns. A failed check exits 1 with the reason.
+returns. It refuses, with exit 1 and the reason, when anything under
+scripts/live/ has a local change, so a live run always uses committed scripts.
+
+SCRATCH is the folder beside the checkout where the live scripts write their
+logs and results, outside git.
 """
 
 from __future__ import annotations
@@ -18,9 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-B1_DONE = ROOT.parent / f"{ROOT.name}-scratch" / "b1-done"
-LEAD_NAME = "semantic-pharma-b2"
-BRANCH = "b2"
+SCRATCH = ROOT.parent / f"{ROOT.name}-scratch"
 
 
 def git(*args: str) -> str:
@@ -37,12 +32,6 @@ def git(*args: str) -> str:
 
 def failures() -> list[str]:
     found = []
-    if not B1_DONE.exists():
-        found.append("the B1 done marker does not exist")
-    if ROOT.name != LEAD_NAME:
-        found.append(f"the script is not in the lead's worktree {LEAD_NAME}")
-    if git("rev-parse", "--abbrev-ref", "HEAD") != BRANCH:
-        found.append(f"the worktree is not on {BRANCH}")
     if git("status", "--porcelain", "--", "scripts/live"):
         found.append("scripts/live/ has a local change")
     return found

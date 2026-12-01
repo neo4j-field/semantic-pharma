@@ -101,6 +101,15 @@ def test_the_b2_and_c12_plans(root: Path) -> None:
     assert plan.harness == Path("eval/config/sonnet/harness.yaml")
 
 
+def test_committed_plans_name_no_absolute_path(root: Path) -> None:
+    # A plan is read from the repo root, so a relative path works on any machine.
+    for path in sorted((root / "eval/plans").glob("*.yaml")):
+        plan = load_plan(path)
+        paths = [plan.harness, plan.manifest, plan.holdout_dir]
+        paths += [*plan.questions, *plan.holdout_questions]
+        assert not [p for p in paths if p.is_absolute()], path.name
+
+
 B2_SCORED = Path("docs/b2/questions/scored.yaml")
 
 
