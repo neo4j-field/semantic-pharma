@@ -44,23 +44,12 @@
       "Bash(rtk proxy aws bedrock-agentcore-control list-api-key-credential-providers *)",
       "mcp__firecrawl__firecrawl_scrape",
       "mcp__firecrawl__firecrawl_search",
-      "Bash(bash /Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab1-scratch/review-tests.sh *)",
       "Bash(uv run deptry .)",
       "Bash(uv run lint-imports)",
       "Bash(shellcheck *)",
       "Bash(uv --version)",
       "Bash(brew list *)",
-      "Bash(uv run pytest *)",
-      "Bash(bash sem4-scratch/gates.sh *)",
-      "Bash(scripts/runs/databricks-layer-gate.sh *)",
-      "Bash(scripts/runs/databricks-layer-dryrun.sh *)",
-      "Bash(scripts/runs/databricks-layer-deploy.sh *)",
-      "Bash(scripts/runs/benchmark-phase.sh *)",
-      "Bash(bash /Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab1-scratch/make-mutant.sh *)"
-    ],
-    "deny": [
-      "Edit(//Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab1-scratch/review-tests.sh)",
-      "Edit(//Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab1-scratch/make-mutant.sh)"
+      "Bash(uv run pytest *)"
     ]
   }
 }

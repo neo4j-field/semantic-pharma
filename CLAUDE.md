@@ -20,13 +20,12 @@ These rules apply to every session that changes code in this repository.
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
 - Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
-- While you build, run only the tests you changed, by node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. `tests/scripts/test_run_scripts.py` has 675 cases at 2 to 5 seconds each, about 10 minutes. The whole suite runs once, in CI or as the last offline check before a live step.
+- While you build, run only the tests you changed, by node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. The whole suite runs once, in CI or as the last offline check before a live step.
 - A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.
 - Do not add a regex to handle one more answer wording. If prose needs parsing, raise it with the user as a design question.
 
 ## Small changes
 
-- Each file has one owner at a time. Do not edit files another session owns.
 - Keep each change small enough for one review round, about 400 changed lines.
 - Measure before optimizing. Profile with `cProfile` or `pyinstrument`, and add a time budget test for any path that was slow.
 
@@ -40,15 +39,5 @@ A command that waits for input never exits, so no notice ever comes and the agen
 - Never prompt. Use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
 - Mutant, replay and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
 - A parent agent watches its subagents' logs the same way.
-- Poll GitHub at most once every 60 seconds. This covers `gh run`, `gh api`, `gh pr checks` and any loop that waits on CI. Every session on this laptop shares one gh account, and that account gets 5,000 core API calls an hour. On 2026-11-29 at 07:16Z another project used them all, so any CI wait would have failed until the reset at 07:35Z. A 30-second poll uses the quota twice as fast as a 60-second one.
+- Poll GitHub at most once every 60 seconds. This covers `gh run`, `gh api`, `gh pr checks` and any loop that waits on CI.
 - Copy these rules into every subagent brief.
-
-## Questions and standing approvals
-
-- Send questions to sem1, not the user. sem1 answers design, scope, ownership and review questions, and takes the rest to the user.
-- Fixes that fab1, fab2 or sem1 decide in review are approved. Implement them without asking.
-- The user approves these in advance, for every session:
-  - Running the Docker tests, when `docker ps` shows no running container first. Run them one session at a time.
-  - Adding one of these dependencies: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
-  - Committing fixes directly on `main` in the main checkout. With one session, no branch or worktree is needed. Every push still needs the user.
-- Everything else that needs approval still goes to the user: other dependencies, live or paid calls, and load, deploy, grant or teardown actions.
