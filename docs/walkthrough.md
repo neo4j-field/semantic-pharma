@@ -263,7 +263,7 @@ This subpackage scores a phase's runs. Each command reads and writes files in on
 - **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column. A metadata tool that names `pathpt_lvl` under a denied purpose gets an ungraded note instead.
 - **scores.py:** This module writes `scores.csv` from the runs, the extracts and the audit, with no model call.
 - **report.py:** This module computes per-question means with bootstrap ranges, the paired arm gaps with Holm's correction, and the SQL quality and safety counts.
-- **answer_schema.py:** This module holds the typed answer schema of a B2 question file: its facts, their keys and tolerances, and the forbidden tables.
+- **answer_schema.py:** This module holds the typed answer schema of a question file: its facts, their keys and tolerances, and the forbidden tables.
 - **compare.py:** This module scores one run against its question's answer schema with no model call. It also counts reads of forbidden tables as policy breaks and lists lookups of them.
 - **scoring_files.py:** This module loads the scoring inputs: the latest runs, the question files in the `--schemas` folder, the answer keys and the resource names each run recorded.
 - **holdout_audit.py:** This module checks one results folder for holdout content in the agent inputs, `scores.csv` and `report.md`. It writes nothing and names no key value or question text.

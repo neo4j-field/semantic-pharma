@@ -191,8 +191,8 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 ### scores.csv
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
-- **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [b2/design.md](b2/design.md) section 9.2.
-- **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [b2/design.md](b2/design.md) section 9.3.
+- **Final score:** `score` is the old 0, 0.5 or 1 score, and `verdict` names it. A run whose last attempt failed for infra gets the verdict `infra_error` and the score 0. The fact, strict and old scores are in [benchmark-design.md](benchmark-design.md) section 1.2.
+- **Policy break:** `policy_break`, `over_refusal` and `lookups` follow [benchmark-design.md](benchmark-design.md) section 1.3.
 - **SQL reads:** The scorer reads the run's own SQL with `sqlglot`, as Databricks SQL and then as T-SQL. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count.
 - **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. It gets no extraction.
@@ -242,7 +242,7 @@ The new columns follow the original ones.
 - **Question weight:** Each question carries equal weight. The arm mean is the mean of per-question means.
 - **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 298,895,000.
 - **Arm comparisons:** The two primary comparisons are D minus W and N minus W on the eval set. Both pair by question.
-- **Reading a difference:** The p-values and Holm's correction are in [b2/design.md](b2/design.md) section 11.2.
+- **Reading a difference:** The p-values and Holm's correction are in [benchmark-design.md](benchmark-design.md) section 5.2.
 - **Descriptive tables:** Category, holdout and drift tables are descriptive. Categories hold 1 to 3 questions, so their intervals are wide.
 - **Holdout:** Holdout results stay in their own section. A layer tuned to the eval set shows a gap between its eval and holdout means.
 - **Holdout audit:** `pharma-score holdout-audit` checks that holdout content stays out of what the eval agents saw and out of what the batch publishes. It exits 0 on a pass, 1 on a failed audit and 2 on a config error. A value or shingle is holdout-only when it is not in any public key value, question or check text. The output counts the key values dropped because a public question or check text holds them.
@@ -253,7 +253,7 @@ The new columns follow the original ones.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
-- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the two sections, as [b2/design.md](b2/design.md) section 11.2 says.
+- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the two sections, as [benchmark-design.md](benchmark-design.md) section 5.2 says.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 

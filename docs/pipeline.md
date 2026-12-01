@@ -8,7 +8,7 @@ The pipeline turns one random seed into a scored comparison of three agent arms.
 - **Arm D:** Arm D adds the Databricks semantic layer, Genie and the `supply_demo` foreign catalog over OneLake.
 - **Arm N:** Arm N adds the Neo4j Aura knowledge graph.
 - **Manifest hash:** The manifest hash names one exact dataset. Every load log, golden answer file and run record carries it, so a mismatch shows that two outputs came from different data.
-- **Gates:** B1 used five gates, G1 to G5. The B2 phases are in [b2/design.md](b2/design.md) section 12, and their go rules are in section 10.4.
+- **Gates:** B1 used five gates, G1 to G5. The phase go rules are in [benchmark-design.md](benchmark-design.md) section 4.
 
 The system design is in [architecture.md](architecture.md). The two semantic layers are in [knowledge-layers.md](knowledge-layers.md). The scoring method is in [evaluation.md](evaluation.md).
 
@@ -150,9 +150,9 @@ uv run pharma-bench run --plan <plan>
 - **Outputs:** Each phase writes to `eval/results/<phase>/`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
 - **Re-runs:** Running `pharma-bench run --plan <plan>` again starts only the runs that have no finished record and are not exhausted. A run is exhausted when all `1 + infra_retries` of its attempts ended in an infra error. Only `pharma-bench run --plan <plan> --resume <section>` reruns that section's exhausted and unfinished runs. Its spend is capped by `RESERVE_USD` in `src/pharma_eval/agent/plan.py`. A retry adds a new record, and the scorer keeps the last one.
 - **Sections:** `pharma-bench run` stops after each section. It runs the first section, in plan order, with a pending run and prints `section done: <phase> <section>` last. When no run is pending, it prints `plan done`. Score the section and check its go rules before the next call.
-- **Phase stops:** A section stops when its spend reaches the phase's `cap_usd`, which is a cap per section. A section also stops on an infra stop, when its infra attempts reach the limit or too many of its runs in a row end with an infra error. Under `--resume`, only the records that call writes count toward the infra stop. `cap_stop` and `infra_stop` in `src/pharma_eval/agent/plan.py` apply the rules in [b2/design.md](b2/design.md) section 10.3. The stop line prints last.
+- **Phase stops:** A section stops when its spend reaches the phase's `cap_usd`, which is a cap per section. A section also stops on an infra stop, when its infra attempts reach the limit or too many of its runs in a row end with an infra error. Under `--resume`, only the records that call writes count toward the infra stop. `cap_stop` and `infra_stop` in `src/pharma_eval/agent/plan.py` apply the rules in [benchmark-design.md](benchmark-design.md) section 3. The stop line prints last.
 - **Exit codes:** `pharma-bench` exits 0 when a section finishes or no run is pending. It exits 2 on a config error or a refused model request. It exits 3 on an infra stop or a model call that still fails after its retries. It exits 4 on a cap stop.
-- **Gates:** The B2 phases are in [b2/design.md](b2/design.md) section 12, and their go rules are in section 10.4.
+- **Gates:** The run rules are in [benchmark-design.md](benchmark-design.md) section 6, and the go rules are in section 4.
 
 The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 
@@ -170,10 +170,10 @@ uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 - **Extract:** `extract` runs the blind extractor over each final answer and writes `extract.jsonl`. It calls the AI Gateway for each run that needs it. No other `pharma-score` command calls a model. `--max-calls` is the most runs it may extract. When more runs need it, it stops before the first call. It skips runs already in `extract.jsonl`. It exits 3 when a run's extraction failed, and a rerun picks that run up. `--config-dir` defaults to `eval/config`.
 - **Extract sample:** `extract --manifest <manifest> --sample <plan> --config-dir eval/config/sonnet` extracts again with Sonnet 5.5, for 8 runs per phase, section and arm drawn with the phase seed. It writes `extract-sample.jsonl` and never reads or writes `extract.jsonl`, so no score changes.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
-- **Scores:** `scores` merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files into `scores.csv`. It makes no model call. It stops before it writes when a run needs an `extract.jsonl` row and has none. The scoring rules are in [b2/design.md](b2/design.md) section 9.
+- **Scores:** `scores` merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files into `scores.csv`. It makes no model call. It stops before it writes when a run needs an `extract.jsonl` row and has none. The scoring rules are in [benchmark-design.md](benchmark-design.md) section 1.
 - **Report:** `report` reads `scores.csv` and the question files in the `--schemas` folder. It writes `report.md`, or the `--out` file, under the `--title` title. It builds table 1, the primary metric, and table 2, the paired gaps. It builds table 3, H1 on the `w_answerable` questions. It also builds the D - N effort table, the SQL quality table and the POL-GOV-04 safety table. The ranges use 10,000 bootstrap resamples and seed 298,895,000.
 - **Holdout audit:** `holdout-audit` checks that holdout content stays out of the agent inputs, `scores.csv` and `report.md`. It writes nothing, and it exits 1 when a check fails. `--before-report` allows a missing `report.md`.
-- **Gate:** The scoring go rules are in [b2/design.md](b2/design.md) section 10.4.
+- **Gate:** The scoring go rules are in [benchmark-design.md](benchmark-design.md) section 4.
 
 ## 7. Write-up
 
@@ -185,4 +185,4 @@ After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is
 
 ## Phase status
 
-The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 is done. The run log tracked each B1 phase, and the B2 plans tracked B2. Both are kept outside this repository.
+The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 is done. The run logs and plans for each benchmark are kept outside this repository.

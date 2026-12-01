@@ -1,6 +1,6 @@
 # Author examples
 
-These three questions show the style of a question file. The lead wrote them from the business spec only. They are not part of the set, and their ids do not use either author's prefix.
+These three questions show the style of a question file. They were written from the business spec only. They are not part of the set, and their ids do not use either author's prefix.
 
 Every key, output and run time below is illustrative. None of them comes from the data. Your own keys come from running your queries with `duck.py`.
 

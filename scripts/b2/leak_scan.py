@@ -33,7 +33,7 @@ from pharma_eval.scoring.holdout_audit import _holds, _leaves, _shingles
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLIC = tuple(
-    ROOT / "docs" / "b2" / name
+    ROOT / "docs" / "questions" / name
     for name in ("business-spec.md", "data-dictionary.md", "author-examples.md")
 )
 SCANNED = (

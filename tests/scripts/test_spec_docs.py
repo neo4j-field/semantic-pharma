@@ -24,8 +24,8 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.manifest import Manifest, load_manifest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SPEC = _ROOT / "docs" / "b2" / "business-spec.md"
-_DICTIONARY = _ROOT / "docs" / "b2" / "data-dictionary.md"
+_SPEC = _ROOT / "docs" / "questions" / "business-spec.md"
+_DICTIONARY = _ROOT / "docs" / "questions" / "data-dictionary.md"
 
 
 def _load() -> ModuleType:
