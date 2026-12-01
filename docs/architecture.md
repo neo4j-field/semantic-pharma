@@ -223,11 +223,15 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | `eval/questions/` | Eval, dev and holdout questions. |
 | `eval/golden/` | Golden answers and check rule notes. |
 | `eval/grader/` | Scrub rules for the extractor. |
+| `eval/plans/` | Run plans: phases, questions, arms, seeds and caps. |
 | `eval/results/` | One folder of run records and scores per phase. |
+| `scripts/live/` | Live deploy, reset, reload, check and benchmark scripts, with their shared guard. |
+| `scripts/questions/` | Question set tools: author folder checks, runner inputs, author docs and the leak scan. |
 | `infra/` | SQL files for the infra commands, the smoke parquet maker and the smoke logs. |
 | `data/` | Generated data and manifest. Git ignores it. |
 | `tests/` | Tests for each package. |
 | `docs/` | Plans, schema reference, architecture docs and runbooks. |
+| `docs/questions/` | Business spec, data dictionary and examples for question authors. |
 
 ## Glossary
 

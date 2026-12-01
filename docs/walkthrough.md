@@ -347,6 +347,10 @@ This folder is the one knowledge source. Both layers compile from it.
 - **`eval/questions/`:** `questions.yaml` holds the 14 eval questions. `dev.yaml` holds 10 dev questions that the Genie space uses as examples.
 - **`eval/golden/`:** `golden_answers.json` holds the computed answers. `check_rule_changes.md` logs how each check rule changed from the original.
 - **`eval/grader/`:** `scrub.yaml` lists the terms removed from a final answer before extraction.
+- **`eval/plans/`:** Each plan file names a run's phases, questions, arms, seeds and cap per section. `pharma-bench run --plan` reads one.
+- **`scripts/live/`:** These scripts run the live steps. They deploy the layers, reset the Aura graph, reload the warehouses, check federation and run the benchmark and scoring commands. `guard.py` holds the checks every script makes before it loads credentials.
+- **`scripts/questions/`:** These scripts build the question set. They check the authors' sealed question folders, turn them into runner and scorer inputs, render the author docs and scan the layers for scored question text.
+- **`docs/questions/`:** This folder holds the business spec, the data dictionary and the examples that question authors work from. `scripts/questions/spec_docs.py` renders the spec and the dictionary.
 - **`infra/fabric/`:** `sql/` holds the T-SQL files that `smoke-tsql` runs.
 - **`infra/databricks/`:** `sql/` holds the SQL that the `pharma-infra databricks` commands run.
 - **`infra/smoke/`:** This folder holds the smoke parquet maker and the smoke logs.
