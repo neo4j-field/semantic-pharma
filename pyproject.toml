@@ -130,11 +130,6 @@ max-complexity = 10
 # Baseline: violations that existed when these rules were turned on.
 # Delete a code from a file's entry when that file is fixed.
 "infra/smoke/make_smoke_parquet.py" = ["T201"]
-"qualification/framework/evidence.py" = ["ANN401"]
-"qualification/framework/qualify.py" = ["C901", "PLR0915", "S101", "T201"]
-"qualification/framework/scripted_agent.py" = ["ANN401", "S101", "TRY300", "TRY301"]
-"qualification/gateway/_fixtures.py" = ["ANN401", "DTZ001", "S101", "S105"]
-"qualification/gateway/test_chat_anthropic.py" = ["S101"]
 "src/pharma_data/claims.py" = ["PLR0915"]
 "src/pharma_data/cli.py" = ["PLC0415"]
 "src/pharma_data/derived.py" = ["PLR0913", "PLR0917"]
@@ -341,9 +336,8 @@ known_first_party = [
     "pharma_semantic",
     "pharma_settings",
 ]
-# deptry leaves out tests by default. The scripts run only with the dev group,
-# and qualification has its own requirements files.
-extend_exclude = ["qualification", "scripts"]
+# deptry leaves out tests by default. The scripts run only with the dev group.
+extend_exclude = ["scripts"]
 
 [tool.deptry.per_rule_ignores]
 DEP003 = [
