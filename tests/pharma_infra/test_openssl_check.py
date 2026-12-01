@@ -7,7 +7,7 @@ import pytest
 from pharma_infra.core import openssl
 from pharma_infra.core.context import InfraError
 
-FIX = ("openssl@3", "libcrypto.dylib", "docs/aura-certificate.md", "B2 follow-up")
+FIX = ("openssl@3", "libcrypto.dylib", "docs/aura-certificate.md", "Driver follow-up")
 CASES = [
     ("linux", 4 << 28, ""),
     ("darwin", 0x30500010, ""),

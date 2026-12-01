@@ -157,7 +157,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 
 ### Blind LLM grader
 
-- **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. B2 deleted the grader, its prompt and its output schema. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
+- **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. The grader, its prompt and its output schema are now deleted. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
 - **Input:** The B1 grader saw the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never saw the arm.
 - **Output:** The B1 grader returned a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snapped to 0, 0.5 or 1.
 - **Model:** The B1 grader called the model through the same AI Gateway and profile as the runs. `pharma-score extract` now does the same, with `llm.endpoint` from `eval/config/harness.yaml`.

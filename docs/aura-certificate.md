@@ -37,14 +37,14 @@ The B1S runner could not connect to Aura instance 1. Every connection failed wit
 
 ## Rules for later runs
 
-- **No shortcuts:** Never use `neo4j+ssc://`, and never turn off certificate checks, in scored runs. This is sem1's rule.
+- **No shortcuts:** Never use `neo4j+ssc://`, and never turn off certificate checks, in scored runs.
 - **Scope:** `SSL_CERT_FILE` applies to the whole process. Every HTTPS call in a run uses the certifi bundle, not only Neo4j. That covers the AI Gateway, Databricks, Genie and Fabric. Those clients already default to certifi, so this most likely changes nothing for them.
 - **Record it:** The freeze file's backend line records the certifi version and the sha256 hash of the bundle. The pilot change-log entry carries the same line, so later batches use the same setting.
 - **TLS failures during a run:** If any call fails on a TLS error, stop and report. Do not retry it with `--rerun-infra`.
 
-## B2 follow-up, 2026-11-28
+## Driver follow-up, 2026-11-28
 
-B2 hit two TLS failures during C-3. The fixes are below.
+A later benchmark hit two TLS failures during its live deploy step. The fixes are below.
 
 ### Aura: the same missing root
 
@@ -65,5 +65,5 @@ B2 hit two TLS failures during C-3. The fixes are below.
 - **Risks:**
   - A `brew upgrade`, `brew reinstall` or `brew link --overwrite` of openssl@4 restores the old links. Fabric SQL then fails again with the same OpenSSL message.
   - Building software from source against Homebrew's OpenSSL may mix OpenSSL 4 headers with OpenSSL 3 libraries.
-- **Guarding against upgrades:** The user chose a check before each live Fabric step over `brew pin openssl@4`, because a pin does not cover `brew reinstall`. The check covers the reload, the deploy and each arm F run. On macOS it loads `/opt/homebrew/opt/openssl/lib/libssl.dylib`, the path the driver opens, and reads `OpenSSL_version_num()`. It refuses before any connection unless the major version is 3. The lead builds it on its own branch. A quick manual check is `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`, which must name openssl@3.
+- **Guarding against upgrades:** The user chose a check before each live Fabric step over `brew pin openssl@4`, because a pin does not cover `brew reinstall`. The check covers the reload, the deploy and each arm F run. On macOS it loads `/opt/homebrew/opt/openssl/lib/libssl.dylib`, the path the driver opens, and reads `OpenSSL_version_num()`. It refuses before any connection unless the major version is 3. `src/pharma_infra/core/openssl.py` holds the check. A quick manual check is `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`, which must name openssl@3.
 - **Undo:** In that folder, run `ln -sfn libssl.4.dylib libssl.dylib` and `ln -sfn libcrypto.4.dylib libcrypto.dylib`.

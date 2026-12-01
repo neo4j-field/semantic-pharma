@@ -11,7 +11,7 @@ from pharma_infra.core.context import InfraError
 LIBSSL = "/opt/homebrew/opt/openssl/lib/libssl.dylib"
 FIX = (
     "Repoint libssl.dylib and libcrypto.dylib in /opt/homebrew/opt/openssl/lib "
-    "to openssl@3. See docs/aura-certificate.md, section 'B2 follow-up', "
+    "to openssl@3. See docs/aura-certificate.md, section 'Driver follow-up', "
     "in the main checkout."
 )
 
