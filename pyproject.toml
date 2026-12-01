@@ -124,8 +124,6 @@ max-complexity = 10
 "src/pharma_semantic/shared/question_file.py" = ["C901"]
 "src/pharma_settings/databricks_profiles.py" = ["TID251"]
 "tests/pharma_semantic_neo4j/test_integration_docker.py" = ["ANN401", "S603", "S607", "TID251"]  # TID251 stays; the rest is baseline
-# B2 kit: standard-library scripts and hooks that run git, tmux and claude.
-".claude/hooks/**" = ["S603", "S607", "T201", "TID251"]
 "scripts/b2/**" = ["S108", "S603", "S607", "S608", "T201", "TID251"]
 "scripts/live/**" = ["S603", "S607", "T201", "TID251"]
 "tests/scripts/test_b2_*.py" = ["PLR0913", "PLR0917", "S603", "S607", "S608", "TID251"]
