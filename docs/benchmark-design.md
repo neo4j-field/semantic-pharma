@@ -64,7 +64,7 @@ Extraction failures follow their own rules:
 - **G2:** Every planned run has a finished record.
 - **G3:** The scorer extracted every run that needs an extraction.
 - **G4:** The mean cost per run of the `p0` smoke phase stays within $0.37, extraction included. Only `p0` has this rule. The cap stop bounds the spend of every other phase.
-- **G5:** The leak scan, `scripts/b2/leak_scan.py`, finds no scored question text or key in the layers or the agent prompts. It runs once before the scored phases.
+- **G5:** The leak scan, `scripts/questions/leak_scan.py`, finds no scored question text or key in the layers or the agent prompts. It runs once before the scored phases.
 - **G6:** Every run record matches the run manifest's hash.
 
 ## 5. Statistics

@@ -1,6 +1,6 @@
 """Turn the two authors' sealed question files into the runner and scorer inputs.
 
-Usage: uv run python scripts/b2/question_set.py <sealed root> < /dev/null
+Usage: uv run python scripts/questions/question_set.py <sealed root> < /dev/null
 
 Only the lead runs it. It reads every *.yaml in
 <root>/question-author/author/questions/ and <root>/codex/author/questions/.

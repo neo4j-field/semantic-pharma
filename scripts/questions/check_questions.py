@@ -112,7 +112,7 @@ from pathlib import Path
 from typing import Annotated, Literal, get_args
 
 # Python puts this script's folder on sys.path, so duck imports by its bare
-# name. Mypy's package bases name it scripts.b2.duck instead.
+# name. Mypy's package bases name it scripts.questions.duck instead.
 import duck  # type: ignore[import-not-found]
 import duckdb
 import sqlglot

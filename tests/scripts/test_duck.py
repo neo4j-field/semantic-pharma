@@ -1,4 +1,4 @@
-"""Behavior of scripts/b2/duck.py, the authors' DuckDB runner."""
+"""Behavior of scripts/questions/duck.py, the authors' DuckDB runner."""
 
 import ast
 import importlib.util
@@ -11,14 +11,14 @@ from types import ModuleType
 import duckdb
 import pytest
 
-_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+_TOOLS = Path(__file__).resolve().parents[2] / "scripts" / "questions"
 _ALLOWED_IMPORTS = {"duckdb", "sqlglot", "pydantic", "yaml", "duck"}
 
 
 def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("b2_duck", _B2 / "duck.py")
+    spec = importlib.util.spec_from_file_location("questions_duck", _TOOLS / "duck.py")
     if spec is None or spec.loader is None:
-        raise ImportError(_B2)
+        raise ImportError(_TOOLS)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -114,7 +114,7 @@ def test_a_query_that_does_not_transpile_fails(
 
 @pytest.mark.parametrize("name", ["duck.py", "check_questions.py"])
 def test_standalone_scripts_import_no_project_code(name: str) -> None:
-    path = _B2 / name
+    path = _TOOLS / name
     if not path.exists():
         pytest.skip(f"{name} is not written yet")
     tree = ast.parse(path.read_text())

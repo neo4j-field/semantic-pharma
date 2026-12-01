@@ -31,12 +31,13 @@ from time import monotonic
 
 import guard  # type: ignore[import-not-found]
 
-# The repository root for scripts.b2, and scripts/b2 for its bare duck import.
+# The repository root for scripts.questions, and scripts/questions for its
+# bare duck import.
 sys.path.append(str(guard.ROOT))
-sys.path.append(str(guard.ROOT / "scripts" / "b2"))
+sys.path.append(str(guard.ROOT / "scripts" / "questions"))
 
 from databricks.sdk.errors import DatabricksError
-from scripts.b2.check_questions import (
+from scripts.questions.check_questions import (
     AUTHOR_HALVES,
     DIALECTS,
     QUESTION,

@@ -1,6 +1,6 @@
 """Draw the hard eval questions that the second model runs.
 
-Usage: uv run python scripts/b2/second_draw.py <run folder> <seed> < /dev/null
+Usage: uv run python scripts/questions/second_draw.py <run folder> <seed> < /dev/null
 
 Only the lead runs it. It reads every <run folder>/schemas/*.yaml, the byte
 copies of the author files. The pool is the files with set: eval, difficulty:

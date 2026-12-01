@@ -1,6 +1,6 @@
 """Scan the layer side of the tree for text from the scored questions and keys.
 
-Usage: uv run python scripts/b2/leak_scan.py --schemas <folder> < /dev/null
+Usage: uv run python scripts/questions/leak_scan.py --schemas <folder> < /dev/null
 
 The folder holds one <qid>.yaml question file per question, the --schemas
 layout. A set: eval question is scored. Its terms are its question, its reading
