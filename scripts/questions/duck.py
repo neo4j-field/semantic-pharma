@@ -2,8 +2,8 @@
 
 Usage: duck.py --log <file> <sql-file> [--transpile databricks|tsql]
 
-The data folder sits next to this script's repository: data/ in the lead's
-worktree or in the author view. The script globs the data folders and loads
+The data folder sits next to this script's repository: data/ in the
+repository or in the author view. The script globs the data folders and loads
 each file into an in-memory table:
 
 - pharma_demo.<schema>.<table> for each data/databricks/<schema>/<table>.parquet
@@ -12,7 +12,7 @@ each file into an in-memory table:
 
 Then it sets enable_external_access = false and lock_configuration = true, so
 the query can read no other file. It writes the absolute path of the SQL file
-and each loaded file to --log, one per line, so the lead can check the reads
+and each loaded file to --log, one per line, so a reviewer can check the reads
 against the author allow list. It prints one JSON row per line, then the row
 count and run time. With --transpile it also turns the SQL into that dialect
 with sqlglot and reports any error. Its temp_directory is a new empty folder

@@ -5,7 +5,7 @@ Usage: check_questions.py [--rerun] <folder>
 It prints one line per failure as `<path relative to the folder>: <rule>` and
 exits 1. With no failure it prints OK and exits 0. A line names the file, the
 field and the rule only. It never holds question text, a key value or SQL,
-because the lead's records go into git.
+because its output may go into git.
 
 Layout: the folder holds reads.log, summary.yaml and one or more halves. Each
 author half, author/ or gpt-fallback/, holds questions/<ID>.yaml, sql/ and

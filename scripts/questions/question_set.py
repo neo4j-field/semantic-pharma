@@ -2,7 +2,7 @@
 
 Usage: uv run python scripts/questions/question_set.py <sealed root> < /dev/null
 
-Only the lead runs it. It reads every *.yaml in
+Only the benchmark owner runs it. It reads every *.yaml in
 <root>/question-author/author/questions/ and <root>/codex/author/questions/.
 It writes three things under <root>/run/ and removes every other file there:
 

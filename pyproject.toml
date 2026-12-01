@@ -314,14 +314,12 @@ implicit_reexport = true
 # the checked files. Delete each entry when its area passes strict.
 [[tool.mypy.overrides]]
 module = [
-    # Files the Azure track owns.
     "tests.pharma_infra.conftest",
     "tests.pharma_infra.test_context",
     "tests.pharma_infra.test_fabric_load",
     "tests.pharma_infra.test_fabric_smoke",
     "tests.pharma_infra.test_fabric_workspace",
     "tests.pharma_infra.test_teardown",
-    # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
     "tests.pharma_eval.test_harness_setup",

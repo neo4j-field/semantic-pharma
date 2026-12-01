@@ -284,7 +284,7 @@ The write-up must disclose these asymmetries.
 
 ## Known limits
 
-sem1 accepted the DNS limit on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
+The DNS limit was accepted on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
 
 - **DNS in tests:** The pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
 - **Table names only:** The scorer matches the table names in the run's SQL, so it misses a read through a view or a synonym.

@@ -2,7 +2,7 @@
 
 Usage: uv run python scripts/questions/second_draw.py <run folder> <seed> < /dev/null
 
-Only the lead runs it. It reads every <run folder>/schemas/*.yaml, the byte
+Only the benchmark owner runs it. It reads every <run folder>/schemas/*.yaml, the byte
 copies of the author files. The pool is the files with set: eval, difficulty:
 hard and no dropped: true.
 
