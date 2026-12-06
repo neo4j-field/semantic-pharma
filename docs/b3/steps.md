@@ -691,3 +691,4 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **The reset:** `cal-step.sh reset-aura` ran from 20:28:31Z to 20:29:19Z with exit code 0. It ran 134 statements and exported the layer.
 - **The export check:** The export hash is `7a1434a6…ec6a`, the same as B2's C-3 export. N holds B2's content, and option (c) does not apply.
 - **The server version:** After the check, one read of `dbms.components()` gave Neo4j Kernel `5.27-aura`, enterprise, with Cypher 5 and 25. Pre-registration 2.3's version slot records it, with the tier and config for N3.
+- **The default language, seq's N5:** seq confirmed the rebuild, ruling sha256 `949976bf`, and asked for the database's default Cypher language. One read-only `SHOW DATABASES` gave `CYPHER 5`, recorded in the version slot.
