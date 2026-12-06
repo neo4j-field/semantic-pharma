@@ -4,7 +4,7 @@ The B3 driver wrote this on 2026-12-06 for phase R2 of `docs/b3/b3-improved.md`.
 
 ## What binds you
 
-- **The tool contract:** `docs/b3/tool-contract.md` at `1b36dbd7`, sha256 `ab75d52e…`, which seq agreed. It fixes every tool's name, inputs, outputs, mirror and equality rule, the join path rule, the description map and the G prompt. If your work needs something the contract does not say, stop and report. The driver changes the contract, with seq's check.
+- **The tool contract:** `docs/b3/tool-contract.md` at `f31edcaf`, sha256 `6399a590…`, which seq agreed. Revision 3 at that commit adds the output shapes and the places of the 8 shared gap items. It fixes every tool's name, inputs, outputs, mirror and equality rule, the join path rule, the description map and the G prompt. If your work needs something the contract does not say, stop and report. The driver changes the contract, with seq's check.
 - **The plan:** `docs/b3/b3-improved.md`, Decisions 1 to 11 and the lane table. Only the driver edits it.
 - **Your brief's paths:** The fast check's scope fence fails any changed path outside your brief's `paths` block. If you need another path, stop and report.
 
