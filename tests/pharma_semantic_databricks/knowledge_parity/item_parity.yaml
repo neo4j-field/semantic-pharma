@@ -22,10 +22,18 @@ main_text:
 
 # Items a layer does not carry yet but could: an fnmatch pattern and a platform.
 # A pair that matches no missing item fails, so a fix removes its pairs.
-# Arm D's gaps come first. Lane B deletes this block when D serves them.
+# Arm D's gaps come first. Lane B deletes this block when D serves them. The
+# business_rules, concept_relationships, join_paths, semantic_models and two
+# metrics pairs opened when arm D stopped holding Genie in B3.
 open_gaps:
+  - {pattern: "business_rules:*", platform: databricks}
+  - {pattern: "concept_relationships:*", platform: databricks}
+  - {pattern: "join_paths:*", platform: databricks}
+  - {pattern: "metrics:paid_rate", platform: databricks}
+  - {pattern: "metrics:trx_share_by_market", platform: databricks}
   - {pattern: "platforms:*", platform: databricks}
   - {pattern: "roles:*", platform: databricks}
+  - {pattern: "semantic_models:*", platform: databricks}
   - {pattern: "standards:*", platform: databricks}
   - {pattern: "teams:*", platform: databricks}
   - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}

@@ -6,7 +6,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import fields
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import pytest
 import yaml
@@ -100,12 +100,13 @@ def _lines(texts: Iterable[str]) -> tuple[str, ...]:
 
 
 @pytest.fixture(scope="module")
-def d_hay(ctx: BuildContext, space: dict[str, Any], compiled: Path) -> tuple[str, ...]:
-    """Genie, the UC docs, the metric views, the functions and reference sets."""
+def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
+    """The UC docs, the metric views, the functions and reference sets. Arm D
+    has no Genie in B3, so the Genie space is not read."""
     sql = compiled / "sql"
     files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("[56]0_*.sql")]
     rows = [v for r in uc_metadata.doc_rows(ctx) for v in r if v]
-    return _lines([*_leaves(space), *rows, *(p.read_text() for p in files)])
+    return _lines([*rows, *(p.read_text() for p in files)])
 
 
 @pytest.fixture(scope="module")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import fields
-from fnmatch import fnmatchcase
 from hashlib import sha256
 from pathlib import Path
 
@@ -53,24 +52,45 @@ def test_the_results_schema_names_every_arm() -> None:
     assert all(f"{a.value} " in arm["description"] for a in Arm)
 
 
+def _scalars(value: object) -> list[str]:
+    """Every key and scalar in parsed YAML, as text."""
+    if isinstance(value, dict):
+        return [s for k, v in value.items() for s in (str(k), *_scalars(v))]
+    if isinstance(value, list):
+        return [s for v in value for s in _scalars(v)]
+    return [str(value)]
+
+
 def test_k_prompt_holds_only_the_served_knowledge() -> None:
     prompt, kb = system_prompt("knowledge"), load_knowledge(REPO_KNOWLEDGE_DIR)
     w_head = system_prompt("warehouse").removesuffix(FINAL_ANSWER)
     assert prompt.startswith(w_head) and prompt.endswith(FINAL_ANSWER)
-    assert all(p.text in prompt for p in kb.policies)
     [note] = [p.implementation_note for p in kb.policies if p.implementation_note]
     assert all(s not in prompt for s in (note, "implementation_note", "auditor_flags"))
-    parity = yaml.safe_load(PARITY.read_text())
-    assert {g["pattern"] for g in parity["open_gaps"]} == KNOWLEDGE_OPEN_GAPS
-    hidden = []
-    for kind in (f.name for f in fields(kb) if f.name != "root"):
-        for item in getattr(kb, kind):
-            [key, *_] = [getattr(item, a) for a in KEYS if hasattr(item, a)] or [None]
-            if any(fnmatchcase(f"{kind}:{key}", p) for p in KNOWLEDGE_OPEN_GAPS):
-                hidden.append(getattr(item, parity["main_text"][kind]))
-    assert len(hidden) == 24 and not [t for t in hidden if t in prompt]
+    assert not KNOWLEDGE_OPEN_GAPS
+    files = knowledge_text().split("\n\n# ")
+    hay = "\n".join(_scalars([yaml.safe_load(f.partition("\n")[2]) for f in files]))
+    assert knowledge_text() in prompt
+    main_text = yaml.safe_load(PARITY.read_text())["main_text"]
+    kinds = [f.name for f in fields(kb) if f.name != "root"]
+    items = [(k, i) for k in kinds for i in getattr(kb, k)]
+    assert len(items) > 100
+    for kind, item in items:
+        key = [getattr(item, a) for a in KEYS if hasattr(item, a)][:1]
+        text = getattr(item, main_text[kind])
+        assert all(str(v) in hay for v in (*key, text) if v), (kind, key)
     digest = sha256(knowledge_text().encode()).hexdigest()
     assert knowledge_snapshot() == knowledge_snapshot() == f"sha256:{digest}"
+
+
+def test_k_text_renders_the_metric_specs_as_of_date() -> None:
+    """The metric specs' ${AS_OF} becomes the run's as-of date in K's text."""
+    window = "DATE_SUB(DATE'2025-12-31', 28)"
+    prompt = system_prompt("knowledge", "2025-12-31")
+    assert "${AS_OF}" not in prompt and window in prompt
+    assert window in knowledge_text("2025-12-31") and window not in knowledge_text()
+    digest = sha256(knowledge_text("2025-12-31").encode()).hexdigest()
+    assert knowledge_snapshot("2025-12-31") == f"sha256:{digest}"
 
 
 @pytest.mark.parametrize(
