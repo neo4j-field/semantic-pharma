@@ -130,3 +130,31 @@ The user's go covers up to 2 rounds, about $12. seq does the miss check.
   - **Brief edits:** The lead applied seq's two SHOULD edits and the optional one in `929d8872`. They cover the pack wording, the exact Graph count with the three misses that were not knowledge gaps, and the sealed folders the author must not read.
 - **Sealed hash list:** `b3-2-cal2-sealed-sha256.txt` in the b3 scratch folder lists all 382 sealed files before the author run. Its sha256 is `4985465890a91ceab342c86d7d7bac8ba79cf4fc1eccb3815ed1c034b7cc7e7c`.
 - **Next:** The author run, then the key check.
+
+### The "pooled" ruling, task 2.5a. Done 2026-12-06, before task 2.6.
+
+seq ruled AGREE: "s at least 0.40, pooled" in pre-registration 2 means pooled over the three skill groups within one round, so round 2 is judged on its own questions. plq agreed in its plan review. seq's reasons:
+
+1. The pass line gives its count only for one set: "On a full set of 30, that is 12 misses." The rate's denominator is the questions left after one set's drops.
+2. The weak-group rule contrasts the pooled count with one group's 10 inside the same set.
+3. The first-miss rule orders "one more round of 30" under a harder brief, to test that brief. Mixing in round 1 would measure neither brief.
+4. The pool is written under the newest brief, so the round written under that brief is the right estimate.
+5. The combined reading would need 16 of 30 in round 2, about 0.53, a bar the text never sets.
+
+seq's conditions:
+
+- If round 2 has drops, s is round 2's misses over round 2's questions left after its drops. The 0.40 line applies to that count.
+- The weak-group rule applies to round 2's groups on their own.
+- The 60-question figure is descriptive only. It can never turn a round 2 miss into a pass, or a pass into a miss.
+- Version 2.x records this as a clarification of the existing text, not a new rule.
+
+### User rulings, 2026-12-06
+
+The user answered four questions in a dialog. These are now in `docs/b3/b3.md` revision 3.
+
+- **Genie learning "yes":** A "yes" means a fresh Genie space from the same export, as B2's design section 12.2 says. The check stays a read of the Databricks docs.
+- **Rollout session:** Rollout items 1 to 5 run in a second session, not in the B3 driver.
+- **Pilot pushes and cap:** `task.py` pushes its branch and opens the pull request. The user merges. Items 4 and 5 have a $25 cap in all.
+- **Push hook:** The pre-push leak-scan hook covers `b3` pushes, through an absolute hook path. The user makes the config change.
+
+The live-step wrapper moved to `~/projects/neo4j-field/semantic-pharma-b3-scratch/cal-step.sh`, sha256 `4b3c167db1c0e66968f11955148e4a5769cb710253f731de224bd343e2b823b2`. It logs to `b3-live-steps.log` in the same folder, and the round 1 log lines were copied there.
