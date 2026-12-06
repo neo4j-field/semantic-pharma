@@ -14,11 +14,19 @@ _ROOT = Path(__file__).resolve().parents[2]
 B2_TEXT = "Which plant shipped most late orders to northern stores during fiscal 2025?"
 B2_OTHER = "Name the top payer for patient count."
 REWORDED = "Which plant shipped most delayed orders to northern stores in fiscal 2025?"
-RUN = "Totals: which plant shipped most late orders, ranked by quarter and family?"
+RUN = "Totals: which plant shipped most late orders to Ohio, ranked by quarter?"
 OTHER = "How many nurses joined each clinic since March?"
 DEV = "What share of revenue came from generic brands?"
 DECISION = "Which customers lose supply if vendor V-9 slips?"
-DEV_LINE = "KQ01 nearest b2:EQ01 ratio 0.000 shingles 0"
+DEV_LINE = "KQ01 nearest b2:EQ01 ratio 0.000 shingles 0 maxsh 0"
+# A 7-word phrase, 2 shingles, that three texts share in some rows.
+PHRASE = "broken down by sales region and month"
+SHARED = (
+    f"List unit volume against target, {PHRASE}",
+    f"Give average discount per contract, {PHRASE}",
+    f"Rank open complaints across products, {PHRASE}",
+)
+LONGER = f"{PHRASE} within districts"
 
 
 def _load(name: str, rel: str) -> ModuleType:
@@ -73,7 +81,17 @@ def _folder(tmp_path: Path, files: dict[str, dict[str, object]]) -> Path:
 
 
 def _near(qid: str, other: str, ratio: str, shingles: int) -> str:
-    return f"{qid} nearest {other} ratio {ratio} shingles {shingles}"
+    """A nearest line whose pair also holds the most shingles."""
+    return f"{qid} nearest {other} ratio {ratio} shingles {shingles} maxsh {shingles}"
+
+
+def _dev(qids: tuple[str, ...], text: str) -> list[str]:
+    """The nearest lines of dev questions that share no word with B2."""
+    ratio = "0.095" if text == DECISION else "0.000"
+    return [_near(qid, "b2:EQ01", ratio, 0) for qid in qids]
+
+
+KQS = ("KQ02", "KQ03", "KQ04")
 
 
 ROWS = {
@@ -90,8 +108,35 @@ ROWS = {
     "unrelated": ({"PQ01": OTHER}, [_near("PQ01", "KQ01", "0.000", 0)], []),
     "shared 6-word run": (
         {"PQ01": RUN},
-        [_near("PQ01", "b2:EQ01", "0.500", 1)],
-        ["flag PQ01 b2:EQ01 ratio 0.500 shingles 1"],
+        [_near("PQ01", "b2:EQ01", "0.583", 2)],
+        ["flag PQ01 b2:EQ01 ratio 0.583 shingles 2"],
+    ),
+    "pool phrase counts": (
+        dict(zip(("PQ01", "PQ02", "PQ03"), SHARED, strict=True)),
+        [_near("PQ01", "PQ02", "0.583", 2)]
+        + [_near(qid, "PQ01", "0.583", 2) for qid in ("PQ02", "PQ03")],
+        [
+            f"flag {a} {b} ratio 0.583 shingles 2"
+            for a, b in (("PQ01", "PQ02"), ("PQ01", "PQ03"), ("PQ02", "PQ03"))
+        ],
+    ),
+    "common phrase dropped": (
+        dict(zip(KQS, SHARED, strict=True))
+        | {
+            "PQ01": f"Track freight spend on inbound ocean lanes, {LONGER}",
+            "PQ02": f"Sum returned goods at regional warehouses, {LONGER}",
+            "PQ03": f"Note pending refunds involving clinics, {PHRASE}",
+        },
+        _dev(KQS, PHRASE)
+        + [_near("PQ01", "PQ02", "0.581", 2), _near("PQ02", "PQ01", "0.581", 2)]
+        + [_near("PQ03", "KQ02", "0.583", 0)],
+        ["flag PQ01 PQ02 ratio 0.581 shingles 2"],
+    ),
+    "decision copy, common shingles": (
+        dict.fromkeys((*KQS, "PQ01"), DECISION),
+        [*_dev(KQS, DECISION), _near("PQ01", "KQ02", "1.000", 0)],
+        [f"flag PQ01 {qid} ratio 1.000 shingles 0" for qid in KQS]
+        + ["flag PQ01 prior_decisions:DEC-1 shingles 0 whole 1"],
     ),
     "decision copy": (
         {"PQ01": DECISION},
@@ -136,22 +181,29 @@ def test_signals_and_flags(
     assert (got, capsys.readouterr().out) == (int(bool(flags)), out)
 
 
-def test_the_ratio_line_is_pinned() -> None:
-    assert similarity.RATIO_LINE == 0.6
+def test_the_lines_are_pinned() -> None:
+    lines = (similarity.RATIO_LINE, similarity.SHINGLE_LINE, similarity.COMMON_IN)
+    assert lines == (0.6, 2, 3)
 
 
-@pytest.mark.usefixtures("repo")
-@pytest.mark.parametrize("case", ["missing folder", "no PQ or KQ file", "bad file"])
+CANNOT_RUN = ["missing folder", "no PQ or KQ file", "bad file", "empty answer"]
+
+
+@pytest.mark.parametrize("case", CANNOT_RUN)
 def test_cannot_run_names_only_the_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
     folder = tmp_path / "questions"
     bad = folder
     if case != "missing folder":
-        folder = _folder(tmp_path, {})
+        files = {"PQ01": {"question": OTHER}} if case == "empty answer" else {}
+        folder = _folder(tmp_path, files)
     if case == "bad file":
         bad = folder / "PQ01.yaml"
         bad.write_text(f"question: {B2_TEXT}\ndropped: [")
+    if case == "empty answer":
+        bad = repo / similarity.DECISIONS
+        bad.write_text(json.dumps([{"id": "D", "question": "Q?", "answer": ""}]))
 
     got = similarity.main(["--questions", str(folder)])
 

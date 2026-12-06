@@ -9,18 +9,22 @@ compared. B2's questions are the *.yaml files under B2_FOLDER on the git ref
 B2_REF, read with git in ROOT and named b2:<id>.
 
 Each pair gets two signals over the question words: the difflib ratio and the
-count of shared 6-word shingles. Each dev question is compared with B2's
-questions and is never flagged. Each pool question is compared with B2's
-questions, every dev question and every other pool question. A pool pair is
-flagged at a ratio of RATIO_LINE or more, or with a shared shingle.
+count of shared 6-word shingles. A shingle held by COMMON_IN or more texts of
+B2 and the dev set is common, and no shingle count holds a common shingle. Each
+dev question is compared with B2's questions and is never flagged. Each pool
+question is compared with B2's questions, every dev question and every other
+pool question. A pool pair is flagged at a ratio of RATIO_LINE or more, or at
+SHINGLE_LINE or more shingles.
 
 Each pool question's question field is also compared with the question and
-answer fields of each DECISIONS entry, by shingles and whole text only. A
-shared shingle, or the decision's whole question or answer held in the pool
-question, flags it.
+answer fields of each DECISIONS entry, by shingles and whole text only. Either
+SHINGLE_LINE or more shingles, or the decision's whole question or answer held
+in the pool question, flags it.
 
-It prints one `<id> nearest <other id> ratio <r> shingles <n>` line per dev and
-pool question, then one sorted line per flag, never a text, word or shingle.
+It prints one `<id> nearest <other id> ratio <r> shingles <n> maxsh <m>` line
+per dev and pool question, where <m> is the most shingles the question shares
+with any text it is compared with. Then it prints one sorted line per flag. It
+never prints a text, word or shingle.
 It exits 0 with no flag, 1 with any flag and 2 when it cannot run. The exit 2
 message names only the path or the git ref.
 """
@@ -31,12 +35,14 @@ import argparse
 import re
 import subprocess
 import sys
+from collections import Counter
+from collections.abc import Iterable
 from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import yaml
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from pharma_eval.scoring.holdout_audit import _holds, _shingles
 
@@ -46,6 +52,10 @@ B2_FOLDER = "docs/b2/questions/schemas/"
 DECISIONS = "semantic/shared/knowledge/reference/prior_decisions.json"
 # Provisional: the final line comes from the dev set's numbers against B2.
 RATIO_LINE = 0.6
+# Provisional, as RATIO_LINE is.
+SHINGLE_LINE = 2
+# Provisional, as RATIO_LINE is.
+COMMON_IN = 3
 
 
 class QuestionFile(BaseModel, frozen=True, extra="ignore"):
@@ -59,8 +69,8 @@ class Decision(BaseModel, frozen=True, extra="ignore"):
     """The fields the check reads from a prior decision."""
 
     id: str
-    question: str
-    answer: str
+    question: str = Field(min_length=1)
+    answer: str = Field(min_length=1)
 
 
 class Pair(NamedTuple):
@@ -117,9 +127,15 @@ def _b2() -> dict[str, str]:
     }
 
 
-def _text(question: str) -> Text:
+def _common(texts: Iterable[str]) -> set[tuple[str, ...]]:
+    """The shingles held by COMMON_IN or more of texts."""
+    held = Counter(s for t in texts for s in _shingles(t))
+    return {s for s, n in held.items() if n >= COMMON_IN}
+
+
+def _text(question: str, common: set[tuple[str, ...]]) -> Text:
     words = re.findall(r"[a-z0-9]+", question.lower())
-    return Text(words, _shingles(question))
+    return Text(words, _shingles(question) - common)
 
 
 def _pair(other: str, a: Text, b: Text) -> Pair:
@@ -127,7 +143,8 @@ def _pair(other: str, a: Text, b: Text) -> Pair:
     return Pair(other, ratio, len(a.shingles & b.shingles))
 
 
-def _decision_flags(pool: dict[str, str]) -> list[str]:
+def _decision_flags(pool: dict[str, str], texts: dict[str, Text]) -> list[str]:
+    """The pool's shingles in texts are already free of common shingles."""
     path = ROOT / DECISIONS
     try:
         decisions = TypeAdapter(list[Decision]).validate_json(_read(path))
@@ -135,11 +152,11 @@ def _decision_flags(pool: dict[str, str]) -> list[str]:
         raise CannotRunError(path) from exc
     flags = []
     for qid, question in pool.items():
-        held = _shingles(question)
         for d in decisions:
-            n = len(held & (_shingles(d.question) | _shingles(d.answer)))
+            held = _shingles(d.question) | _shingles(d.answer)
+            n = len(texts[qid].shingles & held)
             whole = any(_holds(question, t.strip()) for t in (d.question, d.answer))
-            if n or whole:
+            if n >= SHINGLE_LINE or whole:
                 where = f"prior_decisions:{d.id}"
                 flags.append(f"flag {qid} {where} shingles {n} whole {int(whole)}")
     return flags
@@ -156,18 +173,21 @@ def report(folder: Path) -> list[str]:
     dev = {i: q.question for i, q in files.items() if i.startswith("KQ")}
     pool = {i: q.question for i, q in files.items() if i not in dev and not q.dropped}
     b2 = _b2()
-    texts = {i: _text(q) for i, q in (b2 | dev | pool).items()}
-    lines, flags = [], _decision_flags(pool)
+    common = _common((b2 | dev).values())
+    texts = {i: _text(q, common) for i, q in (b2 | dev | pool).items()}
+    lines, flags = [], _decision_flags(pool, texts)
     for qid in sorted(dev | pool):
         others = b2.keys() | (set() if qid in dev else dev.keys() | pool.keys())
         pairs = [_pair(o, texts[qid], texts[o]) for o in sorted(others - {qid})]
         # max keeps the first of equal ratios, so the lower id wins a tie.
-        lines.append(f"{qid} nearest {max(pairs, key=lambda p: p.ratio)}")
+        near = max(pairs, key=lambda p: p.ratio)
+        maxsh = max(p.shingles for p in pairs)
+        lines.append(f"{qid} nearest {near} maxsh {maxsh}")
         flags += [
             f"flag {qid} {p}"
             for p in pairs
             if qid in pool
-            and (p.ratio >= RATIO_LINE or p.shingles)
+            and (p.ratio >= RATIO_LINE or p.shingles >= SHINGLE_LINE)
             and (p.other not in pool or qid < p.other)
         ]
     return lines + sorted(flags)
