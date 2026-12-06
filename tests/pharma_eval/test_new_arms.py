@@ -93,6 +93,14 @@ def test_k_text_renders_the_metric_specs_as_of_date() -> None:
     assert knowledge_snapshot("2025-12-31") == f"sha256:{digest}"
 
 
+@pytest.mark.parametrize("as_of", ["", "30/09/2026", "2026-13-01"])
+def test_k_text_refuses_a_missing_or_non_iso_as_of_date(as_of: str) -> None:
+    with pytest.raises(ValueError):
+        knowledge_text(as_of)
+    with pytest.raises(ValueError):
+        knowledge_snapshot(as_of)
+
+
 @pytest.mark.parametrize(
     "path", sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json")), ids=lambda p: p.name
 )
