@@ -95,8 +95,9 @@ They also hold the rules a pattern cannot express:
   the lead's worktree, a builder worktree or the author view. No `python -c`,
   `-m`, stdin or other files, because dontAsk lets some of those through.
 - Live scripts and `pharma-bench run` never run on b3, whatever markers exist,
-  except the W calibration steps the user opened to the lead on 2026-12-06:
-  ready.py, and bench.py over the plans b3-cal1 and b3-cal2 (calibration_step).
+  except the steps open to the lead (lead_live_step): the W calibration steps
+  the user opened on 2026-12-06, ready.py and bench.py over the plans b3-cal1
+  and b3-cal2, and from task 4.3 the dry run plan b3-dry and the batch plan b3.
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
@@ -228,8 +229,17 @@ CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
 CLOUD_DELETE_WORDS = {"delete", "destroy", "purge", "pause", "remove", "rm"}
 LIVE_DIR = "scripts/live/"
-CAL_PLAN = re.compile(r"eval/plans/b3-cal[12]\.yaml")
-CAL_RESULTS = re.compile(r"eval/results/b3-cal[12]/?")
+# The batches the lead may run live on b3: W calibration rounds 1 and 2, the
+# dry run and the scored batch. A plan and its results folder share the name.
+LEAD_PLAN = re.compile(r"eval/plans/(b3-cal[12]|b3-dry|b3)\.yaml")
+LEAD_RESULTS = re.compile(r"eval/results/(b3-cal[12]|b3-dry|b3)/?")
+# Every live step argument is plain text, so the shell cannot expand it into
+# other options: no braces, `$`, globs, quotes, `~` or `=`.
+LIVE_ARG = re.compile(r"[\w./-]+")
+# A live step reads its plan and harness as committed.
+LIVE_INPUTS = ("eval/plans", "eval/config")
+# The wrapper that runs a live step after asking this guard; the lead's only.
+CAL_STEP = re.compile(r"(?<![\w.-])cal-step\.sh(?![\w.-])")
 FIXED_PYTHON = (("scripts", "b2"), ("scripts", "live"))
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree"}
 UV_DIR_OPTS = {"--project", "--directory", "--cwd"}
@@ -283,6 +293,9 @@ ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local"}
 ENV_DROP_OPT = re.compile(r"-|--[iu].*|-[^-]*[iu].*")
 SHORT_GROUP = re.compile(r"-[A-Za-z]{2,}")
 COMMIT_OPTS_WITH_VALUE = {"-m", "--message", "-F", "--file", "-C", "-c", "--author"}
+# The only options a lead commit may use. -i, --include and the rest can commit
+# more than the named paths, so the folder check would not see every file.
+LEAD_COMMIT_FLAGS = {"-m", "--message", "-q", "--quiet"}
 BRANCH_CHANGE_FLAGS = {"-D", "-f", "--force", "-M", "-m", "--move", "-C", "-c"}
 BROAD_ADD = {"-A", "--all", ".", "-u", "--update", ":/", "*"}
 BROAD_ADD_FLAGS = re.compile(r"-[a-zA-Z]*[Au][a-zA-Z]*")
@@ -651,6 +664,14 @@ def check_push(args: list[str], where: Path) -> None:
 
 def commit_paths(args: list[str], where: Path) -> list[str]:
     """Files a `git commit` would record: the named paths, else the staged ones."""
+    named = named_paths(args)
+    if named:
+        return named
+    return git_must(where, "diff", "--cached", "--name-only").split()
+
+
+def named_paths(args: list[str]) -> list[str]:
+    """The paths a `git commit` names."""
     named: list[str] = []
     skip = False
     for tok in args:
@@ -660,9 +681,22 @@ def commit_paths(args: list[str], where: Path) -> list[str]:
             skip = True
         elif not tok.startswith("-"):
             named.append(tok)
-    if named:
-        return named
-    return git_must(where, "diff", "--cached", "--name-only").split()
+    return named
+
+
+def lead_commit_args(args: list[str]) -> bool:
+    """Only -m, -q and their long forms, then the named paths."""
+    skip = False
+    for i, tok in enumerate(args):
+        if skip:
+            skip = False
+        elif tok == "--":
+            return bool(args[i + 1 :])
+        elif tok.startswith("-"):
+            if tok not in LEAD_COMMIT_FLAGS:
+                return False
+            skip = tok in COMMIT_OPTS_WITH_VALUE
+    return bool(named_paths(args))
 
 
 def outside(paths: list[str], dirs: tuple[str, ...]) -> list[str]:
@@ -937,6 +971,10 @@ def check_commit(args: list[str], where: Path) -> None:
     if {"-a", "--all"} & set(args) or any(re.fullmatch(r"-a\w+", a) for a in args):
         block("stage by path, never git commit -a")
     paths = commit_paths(args, where)
+    # The staged list is read before an earlier `git add` in the same command
+    # runs, so a lead commit names its paths for the folder check to see them.
+    if in_tree_ci(where, LEAD_TREE) and not lead_commit_args(args):
+        block("lead commits name their paths: git commit -m <message> -- <paths>")
     if B2A_STARTED.exists() and (bad := outside(paths, LATE_COMMIT_DIRS)):
         block(f"after B2.a starts, commits hold only docs/, not {bad[0]}")
     if in_tree_ci(where, LEAD_TREE) and (bad := outside(paths, LEAD_COMMIT_DIRS)):
@@ -996,14 +1034,17 @@ def score_options(args: list[str]) -> dict[str, str] | None:
     return opts
 
 
-def calibration_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
-    """A W calibration live step, which only the lead may run.
+def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
+    """A B3 live step, which only the lead may run.
 
-    The user opened these on 2026-12-06: ready.py, and bench.py over the plans
-    b3-cal1 and b3-cal2 and their results folders, with the Sonnet extractor.
-    The segment is exactly `[timeout N] uv run python scripts/live/<script>`
-    in the lead tree: no assignment, uv option, other wrapper, --resume,
-    report or `--opt=value` form.
+    The user opened the W calibration steps on 2026-12-06: ready.py, and
+    bench.py over the plans b3-cal1 and b3-cal2 and their results folders, with
+    the Sonnet extractor. Task 4.3 adds the dry run plan b3-dry, the manifest of
+    the batch plan b3 and both results folders. The batch run itself, step 5.1,
+    opens with its own patch at the user's go. The segment is exactly
+    `[timeout N] uv run python scripts/live/<script>` in the lead tree: no
+    assignment, uv option, other wrapper, --resume, report, `--opt=value` form
+    or shell expansion. eval/plans and eval/config must be as committed.
     """
     if agent is not None or cwd != LEAD_TREE:
         return False
@@ -1014,23 +1055,39 @@ def calibration_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     script, args = raw[3], raw[4:]
     if script == "scripts/live/ready.py":
         return not args
-    return script == "scripts/live/bench.py" and calibration_bench(args)
+    if script != "scripts/live/bench.py" or not lead_bench(args):
+        return False
+    return not git_must(LEAD_TREE, "status", "--porcelain", "--", *LIVE_INPUTS)
 
 
-def calibration_bench(args: list[str]) -> bool:
-    if any("=" in a for a in args):
+def lead_bench(args: list[str]) -> bool:
+    if not all(LIVE_ARG.fullmatch(a) for a in args):
         return False
     # The hook runs on the system python3, 3.9, so no match statement here.
     if len(args) == 4 and args[0] == "pharma-bench" and args[2] == "--plan":
-        return args[1] in ("manifest", "run") and bool(CAL_PLAN.fullmatch(args[3]))
+        # The batch run, step 5.1, opens with its own patch at the user's go.
+        if args[1] == "run" and args[3] == "eval/plans/b3.yaml":
+            return False
+        return args[1] in ("manifest", "run") and bool(LEAD_PLAN.fullmatch(args[3]))
     steps = (["extract"], ["audit"], ["scores"])
-    if args[:1] != ["pharma-score"] or args[1:2] not in steps:
-        return False
+    return args[:1] == ["pharma-score"] and args[1:2] in steps and lead_score(args)
+
+
+def lead_score(args: list[str]) -> bool:
+    """A score step over a lead batch's results folder, with its own plan."""
     opts = score_options(args[2:])
-    if opts is None or not CAL_RESULTS.fullmatch(opts.get("--results-dir", "")):
+    if opts is None:
         return False
-    plan_ok = CAL_PLAN.fullmatch(opts.get("--plan", "eval/plans/b3-cal1.yaml"))
-    return bool(plan_ok) and opts.get("--config-dir", CAL_CONFIG) == CAL_CONFIG
+    results = LEAD_RESULTS.fullmatch(opts.get("--results-dir", ""))
+    if results is None:
+        return False
+    if "--plan" in opts:
+        plan = LEAD_PLAN.fullmatch(opts["--plan"])
+        if plan is None or plan.group(1) != results.group(1):
+            return False
+    if args[1] == "extract" and "--config-dir" not in opts:
+        return False
+    return opts.get("--config-dir", CAL_CONFIG) == CAL_CONFIG
 
 
 def is_live(words: list[str], cwd: Path) -> bool:
@@ -1419,7 +1476,7 @@ def check_segment(
     if words[0] == "ruff":
         check_pinned(ruff_targets(words[1:], cwd), cwd)
     check_python(words, cwd)
-    if is_live(words, cwd) and not calibration_step(raw, cwd, agent):
+    if is_live(words, cwd) and not lead_live_step(raw, cwd, agent):
         block("live scripts and pharma-bench run do not run on b3")
     if call := git_call(words, cwd):
         check_git_c(words, *call[:2])
@@ -1537,6 +1594,8 @@ def check_codex_script(raw: list[str]) -> None:
 def check_whole(command: str, cwd: Path, agent: str | None, home: Path | None) -> None:
     """The rules on the whole command: text, redirects, paths and Codex runs."""
     check_text(command, agent)
+    if agent is not None and CAL_STEP.search(command):
+        block("only the lead runs cal-step.sh")
     redirects = redirect_paths(command, cwd)
     check_pinned([str(p) for p in redirects], cwd)
     if home is not None:

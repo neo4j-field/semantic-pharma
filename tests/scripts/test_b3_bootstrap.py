@@ -539,8 +539,10 @@ def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
 
 _BENCH = "uv run python scripts/live/bench.py"
 _SCORE_ARGS = "--schemas s --manifest m"
-# The W calibration steps the user opened to the lead on 2026-12-06.
-CALIBRATION_STEPS = (
+# The live steps open to the lead: the W calibration steps the user opened on
+# 2026-12-06, and the dry run steps and the batch manifest of task 4.3. The
+# batch run itself, step 5.1, opens with its own patch at the user's go.
+LEAD_STEPS = (
     "uv run python scripts/live/ready.py",
     f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
     f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
@@ -548,15 +550,57 @@ CALIBRATION_STEPS = (
     " --max-calls 30 --plan eval/plans/b3-cal1.yaml --config-dir eval/config/sonnet",
     f"{_BENCH} pharma-score audit --results-dir eval/results/b3-cal1",
     f"{_BENCH} pharma-score scores --results-dir eval/results/b3-cal2 {_SCORE_ARGS}",
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-dry.yaml",
+    f"timeout 3600 {_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml",
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3 {_SCORE_ARGS}"
+    " --max-calls 400 --plan eval/plans/b3.yaml --config-dir eval/config/sonnet",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3/",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-dry {_SCORE_ARGS}"
+    " --plan eval/plans/b3-dry.yaml",
 )
-NOT_CALIBRATION = (
+NOT_LEAD_STEPS = (
     "uv run python scripts/live/ready.py x",
-    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b2.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3x.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml.bak",
+    # The batch run waits for the user's go, step 5.1.
+    f"timeout 36000 {_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/../plans/b3.yaml",
+    # No resume: each resume needs the user's own go and its own opening.
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --resume s1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml --resume d1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --resume s2",
+    f"{_BENCH} pharma-bench run --resume s1 --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --res s1",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml --resume s1 --resume s1",
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3.yaml --resume s1",
+    # A score step's plan and results folder name the same batch.
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3 {_SCORE_ARGS}"
+    " --plan eval/plans/b3-cal1.yaml",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-dry {_SCORE_ARGS}"
+    " --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3/../b2",
+    # The shell would expand these into other words than the guard reads.
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3 {_SCORE_ARGS}"
+    " --plan eval/plans/b3.yaml --config-dir {eval/config/sonnet,eval/config}",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3 {_SCORE_ARGS}"
+    " --plan {eval/plans/b3.yaml,--config-dir,eval/config}",
+    f"{_BENCH} pharma-score audit --results-dir $(echo eval/results/b3)",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/$X",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3*",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.ya?l",
+    f"{_BENCH} pharma-bench run --plan ~/eval/plans/b3.yaml",
+    # Extract names its config folder, since the CLI default is the Opus one.
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3 {_SCORE_ARGS}"
+    " --max-calls 400 --plan eval/plans/b3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal1.yaml --resume",
     f"{_BENCH} pharma-bench run --plan=eval/plans/b3-cal1.yaml",
     f"{_BENCH} pharma-score report --results-dir eval/results/b3-cal1",
-    f"{_BENCH} pharma-score scores --results-dir eval/results/b3 {_SCORE_ARGS}",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-pilot {_SCORE_ARGS}",
     f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1"
     " --plan eval/plans/b3.yaml",
     f"{_BENCH} pharma-score audit --results-dir eval/results/b3-cal1"
@@ -605,8 +649,8 @@ def _b3_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("_b3_branch")
-@pytest.mark.parametrize("command", CALIBRATION_STEPS)
-def test_the_lead_may_run_the_w_calibration_steps(
+@pytest.mark.parametrize("command", LEAD_STEPS)
+def test_the_lead_may_run_the_b3_live_steps(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _reason(_check("Bash", command, "lead"), capsys) == ""
@@ -614,15 +658,15 @@ def test_the_lead_may_run_the_w_calibration_steps(
 
 @pytest.mark.usefixtures("_b3_branch")
 @pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])
-@pytest.mark.parametrize("command", CALIBRATION_STEPS)
-def test_no_subagent_may_run_the_w_calibration_steps(
+@pytest.mark.parametrize("command", LEAD_STEPS)
+def test_no_subagent_may_run_the_b3_live_steps(
     command: str, who: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _reason(_check("Bash", command, who), capsys) != ""
 
 
 @pytest.mark.usefixtures("_b3_branch")
-@pytest.mark.parametrize("command", NOT_CALIBRATION)
+@pytest.mark.parametrize("command", NOT_LEAD_STEPS)
 def test_other_live_steps_stay_refused_for_the_lead(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -894,6 +938,7 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
         "pins only the guard, the settings, CI and the launcher.",
         "The plan, docs/plans/b3-plan.md, is not pinned.",
         "'change to stop pinning is approved.'",
+        "'yes move 4.2 and 4.3 forward'",
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
@@ -1128,3 +1173,75 @@ def test_agent_files_name_no_b2_tree_or_state(rel: str) -> None:
     assert "`b2`" not in text
     assert "origin/b2" not in text
     assert not re.search(r"(?<![-\w])wp/", text)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("who", sorted(rules.AUTHORS))
+def test_the_sealed_authors_may_not_run_the_scored_batch(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml"
+    for cwd in (LEAD, AGENTS[who][0]):
+        check = partial(rules.check_bash, command, Path(cwd), who)
+        assert _reason(check, capsys) != "", (who, cwd)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+def test_a_live_step_needs_committed_plans_and_config(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = f"{_BENCH} pharma-bench run --plan eval/plans/b3-dry.yaml"
+    seen: list[tuple[str, ...]] = []
+
+    def dirty(_: Path, *args: str) -> str:
+        seen.append(args)
+        return " M eval/plans/b3.yaml\n"
+
+    monkeypatch.setattr(rules, "git_out", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+    assert ("status", "--porcelain", "--", "eval/plans", "eval/config") in seen
+
+
+@pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])
+def test_only_the_lead_names_the_live_step_wrapper(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    step = f"uv run python scripts/live/bench.py pharma-bench run --plan {_B3_PLAN}"
+    for command in (
+        f"{rules.SCRATCH}/cal-step.sh run '{step}'",
+        f"bash ../semantic-pharma-b3-scratch/cal-step.sh run '{step}'",
+    ):
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "only the lead runs cal-step.sh" in reason, command
+
+
+_B3_PLAN = "eval/plans/b3.yaml"
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        (f"git add {_B3_PLAN}; git commit -q -m x", True),
+        (f"git add {_B3_PLAN} && git commit -m x", True),
+        ("git commit -m x", True),
+        (f"git commit -m x -- {_B3_PLAN}", True),
+        ("git add docs/b3/steps.md; git commit -m x -- docs/b3/steps.md", False),
+        ("git commit -q -m x docs/b3/steps.md", False),
+        ("git commit --quiet --message x -- docs/b3/steps.md", False),
+        # -i and --include also commit what is staged, so only -m, -q and --
+        # are open to the lead.
+        (f"git add {_B3_PLAN} && git commit -i -m x -- docs/b3/steps.md", True),
+        ("git commit --include -m x -- docs/b3/steps.md", True),
+        ("git commit --incl -m x -- docs/b3/steps.md", True),
+        ("git commit -qi -m x -- docs/b3/steps.md", True),
+        ("git commit -iqm x -- docs/b3/steps.md", True),
+        ("git commit --amend -m x -- docs/b3/steps.md", True),
+        ("git commit -m=x -- docs/b3/steps.md", True),
+    ],
+)
+def test_a_lead_commit_names_its_paths(
+    command: str, blocked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
+    monkeypatch.setattr(rules, "git_out", lambda *_: "")
+    assert _blocked(command, LEAD, None) is blocked
