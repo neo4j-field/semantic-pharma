@@ -1,6 +1,6 @@
 # B3 tool contract, phase R1
 
-**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it. Revision 2 handles seq's review `seq-b3-r1-contract-review.md` in the b3 scratch folder, sha256 `070760d5…`, as the table at the end shows.
+**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it. Revision 2 handles seq's review `seq-b3-r1-contract-review.md` in the b3 scratch folder, sha256 `070760d5…`, as the table at the end shows. Revision 3, on 2026-12-06 during R2, adds the output shapes, the lookups and the place of the 8 shared gap items, in the section "Revision 3" before seq's table. It needs seq's check.
 
 ## What this contract fixes
 
@@ -120,6 +120,36 @@ With equal tools, equal knowledge and a shared matcher, A4 to A6 no longer measu
 - **Citations:** Each layer change cites its `b2-diagnosis.md` item or its line in this contract. The lane reviewer checks the citation.
 - **Tests first:** Each pair's cross-layer test is written before either side is built. It fails until both sides pass it.
 - **No-stall rules:** Each brief copies the No-stall rules from `CLAUDE.md`.
+
+## Revision 3, R2 rulings
+
+Lanes B and C built P2 and P4 with different output shapes, and neither layer had a place for 8 of the shared items. These rules settle both. N's shapes came first, so D adopts them.
+
+### Output shapes
+
+- **P2:** Both sides return the keys `object`, `type`, `comment`, `warehouse_comment`, `tags`, `columns`, `constraints`, `definition`, `parameters`, `found` and `truncated`.
+  - `type` is `TABLE`, `METRIC` or `CERTIFIED_QUERY`.
+  - Each column has `name`, `type`, `nullable` as `YES` or `NO`, `comment`, `tags`, and lane A's `allowed_values`, `unit` and `status` when the shared knowledge declares them.
+  - `comment` is the curated description from the shared knowledge, else the warehouse comment. Columns follow the same rule. The comment carries no prose about related data products, concepts, reports or policies. That context belongs to P1.
+  - `warehouse_comment` is the table's comment in the shared warehouse metadata, given only when it differs from `comment`. Otherwise it is null.
+  - A metric's `definition` is its shared spec's expression. A certified query's `definition` is its shared SQL text, and `parameters` is a list of `{"name": <input>}`.
+  - Lookup ignores case. A table wins a tie. An unknown name gives `found: false`, not an error.
+- **P4:** Both sides return `{"from", "to", "chained", "paths"}`. Each path has `name`, `from_concept`, `to_concept`, `description`, `steps`, `transform` and `max_depth`. Matching ignores case. A name holding a dot is a table, and any other name is a concept. The error text is exactly "no approved join path".
+- **P5 and P6:** Both sides return `{"certified_query", "sql", "columns", "rows", "row_count", "truncated"}`. Each row is a mapping from column name to value.
+- **P3's metrics:** The `metric` enum holds the ratified metrics only. The shared spec file may hold an unratified metric that D's compile needs, but no tool serves it and no R5 call names it.
+
+### The 8 shared gap items
+
+Neither layer served platforms, roles, standards, teams or the warehouse comments of four tables. Each one goes in the same place on both sides:
+
+| Items | Place |
+|---|---|
+| `platforms` | P1 output, a `platforms` list in every result: each platform's name and description, with physical names |
+| `teams` and `roles` | P1 output, an `organization` block in every result: every team's name and description, and every role's name, team and description |
+| `standards` | P1 output: each concept entry has `aligned_with`, a list of `{standard, name, uri, term}` |
+| The four `warehouse_metadata` comments | P2's `warehouse_comment` |
+
+The P1 key sets then include these items' keys, so the cross-layer key-set test covers them. A later change of place needs seq's check.
 
 ## seq's answers and findings, revision 2
 

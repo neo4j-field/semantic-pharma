@@ -1,6 +1,6 @@
 # Brief: knowledge-gaps
 
-Branch `op/b3-knowledge-gaps`. Track: lane A of `docs/b3/b3-improved.md`, phase R2. The driver rewrote this brief on 2026-12-06 for the redesign. It replaces the brief held on 2026-11-29. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief. Lane A merges first, and lanes B to E rebase on it.
+Branch `op/b3-knowledge-gaps`. Track: lane A of `docs/b3/b3-improved.md`, phase R2. The driver rewrote this brief on 2026-12-06 for the redesign. It replaces the brief held on 2026-11-29. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief. Lane A merges first, and lanes B to E rebase on it.\n\n**Ruling, 2026-12-06:** Rule 5 changes. `KNOWLEDGE_OPEN_GAPS` is empty on this branch, and the K test checks that K hides nothing and K's text holds every shared item. The test no longer compares K with `open_gaps`. The R3 gate checks that `open_gaps` is empty, so no run starts while a layer still lacks an item K holds. This branch may pass the 600-line stop line, as `docs/b3/steps.md` logs. `tests/pharma_eval/test_new_arms.py` joins the paths, for the K test only.
 
 ## Goal
 
@@ -32,6 +32,7 @@ src/pharma_semantic/shared/
 semantic/shared/
 src/pharma_eval/agent/prompts.py
 tests/pharma_semantic_databricks/knowledge_parity/
+tests/pharma_eval/test_new_arms.py
 ```
 
 - **`prompts.py`:** Touch only `KNOWLEDGE_OPEN_GAPS`, K's text and the code that builds K's text. Lane E owns the rest of the file.

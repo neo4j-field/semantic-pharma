@@ -11,7 +11,8 @@ The arms file defines W, K, D, N and G as the contract's "Arms after R3" table s
 1. **Rule 2, arms:** As `arms.md` rule 2. Arm G becomes a real arm: add `G` to `Arm` in `src/pharma_eval/records.py` and to the results schema. Then switch the G tests in `tests/pharma_eval/test_b3_arms.py` from the stand-in `K` key with `prompt: genie` to `G`.
 2. **Arm T removed:** Remove T from `Arm`, from `DATABRICKS_LAYER_ARMS`, from the results schema, from `eval/config/arms.yaml`, and from every test and plan that names it. Fix `genie.py`'s docstring, which still says "arm D's genie_ask". Change nothing else in a plan.
 3. **Rule 10, the R5 call generator:** As `arms.md` rule 10.
-4. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
+4. **Review follow-ups from `op/b3-arms`:** Point the G tests in `test_b3_arms.py` at the real `arms.yaml` entry, and leave G out of `test_every_other_arm_keeps_the_base_tools` [review N4]. Make `load_arms_config` refuse an unknown key, so a typo such as `base_tool:` fails [review N6]. Make the arms file refuse an arm whose `prompt: genie` and `base_tools` disagree [review N2].
+5. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
 
 ## Paths
 
