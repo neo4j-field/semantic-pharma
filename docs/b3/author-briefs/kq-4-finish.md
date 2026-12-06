@@ -2,6 +2,8 @@
 
 Written 2026-12-06 by the B3 driver for step B3-2. It is the task for one `question-author` run. The driver sends it as the run's prompt, because the author cannot read the driver's tree. This copy is the record. It holds no question text, keys or SQL.
 
+The round 2 brief, `kq-4.md` at `929d8872`, is appended verbatim to the end of this prompt for reference. Its "Your task" section is done. Use it for check 3's group mix, the four fact rules, the aims and the summary contents.
+
 ## What happened
 
 The last author run wrote `KQ31` to `KQ60` from the brief `kq-4.md`, then hit its 60-minute limit before it finished. These things are missing:
