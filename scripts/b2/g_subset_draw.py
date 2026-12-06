@@ -3,8 +3,9 @@
 Usage: uv run python scripts/b2/g_subset_draw.py <run folder> <seed> < /dev/null
 
 Only the driver runs it. It reads every <run folder>/schemas/*.yaml. The pool
-is the files with set: eval and no dropped: true. Each pool file has a
-skill_group of raw-schema, Graph or Databricks.
+is the files with set: eval and no dropped: true. Every file needs an id and a
+set, and no id may be in two files. Only pool files need a skill_group, one of
+raw-schema, Graph or Databricks.
 
 For each group in that order, the draw sorts the group's ids, shuffles them
 with random.Random(f"{seed}:{group}") and takes the first 10. It prints the 30
@@ -12,9 +13,10 @@ ids in id order, one per line, then one line `sha256 <hex>` of those lines
 joined by newlines, and exits 0. The same folder and seed always give the same
 ids.
 
-It exits 1 with one line when a group has fewer than 10 questions, or when a
-file does not load or lacks a field. That line never holds a question's text,
-key or SQL.
+It exits 1 with one line when a group has fewer than 10 questions, when an id
+is in two files, when a pool file has no known skill_group, or when a file
+cannot be read, does not load or lacks a field. That line never holds a
+question's text, key or SQL.
 """
 
 from __future__ import annotations
@@ -38,15 +40,31 @@ class DrawError(Exception):
 def pool(run: Path) -> dict[str, list[str]]:
     """The ids of the eval questions that are not dropped, by skill group."""
     groups: dict[str, list[str]] = {g: [] for g in GROUPS}
+    seen: set[str] = set()
     for path in sorted((run / "schemas").glob("*.yaml")):
+        name = path.relative_to(run)
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
             qid = str(data["id"])
             wanted = data["set"] == "eval" and not data.get("dropped")
-            if wanted:
-                groups[data["skill_group"]].append(qid)
-        except (yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
-            raise DrawError(f"{path.relative_to(run)}: does not load") from exc
+            group = data["skill_group"] if wanted else None
+        except (
+            OSError,
+            UnicodeDecodeError,
+            yaml.YAMLError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            raise DrawError(f"{name}: does not load") from exc
+        if qid in seen:
+            raise DrawError(f"id {qid} is in more than one file")
+        seen.add(qid)
+        if group is None:
+            continue
+        if group not in groups:
+            raise DrawError(f"{name}: has no known skill_group")
+        groups[group].append(qid)
     return groups
 
 
