@@ -19,12 +19,7 @@ An earlier run for `<GROUP>` stopped before all 30 questions were written. Start
 
 ## The validator on a partial set
 
-The validator fails two lines on your folder that are expected:
-
-- `author/: ids mix prefixes`, because the validator wants one id prefix per folder and yours holds both the KQ and PQ sets. It then stops before its other checks and runs no query.
-- The count line for `<GROUP>`, while the group holds fewer than 30.
-
-So the validator cannot check your pool questions in place. After each run, the driver runs it on a copy of the folder that holds only the PQ files, with `--rerun`, and sends you any failure in the next run's prompt. During the run, check each question yourself: run each of its queries with the allowed `duck.py` command, one query per call, and compare the result with the key.
+The validator now checks the KQ and PQ sets side by side in your folder, each against its own rules. While the group holds fewer than 30 questions, its count line for `<GROUP>` fails. That one line is expected. Every other line must pass. Run the validator after each 5 questions and fix any other failure at once. Run it with `--rerun` before the run ends. The driver also runs it with `--rerun` after each run.
 
 ## Report
 
