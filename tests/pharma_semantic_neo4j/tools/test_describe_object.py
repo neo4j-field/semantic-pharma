@@ -25,7 +25,7 @@ def column(name: str, **props: object) -> dict[str, object]:
     return base | {"data_type": "STRING", "not_null": False} | props
 
 
-TABLE = {
+TABLE: dict[str, Any] = {
     "kind": "table",
     "name": "cat.s.orders",
     "description": "Curated orders text.",
@@ -38,7 +38,7 @@ TABLE = {
     "definition": None,
     "inputs": [],
 }
-METRIC = {
+METRIC: dict[str, Any] = {
     "kind": "metric",
     "name": "on_time_rate",
     "description": "Share of orders on time.",
@@ -47,7 +47,7 @@ METRIC = {
     "definition": "SUM(on_time) / COUNT(*)",
     "inputs": [],
 }
-QUERY = {
+QUERY: dict[str, Any] = {
     "kind": "certified_query",
     "name": "shortest_bom_path",
     "description": "The shortest bill of materials path.",

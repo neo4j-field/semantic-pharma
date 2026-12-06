@@ -46,6 +46,7 @@ from .tool_context import (
     rank_concepts,
     rank_decisions,
 )
+from .tool_describe import object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
 from .tool_policy import (
     evaluate_policies,
@@ -126,6 +127,7 @@ class NeoTools:
             "get_reference": self.get_reference,
             "check_policy": self.check_policy,
             "join_path": self.join_path,
+            "describe_object": self.describe_object,
         }
 
     def warehouse_registry(self) -> dict[str, WarehouseTool]:
@@ -315,6 +317,17 @@ class NeoTools:
         assert start is not None and end is not None
         paths, chained = choose_paths(start, end, self._read("join_paths"))
         return {"from": start, "to": end, "chained": chained, "paths": paths}
+
+    # ------------------------------------------------------------ describe_object
+
+    def describe_object(self, args: Mapping[str, Any]) -> ToolResult:
+        return self._run(self._describe_object, args)
+
+    def _describe_object(self, args: Mapping[str, Any]) -> dict[str, Any]:
+        obj = _text(args, "object")
+        assert obj is not None
+        rows = self._read("describe_object", objectName=obj)
+        return object_description(obj, rows[0] if rows else None)
 
     # ------------------------------------------------------------ certified queries
 
