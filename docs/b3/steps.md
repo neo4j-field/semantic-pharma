@@ -203,3 +203,12 @@ The run went from 05:20:58Z to 05:24:14Z, rc 0, $1.27, 2 turns.
 - **Inbox:** The script `write_new_inbox.py` in the b3 scratch folder, sha256 `3b3f4673545fec6b836a0750f46c4e8b6b8195f7016a4b29b590dbe475eb3af6`, wrote all 30 blind entries and `run-4.yaml`. It printed only ids and hashes. The new hash list is `b3-2-cal2-sealed-sha256-inbox.txt`, 593 files, sha256 `8c1fb9c824af52d5489d150f8aab770ad726927a4d8716de637ce94cd6c33cef`. It adds 31 files and changes none.
 - **seq's check:** seq passed the brief, prompt, script, inbox and hash list under condition 4. One check is added for run 4: its `reads.log` must open no inbox entry outside its own list.
 - **Run 4:** It started at the time `b3-live-steps.log` shows.
+
+### User rulings, autonomous run, 2026-12-06
+
+The user asked for the rest of B3 to run autonomously, with no dialogs. Questions go in `docs/b3/future-operator-questions.md`. In one last dialog, the user ruled:
+
+- **Second miss:** Write the pool anyway. Weak groups get a harder brief, and the report discloses the second miss.
+- **Live steps 4.6 to 4.8:** The driver runs them after their gates, with a $10 cap.
+- **Push and tag:** The driver pushes `b3` and tags `b3-batch` after seq's READY and green CI.
+- **Scored batch:** It waits for the user's go.
