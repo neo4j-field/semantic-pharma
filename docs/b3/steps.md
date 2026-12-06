@@ -581,3 +581,9 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Spend:** B3-3 is at $39.83 of $60.
 - **Run 9 cap:** Per seq, the cap is $60 minus B3-3's spend, rounded down: $20.16.
 - **Run 9:** `run-9.yaml` lists the 30 Graph ids, sha256 `1df80e49`. All 30 entries were kept unchanged. Run 9 has the same prompt. The checker's `reads.log` starts at line 472.
+
+### 3.5 Run 8 key compare (2026-12-06)
+
+- **seq's compare:** `seq-b3-3.5-run8-compare.md`, sha256 `60fb8d87`. 30 of 30 keys are equal, with 0 key fixes, 0 tolerance fixes and 0 drops. Routes agree, apart from added lookup tables, and none reads an open-gap table.
+- **Tolerances:** Three recorded readings fall within the author's tolerance, on `PQ07`, `PQ14` and `PQ89`. Each of those readings reaches the keyed answer anyway, so no wrong answer can score. No edit is needed.
+- **w_answerable:** The two sides split on 18 questions, author false and checker true. This is the same split as run 7, and the author's tag stands.
