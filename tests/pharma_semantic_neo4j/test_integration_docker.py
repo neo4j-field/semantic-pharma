@@ -21,6 +21,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +29,7 @@ import pytest
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
+from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_semantic.neo4j import build, cypher
 from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
@@ -35,7 +37,10 @@ from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.certified import load_certified
+from pharma_semantic.shared.tool_contract import Platform
 
 from .conftest import FakeGraph, rename_concept
 
@@ -278,6 +283,49 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
         "Refuse to report it. Use paid_rate instead."
     )
     assert metrics["paid_rate"]["guidance"] is None
+
+
+@dataclass(frozen=True)
+class _Principal:
+    name: str = "sp-test-supply-planner"
+
+
+@dataclass(frozen=True)
+class _Ctx:
+    principal: _Principal = _Principal()
+
+
+def test_join_describe_and_certified_statements(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    """Review S5: the join_paths, describe_object and certified_query statements
+    run on Neo4j, not only on FakeGraph."""
+    runner = FakeSqlBackend(Platform.DATABRICKS)
+    tools = NeoTools(neo4j_graph, warehouse=Warehouse(runner))
+    join = tools.join_path({"from": " supplier", "to": "MATERIAL"})
+    assert join.error is None and join.result["chained"] is False
+    assert "Supplier to finished goods (multi-level BOM)" in {
+        p["name"] for p in join.result["paths"]
+    }
+
+    table = tools.describe_object({"object": "SUPPLY_DEMO.dbo.supplier_material"})
+    assert table.result["found"] is True and table.result["type"] == "TABLE"
+    assert "QUALIFIED_FLG" in {c["name"] for c in table.result["columns"]}
+    metric = tools.describe_object({"object": "PAID_RATE"})
+    assert (metric.result["type"], metric.result["object"]) == ("METRIC", "paid_rate")
+    assert metric.result["definition"]
+    query = tools.describe_object({"object": "shortest_bom_path"})
+    assert query.result["type"] == "CERTIFIED_QUERY"
+    assert query.result["parameters"] == [
+        {"name": "material_id"},
+        {"name": "finished_good"},
+    ]
+
+    out = tools.trace_supply_exposure({"supplier_id": "S-104"}, _Ctx())
+    assert out.error is None
+    text = {q.name: q.text for q in load_certified()}["trace_supply_exposure"]
+    assert runner.calls == [("sp-test-supply-planner", text)]
+    assert runner.parameters == [{"supplier_id": "S-104", "material_id": None}]
 
 
 def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:

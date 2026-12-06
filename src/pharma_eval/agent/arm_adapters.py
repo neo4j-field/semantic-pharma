@@ -59,14 +59,22 @@ class GuardedExecutor:
         self._backend = backend
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
         try:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
             raise SqlExecutionError(str(exc)) from exc
         try:
-            return self._backend.execute(sql, principal, max_rows, timeout_s)
+            return self._backend.execute(
+                sql, principal, max_rows, timeout_s, parameters=parameters
+            )
         except SqlExecutionError as exc:
             raised = USER_RAISED.fullmatch(str(exc).strip())
             if raised is None:

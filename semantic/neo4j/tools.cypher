@@ -1,4 +1,5 @@
-// Read statements behind the three arm N tools (contracts/tools.md, C3).
+// Read statements behind the arm N tools (contracts/tools.md, C3, and the
+// B3 pairs of docs/b3/tool-contract.md).
 // src/pharma_semantic/neo4j/tools.py runs them and shapes the results.
 // Every value travels as a parameter.
 
@@ -185,6 +186,44 @@ RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
        q.text AS text
 ORDER BY name
 
+// name: certified_query
+// One certified query by name, with its inputs and its text.
+CYPHER 25
+MATCH (q:CertifiedQuery {name: $queryName})
+RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
+       q.text AS text
+
+// name: describe_object
+// The table, metric or certified query whose name matches $objectName without
+// regard to case, a table first. tools.py shapes the first row as P2 asks.
+CYPHER 25
+CALL () {
+  MATCH (t:Table) WHERE toLower(t.fqName) = toLower($objectName)
+  RETURN 0 AS rank, t.fqName AS name,
+         t.description AS description, t.comment AS comment,
+         COLLECT {
+           MATCH (t)-[:HAS_COLUMN]->(col:Column)
+           WITH col ORDER BY col.ordinal
+           RETURN col {
+             .name, .description, .comment,
+             data_type: col.dataType, not_null: col.notNull
+           }
+         } AS columns,
+         null AS definition, [] AS inputs
+  UNION
+  MATCH (m:Metric) WHERE toLower(m.name) = toLower($objectName)
+  RETURN 1 AS rank, m.name AS name,
+         m.description AS description, null AS comment, [] AS columns,
+         m.expression AS definition, [] AS inputs
+  UNION
+  MATCH (q:CertifiedQuery) WHERE toLower(q.name) = toLower($objectName)
+  RETURN 2 AS rank, q.name AS name,
+         q.description AS description, null AS comment, [] AS columns,
+         q.text AS definition, q.inputs AS inputs
+}
+RETURN rank, name, description, comment, columns, definition, inputs
+ORDER BY rank, name
+
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the
 // description when there is one, else the comment, for list_tables and describe_table.
@@ -223,6 +262,21 @@ OPTIONAL MATCH (t:Table)
   WHERE toLower(requested) IN t.aliases
 RETURN position, requested, t.fqName AS table, t.status AS status
 ORDER BY position
+
+// name: join_paths
+// Every approved join path with its end concepts and ordered steps. tools.py
+// applies the P4 rule of docs/b3/tool-contract.md to pick the paths.
+CYPHER 25
+MATCH (j:JoinPath)-[:FROM_CONCEPT]->(f:Concept),
+      (j)-[:TO_CONCEPT]->(t:Concept)
+RETURN j.name AS name,
+       f.name AS from_concept,
+       t.name AS to_concept,
+       j.description AS description,
+       j.steps AS steps,
+       j.transform AS transform,
+       j.maxDepth AS max_depth
+ORDER BY name
 
 // name: policy_roles
 CYPHER 25
