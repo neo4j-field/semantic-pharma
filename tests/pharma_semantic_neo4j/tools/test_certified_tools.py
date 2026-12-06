@@ -25,11 +25,16 @@ from pharma_semantic.shared.tool_contract import (
 from ..conftest import FakeGraph
 
 TOOLS = ("shortest_bom_path", "trace_supply_exposure")
-NODES = [
-    {"name": q.name, "description": q.description, "inputs": [*q.inputs], "text": q.text}
+NODES: list[dict[str, Any]] = [
+    {
+        "name": q.name,
+        "description": q.description,
+        "inputs": [*q.inputs],
+        "text": q.text,
+    }
     for q in load_certified()
 ]
-TEXT = {n["name"]: n["text"] for n in NODES}
+TEXT: dict[str, str] = {n["name"]: n["text"] for n in NODES}
 
 
 class RunnerError(Exception):
@@ -46,9 +51,11 @@ class Rows:
 @dataclass
 class FakeRunner:
     out: Rows | Exception = field(default_factory=lambda: Rows(["a"], [[1], [2]]))
-    calls: list[tuple[str, Any, int, int]] = field(default_factory=list)
+    calls: list[tuple[str, object, int, int]] = field(default_factory=list)
 
-    def execute(self, sql: str, principal: Any, max_rows: int, timeout_s: int) -> Rows:
+    def execute(
+        self, sql: str, principal: object, max_rows: int, timeout_s: int
+    ) -> Rows:
         self.calls.append((sql, principal, max_rows, timeout_s))
         if isinstance(self.out, Exception):
             raise self.out
@@ -67,7 +74,7 @@ class Ctx:
 
 def call(tool: str, args: dict[str, Any], runner: FakeRunner) -> ToolResult:
     graph = FakeGraph(
-        {"certified_query": lambda p: [n for n in NODES if n["name"] == p["name"]]}
+        {"certified_query": lambda p: [n for n in NODES if n["name"] == p["queryName"]]}
     )
     tools = NeoTools(graph, warehouse=Warehouse(runner, (RunnerError,)))
     return tools.warehouse_registry()[tool](args, Ctx())

@@ -185,6 +185,13 @@ RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
        q.text AS text
 ORDER BY name
 
+// name: certified_query
+// One certified query by name, with its inputs and its text.
+CYPHER 25
+MATCH (q:CertifiedQuery {name: $queryName})
+RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
+       q.text AS text
+
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the
 // description when there is one, else the comment, for list_tables and describe_table.

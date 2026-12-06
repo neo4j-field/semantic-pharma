@@ -33,6 +33,7 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
     ROW_LIMIT,
+    Platform,
     ToolMeta,
     ToolResult,
     trim_rows,
@@ -51,8 +52,11 @@ from .tool_policy import (
     normalize_table_name,
     purpose_categories,
 )
+from .tool_warehouse import Context, Warehouse, bind
 
 Tool = Callable[[Mapping[str, Any]], ToolResult]
+WarehouseTool = Callable[[Mapping[str, Any], Context], ToolResult]
+"""A tool that runs SQL on the warehouse as the caller's principal."""
 
 
 class ToolInputError(ValueError):
@@ -88,12 +92,33 @@ def _focus(args: Mapping[str, Any]) -> list[str]:
     raise ToolInputError("input 'focus' must be a list of strings")
 
 
-class NeoTools:
-    """The arm N tools over one graph. No tool reads ``as_of``."""
+def _inputs(
+    args: Mapping[str, Any], inputs: list[str], optional: frozenset[str]
+) -> dict[str, str | None]:
+    """The value of each certified query input, ``None`` for a missing optional one."""
+    if not isinstance(args, Mapping):
+        raise ToolInputError("tool input must be a JSON object")
+    if extra := sorted(set(args) - set(inputs)):
+        raise ToolInputError(f"unknown input fields: {', '.join(extra)}")
+    return {n: _text(args, n, required=n not in optional) for n in inputs}
 
-    def __init__(self, graph: Graph, as_of: date | None = None) -> None:
+
+class NeoTools:
+    """The arm N tools over one graph. No tool reads ``as_of``.
+
+    ``warehouse`` runs the SQL of the tools in ``warehouse_registry``. Without
+    one, those tools return an error envelope.
+    """
+
+    def __init__(
+        self,
+        graph: Graph,
+        as_of: date | None = None,
+        warehouse: Warehouse | None = None,
+    ) -> None:
         self._graph = graph
         self._as_of = as_of
+        self._warehouse = warehouse
 
     def registry(self) -> dict[str, Tool]:
         return {
@@ -101,6 +126,14 @@ class NeoTools:
             "get_reference": self.get_reference,
             "check_policy": self.check_policy,
             "join_path": self.join_path,
+        }
+
+    def warehouse_registry(self) -> dict[str, WarehouseTool]:
+        """The tools that run SQL on the warehouse. Each also takes the caller's
+        tool context, whose principal runs the SQL."""
+        return {
+            "trace_supply_exposure": self.trace_supply_exposure,
+            "shortest_bom_path": self.shortest_bom_path,
         }
 
     # ------------------------------------------------------------ plumbing
@@ -283,6 +316,61 @@ class NeoTools:
         paths, chained = choose_paths(start, end, self._read("join_paths"))
         return {"from": start, "to": end, "chained": chained, "paths": paths}
 
+    # ------------------------------------------------------------ certified queries
+
+    def trace_supply_exposure(
+        self, args: Mapping[str, Any], ctx: Context
+    ) -> ToolResult:
+        return self._certified(
+            "trace_supply_exposure", frozenset({"material_id"}), args, ctx
+        )
+
+    def shortest_bom_path(self, args: Mapping[str, Any], ctx: Context) -> ToolResult:
+        return self._certified("shortest_bom_path", frozenset(), args, ctx)
+
+    def _certified_node(self, name: str) -> Row:
+        rows = self._read("certified_query", queryName=name)
+        if not rows:
+            raise ToolInputError(f"no certified query named {name}")
+        return rows[0]
+
+    def _certified(
+        self,
+        name: str,
+        optional: frozenset[str],
+        args: Mapping[str, Any],
+        ctx: Context,
+    ) -> ToolResult:
+        """Bind the inputs into the query's node text and run it on the warehouse.
+        The graph holds no supply rows, so there is no graph walk."""
+        started = time.perf_counter()
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        if self._warehouse is None:
+            error = f"{name}: no warehouse runner is configured"
+            return ToolResult(result=None, meta=meta, error=error)
+        errors: tuple[type[Exception], ...] = (
+            ToolInputError,
+            Neo4jError,
+            *self._warehouse.error_types,
+        )
+        try:
+            node = self._certified_node(name)
+            sql = bind(node["text"], _inputs(args, node["inputs"], optional))
+            out = self._warehouse.run(sql, ctx, meta)
+        except errors as exc:
+            meta.latency_s = round(time.perf_counter() - started, 4)
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        meta.latency_s = round(time.perf_counter() - started, 4)
+        result = {
+            "certified_query": name,
+            "sql": sql,
+            "columns": out.columns,
+            "rows": [dict(zip(out.columns, r, strict=True)) for r in out.rows],
+            "row_count": len(out.rows),
+            "truncated": out.truncated,
+        }
+        return ToolResult(result=result, meta=meta)
+
     def _role(self, requested: str) -> str:
         """The Role node's name for the requested role, trimmed and matched
         without case. The Role nodes are the roles in org.yaml."""
@@ -298,6 +386,8 @@ __all__ = [
     "NO_JOIN_PATH",
     "NeoTools",
     "Tool",
+    "Warehouse",
+    "WarehouseTool",
     "context_policies",
     "evaluate_policies",
     "normalize_table_name",
