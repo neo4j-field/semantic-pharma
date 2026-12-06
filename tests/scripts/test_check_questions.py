@@ -991,9 +991,9 @@ TRAP = {"key_status": "needs_trap", "current_output": {"total_units": 1}}
 
 
 def _b3q(folder: Path, qid: str, edit: str | dict[str, object] = "C1m1") -> None:
-    """Write a B3 question in author/, its group set by its number."""
+    """Write a B3 question in author/, its group set by its number in its round."""
     set_, per = check_questions.B3_SETS[qid[:2]]
-    group = check_questions.GROUPS[(int(qid[2:]) - 1) // per]
+    group = check_questions.GROUPS[(int(qid[2:]) - 1) % (per * 3) // per]
     changes = _spec(edit) if isinstance(edit, str) else _spec("C1m1") | edit
     _question(folder, "author", qid, **({"set": set_, "skill_group": group} | changes))
 
@@ -1012,10 +1012,10 @@ def _b3(folder: Path, prefix: str) -> None:
 
 @pytest.mark.parametrize(
     ("stem", "last"),
-    [(s, None) for s in ("CQ01", "GQ24", "KQ01", "KQ30", "PQ01", "PQ90")]
-    + [("KQ31", 30), ("PQ91", 90), ("PQ00", 90), ("CQ25", 24)],
+    [(s, None) for s in ("CQ01", "GQ24", "KQ01", "KQ31", "KQ60", "PQ01", "PQ90")]
+    + [("KQ61", 60), ("PQ91", 90), ("PQ00", 90), ("CQ25", 24)],
 )
-def test_b3_ids_run_kq01_to_kq30_and_pq01_to_pq90(
+def test_b3_ids_run_kq01_to_kq60_and_pq01_to_pq90(
     tmp_path: Path, stem: str, last: int | None
 ) -> None:
     fails: list[str] = []
@@ -1075,6 +1075,36 @@ def test_b3_mix_has_equal_groups_one_set_and_final_keys(
     lines: list[str],
 ) -> None:
     _b3(folder, prefix)
+    for qid, edit in edits.items():
+        if edit is None:
+            (folder / "author" / "questions" / f"{qid}.yaml").unlink()
+        else:
+            _b3q(folder, qid, edit)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({}, []),
+        ({"KQ60": None}, [A + "skill_group round 2 Databricks: needs 10, has 9"]),
+        (
+            {"KQ31": {"skill_group": "Graph"}},
+            [
+                A + "skill_group round 2 raw-schema: needs 10, has 9",
+                A + "skill_group round 2 Graph: needs 10, has 11",
+            ],
+        ),
+        ({"KQ30": None}, [A + "skill_group Databricks: needs 10, has 9"]),
+        ({"KQ45": {"set": "eval"}}, [A + "set: needs dev, has KQ45"]),
+    ],
+)
+def test_a_kq_second_round_has_ten_per_group_on_its_own(
+    folder: Path, edits: dict[str, dict[str, object] | None], lines: list[str]
+) -> None:
+    _b3(folder, "KQ")
+    for n in range(31, 61):
+        _b3q(folder, f"KQ{n}")
     for qid, edit in edits.items():
         if edit is None:
             (folder / "author" / "questions" / f"{qid}.yaml").unlink()

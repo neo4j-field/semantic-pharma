@@ -19,11 +19,11 @@ Ids run <prefix>01 to <prefix>24, and a file's name is its id. All ids in one
 half share one prefix. gpt-fallback/ is checked on its own against the GPT
 column, so its ids are GQ. Key files take the prefix that author/ does not.
 
-B3 ids: KQ is the calibration set, KQ01 to KQ30, and PQ the pool, PQ01 to
-PQ90. Each KQ and PQ question has skill_group, one of raw-schema, Graph or
-Databricks, and a CQ or GQ question has none. When author/ holds KQ or PQ ids,
-the key files take that same prefix. A folder with only keycheck/ takes any
-valid prefix.
+B3 ids: KQ is the calibration set, KQ01 to KQ30 in round 1 and KQ31 to KQ60
+in round 2, and PQ the pool, PQ01 to PQ90. Each KQ and PQ question has
+skill_group, one of raw-schema, Graph or Databricks, and a CQ or GQ question
+has none. When author/ holds KQ or PQ ids, the key files take that same
+prefix. A folder with only keycheck/ takes any valid prefix.
 
 Trap notes: trap-notes.yaml maps each note id TN<nn> to its tables, plant and
 effect. No note holds a question id, and every note a question names exists.
@@ -92,10 +92,10 @@ C4, C5, S1, S2 and S4 question, eval or dev, has w_answerable true. A line reads
 <half>/: <rule>: needs <want>, has <got>, with counts and ids only.
 
 B3 mix: a KQ or PQ half replaces the column mixes above. A KQ half has 10
-questions per skill group, all set: dev. A PQ half has 30 per group, all set:
-eval. Dropped questions count. Every question has key_status: final, because
-B3 plants no traps. The cross-source, single-source and S7 rules above still
-apply. The other mix rules do not.
+questions per skill group in each round it holds, all set: dev. A PQ half
+has 30 per group, all set: eval. Dropped questions count. Every question
+has key_status: final, because B3 plants no traps. The cross-source,
+single-source and S7 rules above still apply. The other mix rules do not.
 
 Rerun: check_questions.py --rerun <folder> first runs the checks above. On a
 failure it prints those lines and runs no query. Then it loads the data once
@@ -146,7 +146,7 @@ from sqlglot.errors import ErrorLevel, SqlglotError
 MANIFEST = Path(__file__).resolve().parents[2] / "data" / "manifest.json"
 COLUMNS = {"CQ": "Claude", "GQ": "GPT"}
 B3_SETS = {"KQ": ("dev", 10), "PQ": ("eval", 30)}
-LAST = {"CQ": 24, "GQ": 24, "KQ": 30, "PQ": 90}
+LAST = {"CQ": 24, "GQ": 24, "KQ": 60, "PQ": 90}
 AUTHOR_HALVES = ("author", "gpt-fallback")
 ID = re.compile(r"(CQ|GQ|KQ|PQ)(\d\d)")
 QUESTION_ID = re.compile(r"\b[CG]Q\d+\b")
@@ -680,8 +680,14 @@ def kind_fails(half: str, questions: list[Question]) -> list[str]:
 def b3_mix_fails(half: str, prefix: str, questions: list[Question]) -> list[str]:
     """The skill group, set, key status and kind rules a whole B3 half breaks."""
     set_, per_group = B3_SETS[prefix]
-    groups = Counter(str(q.skill_group) for q in questions)
-    fails = tally(half, "skill_group", dict.fromkeys(GROUPS, per_group), groups)
+    rounds: dict[int, list[Question]] = {}
+    for q in questions:
+        rounds.setdefault((int(q.id[2:]) - 1) // (per_group * 3), []).append(q)
+    fails = []
+    for n, members in sorted(rounds.items()):
+        groups = Counter(str(q.skill_group) for q in members)
+        rule = "skill_group" if n == 0 else f"skill_group round {n + 1}"
+        fails += tally(half, rule, dict.fromkeys(GROUPS, per_group), groups)
     fails += named(half, "set", set_, [q.id for q in questions if q.set_ != set_])
     fails += named(
         half,
