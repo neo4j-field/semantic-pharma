@@ -15,4 +15,7 @@ tests/pharma_eval/test_new_arms.py
 src/pharma_eval/agent/runner.py
 src/pharma_eval/agent/manifest.py
 tests/pharma_eval/test_loop_runner.py
+src/pharma_eval/agent/cli.py
+src/pharma_eval/bench.py
+tests/pharma_eval/test_manifest.py
 ```
