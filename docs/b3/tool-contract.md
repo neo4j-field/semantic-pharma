@@ -1,6 +1,6 @@
 # B3 tool contract, phase R1
 
-**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it.
+**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it. Revision 2 handles seq's review `seq-b3-r1-contract-review.md` in the b3 scratch folder, sha256 `070760d5…`, as the table at the end shows.
 
 ## What this contract fixes
 
@@ -17,12 +17,12 @@ The schemas themselves live in one place, `src/pharma_semantic/shared/tool_contr
 | Arm | `list_tables` | `describe_table` | `run_sql` |
 |---|---|---|---|
 | W, K | Yes | Yes | Yes, refuses semantic-layer statements |
-| D | Yes | Yes | Yes, may read the metric views |
+| D | Yes | Yes | Yes, refuses the metric views and other semantic-layer objects |
 | N | Yes | Yes | Yes, refuses semantic-layer statements |
 | G | No | No | No |
 
-- **G gets no base tools:** Decision 6 of the plan says every G answer comes through Genie. The harness gains a per-arm switch for the base tools, which lane E builds. W, K, D and N keep today's behavior.
-- **D's `run_sql`:** It may read the metric views, as today. N cannot read them, but `query_metric` gives N the same metrics.
+- **G gets no base tools:** Decision 6 of the plan says every G answer comes through Genie. The harness gains a per-arm switch for the base tools, which lane E builds. W, K, D and N keep today's base tools. The user said `genie_ask` is G's "only data tool", and `list_tables` and `describe_table` read only metadata, so this reading is logged for the user as item 17 in `future-operator-questions.md` [S2]. It does not block R2.
+- **D's `run_sql` refuses the metric views [M1]:** Today it may read them, and N's cannot, so that is a capability on one layer only. Under the plan's parity rule it is dropped. Metrics reach D and N only through the P3 pair. Lane E extends the refusal that W and N have today to D's metric views.
 
 ## The mirrored pairs
 
@@ -31,11 +31,11 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 | # | D | N | State today | Inputs | Output | Equal when |
 |---|---|---|---|---|---|---|
 | P1 | `uc_get_context` | `get_context` | Both exist with different inputs | `question`, `role`, optional `focus` list | Concepts, metrics, tables, join paths, business rules, policies, prior decisions and certified query names that apply | The sets of knowledge item keys are equal |
-| P2 | `uc_describe` | `describe_object` | N side is new | `object`: a table, metric or certified query name | Comment, columns with type, comment, allowed values, unit and status, tags, constraints. A metric adds its definition. A certified query adds its inputs and text | Equal after the platform-term mapping |
-| P3 | `uc_query_metric` | `query_metric` | Both new | `metric`, `role`, optional `dimensions` list, optional `filters` list of `{column, op, value}` | The SQL it ran and up to 200 rows | Equal rows on the fixture warehouse |
+| P2 | `uc_describe_object` | `describe_object` | D side renamed from `uc_describe`, N side is new | `object`: a table, metric or certified query name | Comment, columns with type, comment, allowed values, unit and status, tags, constraints. A metric adds its definition. A certified query adds its inputs and text | Equal after the platform-term mapping |
+| P3 | `uc_query_metric` | `query_metric` | Both new | `metric`, `role`, optional `dimensions` list, optional `filters` list of `{column, op, value}` | The SQL it ran and up to 200 rows | Same spec offline. Equal rows live at R5, under the row rule |
 | P4 | `uc_join_path` | `join_path` | Both new | `from`, `to`: each a concept or a table name | The ordered steps of the chosen approved join paths, with each transform | Equal output |
-| P5 | `uc_trace_supply_exposure` | `trace_supply_exposure` | N side is new | `supplier_id`, optional `material_id` | The certified query's rows | Equal rows on the fixture warehouse |
-| P6 | `uc_shortest_bom_path` | `shortest_bom_path` | N side is new | `material_id`, `finished_good` | The certified query's rows | Equal rows on the fixture warehouse |
+| P5 | `uc_trace_supply_exposure` | `trace_supply_exposure` | N side is new | `supplier_id`, optional `material_id` | The certified query's rows | Same SQL offline. Equal rows live at R5, under the row rule |
+| P6 | `uc_shortest_bom_path` | `shortest_bom_path` | N side is new | `material_id`, `finished_good` | The certified query's rows | Same SQL offline. Equal rows live at R5, under the row rule |
 | P7 | `uc_get_reference` | `get_reference` | Both exist | `set_name`, optional `key` | The reference rows | Equal rows, as today's test checks |
 | P8 | `uc_check_policy` | `check_policy` | Both exist | `tables`, `role`, `purpose` | Allowed or not, the policies and the compliant alternative | Equal output, as today's test checks |
 
@@ -44,14 +44,27 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 - **P1, one input shape:** `uc_get_context` took a list of object names in arm T. It now takes the same inputs as N's `get_context`. A matcher in `src/pharma_semantic/shared/` turns the question and focus into concept names, so both layers pick the same concepts. Each layer then serves those concepts' content from its own store. Lane A builds the matcher from N's current `context_terms` rule.
 - **P2, richer facts:** Allowed values, units and status come only from the shared knowledge. Lane A declares them there, each citing its `b2-diagnosis.md` item. No layer samples the warehouse to find allowed values, because that would copy data into the layer.
 - **P3, the metric tool:** The metrics are the ratified metrics in the shared knowledge, given as an enum in the schema. Dimensions and filter columns must be ones the metric declares. D runs `MEASURE()` over the metric view. N builds plain SQL from the same shared metric spec. Both run on the bench warehouse.
-- **P3, checking equal rows:** D's `MEASURE()` cannot run offline. The offline test checks that both sides compile from the same shared spec: the same source table, expression, dimensions and filters. The R5 smoke pass runs one fixed call per metric on both sides and checks equal rows. That call uses no question, so it fits Decision 9.
-- **P4, the join path rule:** This rule is fixed for both sides:
-  1. **Direct paths:** Return every approved path in `join_paths.yaml` whose two ends match `from` and `to`, in either direction. A table name matches a path when one of its steps reads that table. Sort them by path name.
-  2. **Chained paths:** If there is no direct path, return the shortest chain of approved paths that join end to end, by number of paths, up to 3. If chains tie, return the one whose path names, read in order, sort first.
+- **P3 offline:** D's `MEASURE()` cannot run offline. The offline test checks that both sides compile from the same shared spec: the same source table, expression, dimensions and filters.
+- **P4, the join path rule [S3]:** This rule is fixed for both sides:
+  - **Inputs:** `from` and `to` are each a concept name from `domain.yaml` or a full table name. A concept matches a path when it is the path's `from_concept` or `to_concept`. A table matches a path when one of the path's steps reads that table. A concept never resolves to a table list.
+  1. **Direct paths:** Return every approved path in `join_paths.yaml` that matches `from` at one end and `to` at the other, in either direction. Sort them by path name.
+  2. **Chained paths:** If there is no direct path, find chains of approved paths. In a chain, the first path matches `from`, the last path matches `to`, and each pair of consecutive paths shares at least one table among their steps, in either direction. Return the chain with the fewest paths, up to 3. If chains tie on length, compare each chain's tuple of path names element by element and return the smallest.
   3. **No path:** Return the error "no approved join path". Never build a join that the shared knowledge does not hold.
   - N walks its JoinPath nodes. D reads the same paths from its compiled layer. Neither side may use any other join source.
+  - **Tests:** The cross-layer test covers a direct match, a chain of 2, a chain of 3, a tie and the no-path error.
+- **P5 and P6 offline [M2]:** D's function body, the shared SQL file and N's node text are the same SQL once whitespace is normalized.
 - **P5 and P6, certified queries:** Both sides run the same SQL from `semantic/shared/certified/`. D calls its Unity Catalog function. N reads the certified query text from its graph node and runs it on the warehouse. The graph holds no supply or bill-of-materials rows. The report says that N's mirrors run warehouse SQL, not graph walks [N5].
 - **New certified queries:** Lane A may add a certified query to `semantic/shared/certified/` only with a citation. Each one becomes a new named pair under this pattern, through a change to this contract and seq's check.
+
+### Live equality at R5 [M2]
+
+- **The calls:** Each metric gets three calls on both sides: one with no dimension, one with one declared dimension and one with one declared filter. P5 and P6 each get one call. A script generates the calls from the metric specs and the certified query inputs only, and they are committed before R5. No call comes from a question.
+- **The row rule:** Both sides' rows are sorted by every output column and cut at the same 200-row cap. Integers and strings must be exactly equal. Decimals must agree within a relative 1e-9.
+- **A failure:** A failed equality is a tool error under Decision 9 of the plan. The fix is logged.
+
+### What A4 to A6 now measure [S1]
+
+With equal tools, equal knowledge and a shared matcher, A4 to A6 no longer measure a difference in knowledge. They measure how each layer renders the same knowledge, the mapped platform terms, and `MEASURE()` against plain SQL. Pre-registration 3 and the report say so. A change to the matcher's vocabulary falls under the citation rule.
 
 ## Arm G
 
@@ -63,6 +76,7 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 - **Identity:** G runs as each question's role principal, with CAN_RUN only [S3].
 - **Dropped items:** The compile report lists every shared item that Genie's limits drop [S4].
 - **Out of D:** `genie_ask` leaves arm D. Arm T is removed.
+- **G's prompt [M3]:** G's prompt must not describe tools G lacks. It is the base text with two changes. The sentence that starts "The same SQL tool reaches both catalogs" and the rule that starts "Queries are read-only" are replaced by one fixed sentence: "The genie_ask tool reaches both catalogs: Genie writes and runs the SQL and returns at most {row_limit} rows." The platform lines, the as-of date, the role rule and the final-answer block stay. Lane E's test checks G's prompt text.
 
 ## Arms after R3
 
@@ -87,7 +101,8 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 | Unity Catalog function | certified query |
 
 - **The check:** Lane E's test applies this map to every pair and checks that the descriptions are equal. A difference not in the map fails the test. Adding a row to the map needs seq's check.
-- **Memory writes:** The N-only memory sentence appears only when `memory_writes` is on. The B3 plans leave it off, so it is not a difference in B3.
+- **Base tools and banned words [S5]:** The test also checks that the base tool descriptions are the same for every arm that has them. No tool description names `MEASURE()` or Cypher.
+- **Memory writes [S4]:** The N-only memory sentence appears only when `memory_writes` is on. Lane E adds a test that every B3 plan file under `eval/plans/` leaves `memory_writes` off, so the sentence is never a difference in B3.
 
 ## Who builds what
 
@@ -97,7 +112,7 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 | B | The D side of P1 to P6. Its metric views and functions |
 | C | The N side of P1 to P6. Its Cypher statements and graph nodes |
 | D | G's Genie space compile, the dropped-item list and the subset draw script |
-| E | Every schema in `tool_contract.py`, `arms.yaml`, the adapters, the base-tool switch for G, the rest of `prompts.py`, and the cross-layer and description tests |
+| E | Every schema in `tool_contract.py`, `arms.yaml`, the adapters, the base-tool switch for G, G's prompt, D's metric view refusal in `run_sql`, the rest of `prompts.py`, the cross-layer, description, prompt and plan tests, and the R5 call generator |
 
 ## Rules for every lane
 
@@ -106,9 +121,18 @@ Each row is one pair. "D" is the arm D tool and "N" is the arm N tool. Lane B bu
 - **Tests first:** Each pair's cross-layer test is written before either side is built. It fails until both sides pass it.
 - **No-stall rules:** Each brief copies the No-stall rules from `CLAUDE.md`.
 
-## Questions for seq
+## seq's answers and findings, revision 2
 
-1. **P1:** Is a shared question matcher right for parity? The other way keeps each layer's own matching, which would let a score gap come from matching, not knowledge.
-2. **P3:** Is the offline spec-equality test plus one R5 equality call per metric enough to show equal behavior?
-3. **G:** Is dropping the base tools from G right, so that every G answer comes through Genie?
-4. **The platform-term map:** Does it hold the right four rows?
+seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
+
+| Finding | Handled in |
+|---|---|
+| M1, D's `run_sql` reads metric views | Option (a): D's `run_sql` refuses them. Base tools table and its note |
+| M2, equality reaches the code paths that differ | P5 and P6 offline note, "Live equality at R5", the pair table |
+| M3, G's prompt names only G's tool | Arm G, "G's prompt" |
+| S1, what A4 to A6 measure | "What A4 to A6 now measure" |
+| S2, log the G base-tool reading | Base tools note, and item 17 in `future-operator-questions.md` |
+| S3, the join path rule | P4 rule and its tests |
+| S4, memory writes off by test | Descriptions and prompts, "Memory writes" |
+| S5, base tools and banned words in the description test | Descriptions and prompts, "Base tools and banned words" |
+| N1, pair names differ only by `uc_` | P2 is `uc_describe_object` and `describe_object` |
