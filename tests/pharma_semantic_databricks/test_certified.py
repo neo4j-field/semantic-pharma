@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 import sqlglot
 from sqlglot import exp
 
 from pharma_semantic.databricks import functions, joins
+from pharma_semantic.databricks.common import TOOLS_SCHEMA
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.tools import NeoTools
-from pharma_semantic.shared.certified import CertifiedQuery, load_certified
+from pharma_semantic.shared.certified import (
+    CERTIFIED_DIR,
+    CertifiedQuery,
+    load_certified,
+)
 
 QUERIES = {q.name: q for q in load_certified()}
 
@@ -33,6 +41,26 @@ def test_both_arms_serve_each_file_from_its_certified_query(
         )
     )
     assert sqlglot.parse_one(fn.body, read="databricks") == bound
+
+
+def _squash(sql: str) -> str:
+    return " ".join(sql.split())
+
+
+@pytest.mark.parametrize("name", ["trace_supply_exposure", "shortest_bom_path"])
+def test_function_body_is_the_shared_sql_once_whitespace_is_normalized(
+    name: str, compiled: Path
+) -> None:
+    """Contract P5 and P6 [M2]. A UC SQL function body cannot hold a ``:<input>``
+    marker, so each marker reads as ``<function>.<input>``, and nothing else
+    changes."""
+    lines = (CERTIFIED_DIR / f"{name}.sql").read_text(encoding="utf-8").splitlines()
+    shared = "\n".join(line for line in lines if not line.startswith("--"))
+    bound = re.sub(r"(?<![:\w]):(\w+)", rf"{name}.\1", shared)
+    deployed = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
+    head = f"CREATE OR REPLACE FUNCTION {TOOLS_SCHEMA}.{name}("
+    [create] = [s for s in deployed.split(";\n") if head in s]
+    assert _squash(create.split("\nRETURN\n", 1)[1]).rstrip(";") == _squash(bound)
 
 
 @pytest.mark.parametrize(
