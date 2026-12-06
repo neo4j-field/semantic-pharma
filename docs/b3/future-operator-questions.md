@@ -34,7 +34,7 @@ The script checks that the patch touches only its files, applies it to the `b3` 
 ~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups.sh aura < /dev/null
 ```
 
-The script checks the patch's pinned sha256, `8532f67f…`, and that it touches only the guard, its tests and `approval.md`. It then applies the patch, runs the guard tests and commits. Applying it does not run the reset. The driver runs it after seq finds pre-registration 2.3 READY.
+The script checks the patch's pinned sha256, `e45a20e0…`, and that it touches only the guard, its tests and `approval.md`. It then applies the patch, runs the guard tests and commits. Applying it does not run the reset. The driver runs it after seq finds pre-registration 2.3 READY.
 
 **Not ready yet:** `operator-followups.sh hooks`, item 4, refuses until rollout item 3's hook is on main. The scored batch go, item 5, and the `b3` merge, item 6, come at the end. The driver adds their commands here when they are ready.
 
