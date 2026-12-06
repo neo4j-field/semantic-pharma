@@ -703,3 +703,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **Output:** The records are in the git-ignored `eval/results/b3-dry/`. No answer text was printed.
 
 - **seq's check:** seq confirmed the dry run. The ruling is `seq-b3-4.8-dryrun-check.md` in scratch, sha256 `d1160fa2ddb1d67b70a4eaf48e1b0ce38dbae2a43c0601469bb036d445aa5f6b`. N called its tools on the new instance with no error. D never called `genie_ask` on `KQ01`, so Genie was not tested live here, and 4.7's content check covers it. seq's six fixes to the `b3.md` summary, S1 to S6, are in `a05a79b3`.
+
+### Task 4.10, the leak scan and the knowledge checks, 2026-12-06
+
+- **Leak scan:** `scripts/b2/leak_scan.py --schemas` over the frozen `run/schemas` folder, 150 files with 90 scored, exits 0 with no hit.
+- **Knowledge commit and hidden keys:** The diff from `7171d031` over `semantic/` is one line in `semantic/shared/knowledge/policies.yaml`. That line is the hidden key `auditor_flags`, which gains arm K. Nothing under `semantic/` changed since the 2026-11-30 pre-check at `001ba771`.
+- **Open gaps:** The `KNOWLEDGE_OPEN_GAPS` block in `prompts.py` hashes the same at `001ba771` and now, so the 2026-11-30 match to `b2-diagnosis.md` stands.
+- **K text:** The 4.8 dry manifest records `knowledge_snapshot` `sha256:06e8cea6…` and `knowledge_chars` 55035. The batch manifest at the tag commit repeats the check.
+- **Docs scan [L1]:** The pre-push hook never covered `b3`, because `core.hooksPath` is unset. So a one-off scan, `b3-4.10/docs-scan.py` in scratch, read every `docs/` blob that a `b3` commit since the B3 resume added or changed. seq agreed to it after two required changes: the range covers every commit since the resume, merges included, and renames count. Its sha256 is `f8e88b40…0f03`. It read 151 blobs for pool text and the live ids, and found no hit. A positive control found all 90 scored questions in their own files and all 18 ids in their source files. seq's ruling is `seq-b3-4.10-docs-scan-review.md` in scratch, sha256 `c8704857…2987`.
