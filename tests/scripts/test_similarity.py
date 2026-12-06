@@ -13,7 +13,7 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[2]
 B2_TEXT = "Which plant shipped most late orders to northern stores during fiscal 2025?"
 B2_OTHER = "Name the top payer for patient count."
-REWORDED ="Which plant shipped most delayed orders to northern stores in fiscal 2025?"
+REWORDED = "Which plant shipped most delayed orders to northern stores in fiscal 2025?"
 RUN = "Totals: which plant shipped most late orders, ranked by quarter and family?"
 OTHER = "How many nurses joined each clinic since March?"
 DEV = "What share of revenue came from generic brands?"
