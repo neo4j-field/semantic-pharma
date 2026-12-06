@@ -765,3 +765,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - N1 and N5: fix, since both are small. The loader carries the unratified status, and the dead open-gap code goes.
   - N6: the K cost estimate in R6 counts the larger knowledge text.
   - N2, N3, N4, N7 and N8 go to the Later list or need nothing.
+- **Lane B review:** FINDINGS, no MUST, 5 SHOULD and 10 NIT, in `dbx-layer-review.md` in the review folder, sha256 `4faade46…`. No agent input reaches SQL text, and P4, P5 and P6 match the contract. Rulings:
+  - S1: the diff is 634 lines, over the 600 stop line, mostly tests. Waived for this branch, as for lane C.
+  - S2: fix. A missing certified query raises instead of falling back to the old literal path, and `load_certified` is cached.
+  - S3: contract revision 3.2. Both sides strip spaces from P4's `from` and `to`, and every unmatched input gives the one error text. seq checks it.
+  - S4: `uc_join_path` is wired in `arms-wire`, item 6.
+  - S5: `snapshot.py` covers `tools.join_paths` in round 2, in `dbx-layer-2.md`.
+  - NITs: lane B fixes the cheap ones on this branch: one case-folding rule, the stale docstring, the int against bool test, and parameter values in `meta.sql` if that is a small change. N2 is the R5 NULL check. N9 is covered by the merge order. N10 is covered by arms-wire item 5.
+- **Lane C CI:** Run `47717142929` on `2cace7db` failed only on the waived test ratio, and all five test shards passed.

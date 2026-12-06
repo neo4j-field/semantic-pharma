@@ -2,6 +2,8 @@
 
 Branch `op/b3-dbx-layer-2`. This is the second branch of the lane in `docs/b3/briefs/dbx-layer.md`. It ships the rules the lane B split line in `docs/b3/steps.md` gives round 2. Every rule, ruling, stop line and hard limit in `dbx-layer.md` and `redesign-common.md` binds this branch. The tool contract is revision 3 in `docs/b3/tool-contract.md`.
 
+Round 2 also takes these items from the lane B review, `dbx-layer-review.md` [S5]: `snapshot.py` covers `tools.join_paths`, so a change to `join_paths.yaml` changes the layer snapshot a run records. The ARM_D_LAYER pin moves with it.
+
 This file exists because the fast check's scope fence reads the brief named after the branch.
 
 ## Paths

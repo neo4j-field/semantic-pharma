@@ -163,6 +163,13 @@ Lane C's review, `neo-layer-review.md`, found cases revision 3 left open. These 
 - **P2 tags and constraints:** Both sides derive them from the shared knowledge by one shared function, the rules D's compile uses today: policy tags and the certification tag, and the informational primary and foreign keys. D's P2 gives no other key, so `return_type` and `docs_unavailable` go.
 - **P2 type:** `type` is one of `TABLE`, `METRIC` or `CERTIFIED_QUERY` on both sides, as revision 3 says. D maps its information-schema and function types to these.
 
+## Revision 3.2, lane B review
+
+Lane B's review, `dbx-layer-review.md`, found one case where the two sides differ.
+
+- **P4 input spaces:** Both sides strip leading and trailing spaces from `from` and `to` before matching. A name that is empty after stripping gives the error "no approved join path". Today N strips and D does not, so `" Claim"` finds a path on N and none on D [lane B review S3].
+- **P4 input errors:** Every P4 input that matches nothing gives the one error text "no approved join path" on both sides, with no other wording.
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
