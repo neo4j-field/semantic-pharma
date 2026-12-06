@@ -491,3 +491,11 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Open-gap scan:** 68 PQ files were scanned, with no whole-word hit in SQL and no `core.` form in a question file.
 - **Resume note:** It now says the two validator lines are expected, that the driver runs the copy check after each run, and that the author has no Grep tool.
 - **B3-3 spend:** $9.73 of the $60 cap. With about $24 held for the key checker, $26.27 is left for author runs.
+
+### Task 3.4, validator fix for a mixed KQ and PQ folder, 2026-12-06.
+
+- **Why:** seq ruled that the validator must pass in place on the real folder before the freeze, step 3.8. A check on a copy cannot see a clash between the KQ and PQ sets.
+- **Fix:** `op/b3-pool-validator` at `66966705` changes `check_ids` to return the prefixes a half holds. Only the KQ and PQ pair may mix, and `b3_mix_fails` checks each set on its own. Key files may take either prefix that `author/` holds. A new test has 7 cases, and all 7 failed before the fix.
+- **Checks:** 231 validator tests pass. ruff and mypy are clean. On the real sealed folder, the fixed validator prints only the Graph count line, 12 of 30.
+- **Review:** seq AGREE. Merged into `b3` as `8cc92594` and pushed.
+- **Next:** The author view still holds the old validator. It is refreshed after Graph run 3 ends, with seq's check, and the resume note's validator section changes to match.
