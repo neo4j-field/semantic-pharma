@@ -349,7 +349,9 @@ JOIN_PATH_COLUMNS: tuple[tuple[str, str], ...] = (
     ("path", "STRING"),
     ("from_concept", "STRING"),
     ("to_concept", "STRING"),
+    ("description", "STRING"),
     ("transform", "STRING"),
+    ("max_depth", "INT"),
     ("ordinal", "INT"),
     ("step", "STRING"),
 )
@@ -360,16 +362,26 @@ def join_paths_function(ctx: BuildContext) -> UcFunction:
     order, as ``uc_join_path`` reads them (contract P4). It mirrors no arm N tool.
     """
     rows = [
-        f"({sql_str(p.name)}, {sql_str(p.from_concept)}, {sql_str(p.to_concept)}, "
-        f"{sql_str(p.transform) if p.transform else 'NULL'}, {i}, {sql_str(step)})"
+        ", ".join(
+            [
+                *(sql_str(v) for v in (p.name, p.from_concept, p.to_concept)),
+                sql_str(p.description),
+                sql_str(p.transform) if p.transform else "NULL",
+                "NULL" if p.max_depth is None else str(p.max_depth),
+                str(i),
+                sql_str(step),
+            ]
+        )
         for p in sorted(ctx.kb.join_paths, key=lambda p: p.name)
         for i, step in enumerate(p.steps, 1)
     ]
     columns = ", ".join(ident(name) for name, _ in JOIN_PATH_COLUMNS)
-    body = f"SELECT * FROM (VALUES\n  {',\n  '.join(rows)}\n) AS p({columns})"
+    values = ",\n  ".join(f"({row})" for row in rows)
+    body = f"SELECT * FROM (VALUES\n  {values}\n) AS p({columns})"
     comment = (
         "The approved join paths, one row per step in path order: the path name, "
-        "its from and to concepts, its key transform and each step column."
+        "its from and to concepts, its description, its key transform, its "
+        "maximum depth and each step column."
     )
     out = UcFunction("join_paths", (), JOIN_PATH_COLUMNS, comment, body)
     if out.fq_name != JOIN_PATHS_FUNCTION:

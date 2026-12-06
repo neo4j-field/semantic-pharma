@@ -31,6 +31,7 @@ from pharma_semantic.databricks.common import (
     sql_str,
 )
 from pharma_semantic.databricks.pages import domain_tag
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
@@ -382,13 +383,16 @@ class NoJoinPathError(LookupError):
 
 @dataclass(frozen=True)
 class ApprovedPath:
-    """One approved join path as the compiled ``join_paths`` function serves it."""
+    """One approved join path as the compiled ``join_paths`` function serves it.
+    Its fields are the keys of a P4 path in contract revision 3."""
 
     name: str
     from_concept: str
     to_concept: str
-    transform: str | None
+    description: str
     steps: tuple[str, ...]
+    transform: str | None
+    max_depth: int | None
 
     @property
     def tables(self) -> frozenset[str]:
@@ -409,16 +413,17 @@ MAX_CHAIN = 3
 
 def choose_paths(
     paths: Sequence[ApprovedPath], start: str, end: str
-) -> tuple[str, list[ApprovedPath]]:
+) -> tuple[bool, list[ApprovedPath]]:
     """Contract P4: every direct path sorted by name, else the shortest chain of
-    up to three paths with the smallest tuple of names, else an error."""
+    up to three paths with the smallest tuple of names, else an error. The flag
+    says whether the paths form a chain."""
     direct = [
         p
         for p in paths
         if {("from", "to"), ("to", "from")} & set(product(p.ends(start), p.ends(end)))
     ]
     if direct:
-        return "direct", sorted(direct, key=lambda p: p.name)
+        return False, sorted(direct, key=lambda p: p.name)
     for size in range(2, MAX_CHAIN + 1):
         chains = [
             chain
@@ -428,26 +433,28 @@ def choose_paths(
             and all(a.tables & b.tables for a, b in pairwise(chain))
         ]
         if chains:
-            return "chain", list(min(chains, key=lambda c: tuple(p.name for p in c)))
+            return True, list(min(chains, key=lambda c: tuple(p.name for p in c)))
     raise NoJoinPathError("no approved join path")
 
 
 def join_paths_sql() -> str:
     function = ResourceNames.from_env().physical(JOIN_PATHS_FUNCTION)
     return (
-        "SELECT path, from_concept, to_concept, transform, ordinal, step "
-        f"FROM {function}() ORDER BY path, ordinal"
+        "SELECT path, from_concept, to_concept, description, transform, max_depth, "
+        f"ordinal, step FROM {function}() ORDER BY path, ordinal"
     )
 
 
 def approved_paths(rows: Sequence[Sequence[Any]]) -> list[ApprovedPath]:
     """Group ``join_paths_sql`` rows, ordered by path and ordinal, into paths."""
     out: list[ApprovedPath] = []
-    for path, from_concept, to_concept, transform, _, step in rows:
+    for path, start, end, description, transform, depth, _, step in rows:
         if out and out[-1].name == path:
             out[-1] = replace(out[-1], steps=(*out[-1].steps, step))
         else:
-            out.append(ApprovedPath(path, from_concept, to_concept, transform, (step,)))
+            out.append(
+                ApprovedPath(path, start, end, description, (step,), transform, depth)
+            )
     return out
 
 
@@ -488,6 +495,10 @@ class DatabricksTools:
         return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
 
     def mirrored(self, tool: MirroredTool) -> Handler:
+        """A certified query returns contract P5 and P6's shape, naming the query
+        and the SQL D ran. Any other mirrored tool names its function."""
+        certified = tool.function in {q.name for q in load_certified()}
+
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
             try:
                 _check_input(tool_input, tool.params)
@@ -502,8 +513,13 @@ class DatabricksTools:
             def shape(
                 columns: list[str], rows: list[list[Any]], truncated: bool
             ) -> Any:
+                head = (
+                    {"certified_query": tool.function, "sql": sql}
+                    if certified
+                    else {"function": tool.fq_function}
+                )
                 return {
-                    "function": tool.fq_function,
+                    **head,
                     "columns": columns,
                     "rows": [dict(zip(columns, r, strict=True)) for r in rows],
                     "row_count": len(rows),
@@ -584,14 +600,16 @@ class DatabricksTools:
                     None, meta, error="the approved join paths were truncated"
                 )
             paths = approved_paths(rows.rows)
-            match, chosen = choose_paths(paths, tool_input["from"], tool_input["to"])
+            chained, chosen = choose_paths(paths, tool_input["from"], tool_input["to"])
         except (ToolInputError, NoJoinPathError) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
             return ToolResult(result=None, meta=meta, error=str(exc))
-        steps = [
-            {"name": p.name, "steps": [*p.steps], "transform": p.transform}
-            for p in chosen
-        ]
-        return ToolResult(result={"match": match, "paths": steps}, meta=meta)
+        result = {
+            "from": tool_input["from"],
+            "to": tool_input["to"],
+            "chained": chained,
+            "paths": [{**asdict(p), "steps": [*p.steps]} for p in chosen],
+        }
+        return ToolResult(result=result, meta=meta)
 
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
