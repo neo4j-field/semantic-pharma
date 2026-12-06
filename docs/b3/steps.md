@@ -255,3 +255,18 @@ The run went from 05:27:55Z to 05:39:56Z, rc 0, $4.22, 2 turns.
 - **seq's ruling:** AGREE, "no". seq read the page live and found the quotes match word for word. The "Create and manage a Genie Agent" page says an author holds at least CAN EDIT, and only such a user can accept a suggestion. `get_message_attachment_query_result` is not a download. seq gives three reasons, in order of weight. Every caller holds CAN_RUN. A suggestion changes nothing until an editor accepts it. The drift table catches any change whatever its cause, so validity does not hang on the word "download".
 - **seq's SHOULD:** At the next live step, list the space's permissions read only with the SDK permissions API. Confirm that no role principal holds CAN_EDIT or CAN_MANAGE, directly or through a group. Record principal names and levels only, here.
 - **For the user:** Item 8 in `future-operator-questions.md`. The deploying identity holds CAN MANAGE, so it must not rate, download or accept suggestions in the bench space during B3.
+
+### Task 2.3, key checker run 5. Gate passed 2026-12-06.
+
+The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
+
+| Gate | Result |
+|---|---|
+| rc 0 | Pass |
+| Validator OK on the checker folder | Pass |
+| Files | Pass. Against `b3-2-cal2-sealed-sha256-run5.txt`, 71 files were added and 2 changed. The 15 key files and 43 SQL files are all for `KQ46` to `KQ60`. Also added are 12 probe files and 1 duck log in the checker's folder, and `reads.log` and `summary.yaml` changed. The new list is `b3-2-cal2-sealed-sha256-key5.txt`, 719 files, sha256 `fe829b8fc3330dd3cfccc52828cfc7a481d300a32050b4e0feeb742245d87d4f` |
+| No forbidden read | Pass. `reads.log` gained 40 lines: 2 start comments, 36 paths in the checker's folder and 2 in the author view |
+| No inbox entry outside run 5 | Pass. The only other inbox file opened is `run-5.yaml` |
+
+- **Denied calls:** Three Bash calls were denied. Per the run 4 rule, the gate printed only the tool name.
+- **Next:** seq runs the 2.4 key compare for `KQ46` to `KQ60`, then the driver goes on to 2.5.
