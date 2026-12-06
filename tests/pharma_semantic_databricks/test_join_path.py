@@ -52,21 +52,36 @@ def test_the_compiled_function_holds_every_approved_step(
 ) -> None:
     out = duck.execute(tools.join_paths_sql(), None, 200, 10)
     assert out.rows == [
-        [p.name, p.from_concept, p.to_concept, p.transform, i, step]
+        [
+            p.name,
+            p.from_concept,
+            p.to_concept,
+            p.description,
+            p.transform,
+            p.max_depth,
+            i,
+            step,
+        ]
         for p in sorted(ctx.kb.join_paths, key=lambda p: p.name)
         for i, step in enumerate(p.steps, 1)
     ]
 
 
+def test_no_concept_name_holds_a_dot(ctx: BuildContext) -> None:
+    """Revision 3, P4: a name holding a dot is a table, so no concept holds one."""
+    ends = {c for p in ctx.kb.join_paths for c in (p.from_concept, p.to_concept)}
+    assert [n for n in ends | {c.name for c in ctx.kb.concepts} if "." in n] == []
+
+
 @pytest.mark.parametrize(
     ("ends", "expected"),
     [
-        (("Claim", "ClaimRejection"), ("direct", [CLAIM])),
-        (("ClaimRejection", "claim"), ("direct", [CLAIM])),
-        (("pharma_demo.raw_3p.rxt_wkly", "Account"), ("direct", [EXPOSURE])),
-        (("supply_demo.dbo.material", "SUPPLY_DEMO.dbo.BOM"), ("direct", [SUPPLIER])),
-        (("Supplier", "PackagedProduct"), ("chain", [SUPPLIER, PACK])),
-        (("SalesRep", "TherapeuticMarket"), ("chain", [REP, EXPOSURE, SHARE])),
+        (("Claim", "ClaimRejection"), (False, [CLAIM])),
+        (("ClaimRejection", "claim"), (False, [CLAIM])),
+        (("pharma_demo.raw_3p.rxt_wkly", "Account"), (False, [EXPOSURE])),
+        (("supply_demo.dbo.material", "SUPPLY_DEMO.dbo.BOM"), (False, [SUPPLIER])),
+        (("Supplier", "PackagedProduct"), (True, [SUPPLIER, PACK])),
+        (("SalesRep", "TherapeuticMarket"), (True, [REP, EXPOSURE, SHARE])),
         (("Claim", "Supplier"), None),
     ],
     ids=["direct", "reversed", "table", "fabric", "chain-2", "chain-3", "none"],
@@ -75,7 +90,7 @@ def test_join_path_follows_the_rule_over_the_compiled_layer(
     duck: DuckExecutor,
     ctx: BuildContext,
     ends: tuple[str, str],
-    expected: tuple[str, list[str]] | None,
+    expected: tuple[bool, list[str]] | None,
 ) -> None:
     tool = tools.DatabricksTools(duck, (FakeError,))
     out = tool.uc_join_path({"from": ends[0], "to": ends[1]}, Ctx())
@@ -84,18 +99,27 @@ def test_join_path_follows_the_rule_over_the_compiled_layer(
     if expected is None:
         assert (out.result, out.error) == (None, "no approved join path")
         return
-    match, names = expected
+    chained, names = expected
     chosen = [
-        {"name": n, "steps": [*paths[n].steps], "transform": paths[n].transform}
-        for n in names
+        {
+            "name": p.name,
+            "from_concept": p.from_concept,
+            "to_concept": p.to_concept,
+            "description": p.description,
+            "steps": [*p.steps],
+            "transform": p.transform,
+            "max_depth": p.max_depth,
+        }
+        for p in (paths[n] for n in names)
     ]
-    assert (out.result, out.error) == ({"match": match, "paths": chosen}, None)
+    head = {"from": ends[0], "to": ends[1], "chained": chained}
+    assert (out.result, out.error) == ({**head, "paths": chosen}, None)
 
 
 def _path(name: str, ends: str, *tables: str) -> ApprovedPath:
     """A made-up path: ``ends`` is its from and to concept, one letter each."""
     steps = tuple(f"c.s.{t}.id" for t in tables)
-    return ApprovedPath(name, ends[0], ends[1], None, steps)
+    return ApprovedPath(name, ends[0], ends[1], "", steps, None, None)
 
 
 TIE = [
@@ -120,26 +144,26 @@ LONG = [
 @pytest.mark.parametrize(
     ("paths", "ends", "expected"),
     [
-        (TIE, "AB", ("chain", ["b start", "c end"])),
-        (DIRECT, "AB", ("direct", ["a", "z"])),
+        (TIE, "AB", (True, ["b start", "c end"])),
+        (DIRECT, "AB", (False, ["a", "z"])),
         (LONG, "AB", None),
-        (LONG[1:], "XB", ("chain", ["p1", "p2", "p3"])),
+        (LONG[1:], "XB", (True, ["p1", "p2", "p3"])),
         (DIRECT[3:], "AA", None),
-        ([_path("p", "AB", "t1")], ("c.s.t1", "A"), ("direct", ["p"])),
+        ([_path("p", "AB", "t1")], ("c.s.t1", "A"), (False, ["p"])),
     ],
     ids=["tie", "direct-first", "over-3", "chain-3", "concept-one-end", "table"],
 )
 def test_choose_paths_applies_each_step_of_the_rule(
     paths: list[ApprovedPath],
     ends: Sequence[str],
-    expected: tuple[str, list[str]] | None,
+    expected: tuple[bool, list[str]] | None,
 ) -> None:
     if expected is None:
         with pytest.raises(NoJoinPathError, match="no approved join path"):
             tools.choose_paths(paths, *ends)
         return
-    match, chosen = tools.choose_paths(paths, *ends)
-    assert (match, [p.name for p in chosen]) == expected
+    chained, chosen = tools.choose_paths(paths, *ends)
+    assert (chained, [p.name for p in chosen]) == expected
 
 
 CUT = "the approved join paths were truncated"
