@@ -1113,6 +1113,37 @@ def test_a_kq_second_round_has_ten_per_group_on_its_own(
     assert _fails(folder) == lines
 
 
+THIRDS = [range(start, 91, 3) for start in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("groups", "lines"),
+    [
+        ({"Graph": THIRDS[0]}, []),
+        ({"Databricks": THIRDS[1], "raw-schema": THIRDS[2]}, []),
+        (dict(zip(check_questions.GROUPS, THIRDS, strict=True)), []),
+        (
+            {"Databricks": THIRDS[2][:29]},
+            [A + "skill_group Databricks: needs 30, has 29"],
+        ),
+        (
+            {"raw-schema": range(1, 32)},
+            [A + "skill_group raw-schema: needs 30, has 31"],
+        ),
+    ],
+)
+def test_a_pq_half_tallies_only_the_groups_it_holds(
+    folder: Path, groups: dict[str, range], lines: list[str]
+) -> None:
+    _b3(folder, "PQ")
+    for path in (folder / "author" / "questions").glob("*.yaml"):
+        path.unlink()
+    for group, numbers in groups.items():
+        for n in numbers:
+            _b3q(folder, f"PQ{n:02}", {"skill_group": group})
+    assert _fails(folder) == lines
+
+
 def test_b3_key_files_take_the_author_prefix(folder: Path) -> None:
     _b3(folder, "PQ")
     _key(folder, "GQ02")
