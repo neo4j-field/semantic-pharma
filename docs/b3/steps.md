@@ -480,3 +480,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Gate:** `pool_gate.py after Graph` passed: 15 files added, 2 changed, 0 removed. All are author-free files or the drafts of one of the group's own ids. 16 new `reads.log` lines all fall in the allowed folders. 30 Graph ids are still open.
 - **Resume note:** `pq-1-resume.md` at `70e7724a` goes before `pq-1.md` in each later run of a group. It tells the author to save one question at a time and never to stop early to avoid a partial set. It also says the validator's count line fails until the group holds 30.
 - **B3-3 spend:** $4.08 of the $60 cap. About $24 is held for the key checker, so $31.92 is left for author runs.
+
+### Task 3.4, Graph pool author run 2. Gate passed with 18 open, 2026-12-06.
+
+- **Run:** rc 0, $5.65 of the $7 cap, about 19.5 minutes. One call was denied: a Bash loop that ran `duck.py` five times through a pipe.
+- **Written:** 12 of 30 Graph questions: 5 at 1 hop, 4 at 3 hops and 3 at 4 hops, so 7 at 3 or 4 hops of the 12 needed. 18 ids are open, and the author's plan puts 5 of them at 3 hops.
+- **Gate:** `pool_gate.py after Graph` passed: 73 files added, 5 changed, 0 removed. 25 new `reads.log` lines all fall in the allowed folders.
+- **Validator gap:** The validator fails `author/: ids mix prefixes` on the author folder, because it wants one id prefix per folder, and the folder holds both KQ and PQ. On that failure it stops and runs no query, so the author's `--rerun` never ran. `pq-1.md` assumed the mixed folder would pass.
+- **Driver check on a copy:** The driver copied only the PQ question and SQL files, the trap notes, `reads.log` and `summary.yaml` into a scratch folder, then deleted it after the check. The validator's only failure line on the copy was the Graph count, 12 of 30. Its query rerun, called directly, passed all 12: `PQ02`, `PQ04`, `PQ09`, `PQ15`, `PQ22`, `PQ40`, `PQ54`, `PQ55`, `PQ58`, `PQ60`, `PQ63` and `PQ88`.
+- **Open-gap scan:** 68 PQ files were scanned, with no whole-word hit in SQL and no `core.` form in a question file.
+- **Resume note:** It now says the two validator lines are expected, that the driver runs the copy check after each run, and that the author has no Grep tool.
+- **B3-3 spend:** $9.73 of the $60 cap. With about $24 held for the key checker, $26.27 is left for author runs.

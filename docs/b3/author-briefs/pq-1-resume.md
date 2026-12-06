@@ -8,7 +8,7 @@ An earlier run for `<GROUP>` stopped before all 30 questions were written. Start
 
 - **Drafts first:** Finish any id of your group that already has files in `author/` before you start a new one. For Graph run 2, that is `PQ09`. Never delete or rename a file under `author/`.
 - **Exact read log:** Log each path exactly as you open it. If `summary.yaml` does not show both inbox files, `inbox/cal1-w-answers.yaml` and `inbox/cal2-w-answers.yaml`, as read, read them first.
-- **Tools:** Use the Read and Grep tools for files in your folder, not Bash `cat` or `grep`.
+- **Tools:** Use the Read tool for files in your folder, not Bash `cat` or `grep`. You have no Grep tool, so do the open-gap name check by reading each file you write. The driver also scans every new file after the run.
 
 ## Write and save one question at a time
 
@@ -19,7 +19,12 @@ An earlier run for `<GROUP>` stopped before all 30 questions were written. Start
 
 ## The validator on a partial set
 
-While the group holds fewer than 30 questions, the validator's count line for `<GROUP>` fails. That one line is expected. Every other line must pass. Run the validator after each 5 questions and fix any other failure at once. Run it with `--rerun` before the run ends.
+The validator fails two lines on your folder that are expected:
+
+- `author/: ids mix prefixes`, because the validator wants one id prefix per folder and yours holds both the KQ and PQ sets. It then stops before its other checks and runs no query.
+- The count line for `<GROUP>`, while the group holds fewer than 30.
+
+So the validator cannot check your pool questions in place. After each run, the driver runs it on a copy of the folder that holds only the PQ files, with `--rerun`, and sends you any failure in the next run's prompt. During the run, check each question yourself: run each of its queries with the allowed `duck.py` command, one query per call, and compare the result with the key.
 
 ## Report
 
