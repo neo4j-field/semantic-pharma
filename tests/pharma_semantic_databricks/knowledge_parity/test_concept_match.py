@@ -6,18 +6,31 @@ synonyms, id prefixes, tables and metrics, never from a pool or B2 question.
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import pytest
 
+from pharma_semantic.neo4j.tool_context import rank_concepts
 from pharma_semantic.shared.concept_match import concept_terms, match_concepts
 from pharma_semantic.shared.knowledge import load_knowledge
 
 CASES = [
-    # A synonym ("brand") and a synonym plus part of a metric name ("market share").
+    # A synonym ("brand"), a synonym plus part of a metric name ("market
+    # share"), and half of the data product name Market Access for the five
+    # concepts it realizes.
     (
         "Which glaucoma brand has the highest market share?",
         "MARKET_ACCESS",
         (),
-        ("MedicinalProduct", "TherapeuticMarket"),
+        (
+            "Claim",
+            "ClaimRejection",
+            "Formulary",
+            "MedicinalProduct",
+            "Payer",
+            "Plan",
+            "TherapeuticMarket",
+        ),
     ),
     # An id prefix (FG), a concept name in the focus list, a table name (PLANT),
     # and half of a table name (SUPPLIER_MATERIAL) for Supplier.
@@ -69,6 +82,16 @@ def test_the_matcher_pins_each_fixture_question(
 ) -> None:
     terms = concept_terms(load_knowledge())
     assert match_concepts(terms, question, role, focus) == expected
+
+
+@pytest.mark.parametrize(("question", "role", "focus", "expected"), CASES)
+def test_the_matcher_agrees_with_n_s_ranking(
+    question: str, role: str, focus: tuple[str, ...], expected: tuple[str, ...]
+) -> None:
+    """N's rank_concepts over the same terms keeps the same concepts."""
+    terms = concept_terms(load_knowledge())
+    ranked = rank_concepts(f"{question} {' '.join(focus)}", list(map(asdict, terms)))
+    assert tuple(sorted(ranked)) == match_concepts(terms, question, role, focus)
 
 
 def test_the_role_does_not_change_the_match() -> None:
