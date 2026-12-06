@@ -285,3 +285,14 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
   - Checker run 6: the same gates. A checker-file scan hit goes to seq as a route finding, ids only (seq's S2).
   - Then seq's compare.
 - **For the user:** Item 11 in `future-operator-questions.md`.
+
+### Task 4.4, the guard and approval.md patch. Ready for the user 2026-12-06.
+
+- **Patch:** `b3-approval-4.4.patch` in the scratch folder, sha256 `5c0336d617f6377f84d43561197dd47485e29d538e4b79bf3f4f1102bc17adf3`. It applies to `14ed3b23`. The new guard pin is `eb2e728d`.
+- **seq's findings fixed:**
+  - M1: `-i` and `--include` could commit staged files past the folder check. A lead commit now takes only `-m`, `-q` and their long forms.
+  - S1, option (a): `pharma-bench run` over `eval/plans/b3.yaml` stays refused. The batch manifest and the dry run stay open. The 5.1 go comes with its own small patch.
+- **Verify:** On a fresh archive export with the patch applied, 811 guard tests passed. ruff, ruff format, mypy and the 3.9 parse are clean.
+- **seq:** AGREE. seq probed M1 and S1 on the patched guard.
+- **Nit for the 5.1 patch:** The guard's module docstring still names the batch plan as open. It should say the manifest only.
+- **For the user:** Item 3. Apply the patch with `operator-followups.sh approval` when no sealed run is going.
