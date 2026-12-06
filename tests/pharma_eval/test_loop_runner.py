@@ -91,7 +91,9 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     for arm, reg in _registries(arms, list(arms), base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
         prompt = system_prompt(arms[arm].prompt, "2031-01-15")
-        out.append((prompt.replace(KNOWLEDGE_HEADER + knowledge_text(), ""), tools))
+        out.append(
+            (prompt.replace(KNOWLEDGE_HEADER + knowledge_text("2031-01-15"), ""), tools)
+        )
     return out
 
 
