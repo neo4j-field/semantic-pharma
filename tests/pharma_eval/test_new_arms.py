@@ -123,7 +123,7 @@ def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
         registries=dict.fromkeys(Arm, ToolRegistry()),
         principals=load_principals(ROOT / "eval/config/principals.yaml"),
         llm=DryRunLLM(),
-        as_of="2026-09-30",
+        as_of="2025-12-31",  # not the default, so K must hash its own date
         layer_snapshot=D_LAYER,
     )
     one, every = frozenset({question.role}), frozenset(Role)
@@ -133,7 +133,7 @@ def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
         Arm.DATABRICKS: ({sql: every, genie: one}, D_LAYER),
         Arm.NEO4J: ({sql: one, neo: one}, "none"),
         Arm.TUNED: ({sql: every, genie: one}, D_LAYER),
-        Arm.KNOWLEDGE: ({sql: one}, knowledge_snapshot()),
+        Arm.KNOWLEDGE: ({sql: one}, knowledge_snapshot("2025-12-31")),
     }
     got = {
         arm: (
