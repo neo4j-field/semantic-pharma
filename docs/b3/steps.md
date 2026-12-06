@@ -243,3 +243,12 @@ The run went from 05:27:55Z to 05:39:56Z, rc 0, $4.22, 2 turns.
 - **When:** The guard is not edited during a sealed run. The guard change lands in a gap with no sealed run going, such as seq's key compare after run 5.
 - **Cost:** Any later change to the guard, the settings, CI or the launcher breaks the pins and needs a second patch from the user.
 - **Live steps:** Tasks 4.6 to 4.8 keep their place near the end of B3, so that the dry run checks the final code.
+
+### Task 4.6, the Genie learning docs read. 2026-12-06.
+
+- **Question:** B2 design section 12.2 asks whether Genie learns from query history. B2 filled the slot from memory, because its live search was denied. B3's read is live.
+- **Pages:** The Databricks page `genie-agents/tune-quality`, on docs.databricks.com (AWS) and learn.microsoft.com (Azure, updated 2026-12-01). Both say the same thing.
+- **What they say:** "Genie also learns from author interactions in conversations. When an author thumbs-up a response or downloads query results, Genie analyzes the query." Genie then "might suggest new SQL expressions ... and additional join relationships to add to the knowledge store." Primary and foreign keys from Unity Catalog are saved as joins when the space is built.
+- **The bench:** The role groups that ask Genie hold `CAN_RUN` on the space (`grants.py`), so they are not authors. The harness sends no feedback. Its Genie calls are start conversation, get message and `get_message_attachment_query_result`, an API read of the result rows.
+- **Result:** "No". A space changes only after an author acts and a suggestion is added to the knowledge store. No fresh space is deployed, and task 4.5's redeploy does not run. The drift table stays the guard.
+- **Open for seq:** Whether `get_message_attachment_query_result` could count as "downloads query results". The driver reads it as no, because the docs tie learning to an author and the callers are not authors.
