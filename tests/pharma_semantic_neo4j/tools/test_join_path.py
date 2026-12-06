@@ -125,7 +125,7 @@ def test_names_sort_by_code_point() -> None:
 
 @pytest.mark.parametrize(
     "args",
-    [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}, {"from": "", "to": "B"}],
+    [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}],
 )
 def test_bad_input_is_an_error(args: dict[str, Any]) -> None:
     out = NeoTools(FakeGraph({"join_paths": PATHS})).join_path(args)

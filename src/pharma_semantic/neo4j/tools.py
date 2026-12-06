@@ -65,6 +65,8 @@ from .tool_warehouse import Context, Input, Warehouse, schema_inputs
 Tool = Callable[[Mapping[str, Any]], ToolResult]
 WarehouseTool = Callable[[Mapping[str, Any], Context], ToolResult]
 """A tool that runs SQL on the warehouse as the caller's principal."""
+ENDS = ("from", "to")
+"""The two inputs of ``join_path``."""
 
 
 class ToolInputError(ValueError):
@@ -320,8 +322,8 @@ class NeoTools:
         return self._run(self._join_path, args)
 
     def _join_path(self, args: Mapping[str, Any]) -> dict[str, Any]:
-        start = _text(args, "from")
-        end = _text(args, "to")
+        # Contract 3.2: an empty name matches nothing, like a name of spaces.
+        start, end = ("" if args.get(k) == "" else _text(args, k) for k in ENDS)
         assert start is not None and end is not None
         paths, chained = choose_paths(start, end, self._read("join_paths"))
         return {"from": start, "to": end, "chained": chained, "paths": paths}
