@@ -314,12 +314,19 @@ def test_join_describe_and_certified_statements(
     metric = tools.describe_object({"object": "PAID_RATE"})
     assert (metric.result["type"], metric.result["object"]) == ("METRIC", "paid_rate")
     assert metric.result["definition"]
+    # Revision 3, unratified metrics: P2 serves none of them.
+    hidden = tools.describe_object({"object": "paid_rate_rep_v1"})
+    assert hidden.result["found"] is False
     query = tools.describe_object({"object": "shortest_bom_path"})
     assert query.result["type"] == "CERTIFIED_QUERY"
     assert query.result["parameters"] == [
-        {"name": "material_id"},
-        {"name": "finished_good"},
+        {"name": "material_id", "type": "string", "required": True},
+        {"name": "finished_good", "type": "string", "required": True},
     ]
+    account = tools.describe_object({"object": "pharma_demo.core.account"})
+    assert account.result["warehouse_comment"] == (
+        "Accounts: IDN > hospital > clinic hierarchy via parent_account_id."
+    )
 
     out = tools.trace_supply_exposure({"supplier_id": "S-104"}, _Ctx())
     assert out.error is None

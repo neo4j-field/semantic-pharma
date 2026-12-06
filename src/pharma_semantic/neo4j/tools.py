@@ -53,7 +53,7 @@ from .tool_context import (
     rank_concepts,
     rank_decisions,
 )
-from .tool_describe import object_description
+from .tool_describe import TYPES, object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
 from .tool_policy import (
     evaluate_policies,
@@ -338,8 +338,12 @@ class NeoTools:
         assert obj is not None
         if not (obj := obj.strip(INPUT_WHITESPACE)):
             raise ToolInputError("missing required input 'object'")
-        rows = self._read("describe_object", objectName=obj)
-        return object_description(obj, rows[0] if rows else None)
+        rows = self._read("describe_object", objectName=obj, ratified=RATIFIED)
+        row = rows[0] if rows else None
+        inputs: tuple[Input, ...] = ()
+        if row is not None and TYPES[row["rank"]] == "CERTIFIED_QUERY":
+            inputs = schema_inputs(row["name"])
+        return object_description(obj, row, inputs)
 
     # ------------------------------------------------------------ certified queries
 

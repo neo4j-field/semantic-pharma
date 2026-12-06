@@ -1,8 +1,9 @@
-"""Arm N describe_object: contract pair P2, without the fields lane A adds.
+"""Arm N describe_object: contract pair P2.
 
-The result has the keys of arm D's describe result. A table gives its comment
-and columns, a metric adds its definition, and a certified query adds its
-inputs and text.
+The result has the keys of revision 3's P2 shape. A table gives its comment,
+its warehouse comment when that differs, and columns with lane A's facts. A
+metric adds its definition, and a certified query adds its text and its
+parameters from the shared input schema (revision 3.1).
 """
 
 from __future__ import annotations
@@ -22,7 +23,8 @@ EMPTY = {"tags": {}, "constraints": [], "found": True, "truncated": False}
 
 def column(name: str, **props: object) -> dict[str, object]:
     base = {"name": name, "description": None, "comment": None}
-    return base | {"data_type": "STRING", "not_null": False} | props
+    facts: dict[str, object] = {"allowed_values": [], "unit": None, "status": None}
+    return base | {"data_type": "STRING", "not_null": False} | facts | props
 
 
 TABLE: dict[str, Any] = {
@@ -30,45 +32,47 @@ TABLE: dict[str, Any] = {
     "name": "cat.s.orders",
     "description": "Curated orders text.",
     "comment": "Warehouse comment.",
+    "warehouse_comment": "Frozen warehouse comment.",
     "columns": [
         column("id", data_type="BIGINT", not_null=True, comment="Order id."),
         column("site", description="Curated site.", comment="Raw site."),
         column("note"),
+        column("qty", allowed_values=["1", "2"], unit="case", status="certified"),
     ],
     "definition": None,
-    "inputs": [],
 }
 METRIC: dict[str, Any] = {
     "rank": 1,
     "name": "on_time_rate",
     "description": "Share of orders on time.",
     "comment": None,
+    "warehouse_comment": None,
     "columns": [],
     "definition": "SUM(on_time) / COUNT(*)",
-    "inputs": [],
 }
 QUERY: dict[str, Any] = {
     "rank": 2,
     "name": "shortest_bom_path",
     "description": "The shortest bill of materials path.",
     "comment": None,
+    "warehouse_comment": None,
     "columns": [],
     "definition": "SELECT 1 WHERE m = :material_id AND f = :finished_good",
-    "inputs": ["material_id", "finished_good"],
 }
 
 
 def want(
-    name: str, data_type: str, nullable: str, comment: str | None
+    name: str, data_type: str, nullable: str, comment: str | None, **facts: object
 ) -> dict[str, object]:
-    """One column of the result, in arm D's column shape."""
+    """One column of the result: revision 3's column shape, plus each of lane
+    A's facts the shared knowledge declares."""
     return {
         "name": name,
         "type": data_type,
         "nullable": nullable,
         "comment": comment,
         "tags": {},
-    }
+    } | facts
 
 
 def describe(
@@ -79,16 +83,29 @@ def describe(
 
 
 def test_a_table_gives_its_comment_and_columns_in_order() -> None:
+    """An unratified metric is never served (revision 3), so the statement
+    matches ratified metrics only."""
     out, graph = describe([TABLE], "CAT.S.ORDERS")
-    assert graph.calls == [("describe_object", {"objectName": "CAT.S.ORDERS"})]
+    call = {"objectName": "CAT.S.ORDERS", "ratified": "ratified"}
+    assert graph.calls == [("describe_object", call)]
     assert ok(out) == EMPTY | {
         "object": "cat.s.orders",
         "type": "TABLE",
         "comment": "Curated orders text.",
+        "warehouse_comment": "Frozen warehouse comment.",
         "columns": [
             want("id", "BIGINT", "NO", "Order id."),
             want("site", "STRING", "YES", "Curated site."),
             want("note", "STRING", "YES", None),
+            want(
+                "qty",
+                "STRING",
+                "YES",
+                None,
+                allowed_values=["1", "2"],
+                unit="case",
+                status="certified",
+            ),
         ],
         "definition": None,
         "parameters": [],
@@ -100,12 +117,20 @@ def test_a_table_without_a_description_gives_its_warehouse_comment() -> None:
     assert ok(out)["comment"] == "Warehouse comment."
 
 
+@pytest.mark.parametrize("frozen", ["Curated orders text.", None])
+def test_a_warehouse_comment_equal_to_the_comment_is_null(frozen: str | None) -> None:
+    """Revision 3: warehouse_comment is given only when it differs from comment."""
+    out, _ = describe([TABLE | {"warehouse_comment": frozen}])
+    assert ok(out)["warehouse_comment"] is None
+
+
 def test_a_metric_adds_its_definition() -> None:
     out, _ = describe([METRIC])
     assert ok(out) == EMPTY | {
         "object": "on_time_rate",
         "type": "METRIC",
         "comment": "Share of orders on time.",
+        "warehouse_comment": None,
         "columns": [],
         "definition": "SUM(on_time) / COUNT(*)",
         "parameters": [],
@@ -113,15 +138,30 @@ def test_a_metric_adds_its_definition() -> None:
 
 
 def test_a_certified_query_adds_its_inputs_and_text() -> None:
+    """Revision 3.1, P2 parameters: name, type and required, from the shared
+    input schema in its order."""
     out, _ = describe([QUERY])
     assert ok(out) == EMPTY | {
         "object": "shortest_bom_path",
         "type": "CERTIFIED_QUERY",
         "comment": "The shortest bill of materials path.",
+        "warehouse_comment": None,
         "columns": [],
         "definition": QUERY["definition"],
-        "parameters": [{"name": "material_id"}, {"name": "finished_good"}],
+        "parameters": [
+            {"name": "material_id", "type": "string", "required": True},
+            {"name": "finished_good", "type": "string", "required": True},
+        ],
     }
+
+
+def test_an_optional_input_is_not_required() -> None:
+    query = QUERY | {"name": "trace_supply_exposure"}
+    out, _ = describe([query])
+    assert ok(out)["parameters"] == [
+        {"name": "supplier_id", "type": "string", "required": True},
+        {"name": "material_id", "type": "string", "required": False},
+    ]
 
 
 def test_the_first_match_wins() -> None:
@@ -136,6 +176,7 @@ def test_an_unknown_object_is_not_found() -> None:
         "object": "nope",
         "type": None,
         "comment": None,
+        "warehouse_comment": None,
         "tags": {},
         "columns": [],
         "constraints": [],
@@ -149,7 +190,8 @@ def test_an_unknown_object_is_not_found() -> None:
 def test_the_input_is_trimmed() -> None:
     """Review N4: the lookup and an unknown object's name use the trimmed input."""
     out, graph = describe([], " \tcat.s.orders\n")
-    assert graph.calls == [("describe_object", {"objectName": "cat.s.orders"})]
+    call = {"objectName": "cat.s.orders", "ratified": "ratified"}
+    assert graph.calls == [("describe_object", call)]
     assert ok(out)["object"] == "cat.s.orders"
 
 

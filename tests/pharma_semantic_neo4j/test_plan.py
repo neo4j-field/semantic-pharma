@@ -16,6 +16,7 @@ from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.knowledge_schema import ColumnFacts
 from pharma_semantic.shared.manifest import Manifest
 
 from .conftest import FakeGraph, make_inputs, rename_concept
@@ -149,6 +150,36 @@ def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> N
     assert replaced == {
         (s.table, s.replaced_by) for s in inputs.kb.table_status if s.replaced_by
     }
+
+
+def test_p2_facts_reach_the_column_and_table_nodes(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """Revision 3, P2: lane A's column facts, and each table's frozen comment
+    from warehouse_metadata.yaml for its warehouse_comment."""
+    kb = inputs.kb
+    first, *rest = kb.table_descriptions
+    column = next(iter(first.columns))
+    facts = {column: ColumnFacts(("A", "B"), "case", "certified")}
+    described = dataclasses.replace(first, facts=facts)
+    kb = dataclasses.replace(kb, table_descriptions=(described, *rest))
+    columns = build_plan(dataclasses.replace(inputs, kb=kb)).nodes["Column"]
+    props = columns[f"{first.table}.{column}"]["props"]
+    assert [props[k] for k in ("allowedValues", "unit", "status")] == [
+        ["A", "B"],
+        "case",
+        "certified",
+    ]
+    bare = next(c for c in columns.values() if c["key"] != f"{first.table}.{column}")
+    assert [bare["props"][k] for k in ("allowedValues", "unit", "status")] == [
+        [],
+        None,
+        None,
+    ]
+    tables = plan.nodes["Table"]
+    frozen = {m.table: m.comment for m in kb.warehouse_metadata if m.table in tables}
+    assert frozen
+    assert {t: tables[t]["props"]["warehouseComment"] for t in frozen} == frozen
 
 
 def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
