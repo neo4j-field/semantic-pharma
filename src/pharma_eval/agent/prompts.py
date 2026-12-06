@@ -14,8 +14,8 @@ Changes from the original:
   turned on, so replicates cannot read each other's answers.
 
 Arm K's prompt is arm W's with the shared knowledge and reference files after the
-tool paragraph, less implementation notes, auditor flags and the items a layer does
-not serve yet.
+tool paragraph, less implementation notes and auditor flags, with the run's as-of
+date in the metric specs.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from pharma_eval.agent.config import load_arms_config
 from pharma_eval.records import Role
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
+from pharma_semantic.shared.metric_specs import AS_OF
 from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, ROW_LIMIT, TIMEOUT_S
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -78,12 +79,9 @@ NEO4J_MEMORY_SENTENCE = (
 )
 
 KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
-# The knowledge items a layer does not serve yet, as <section>:<key> patterns.
-KNOWLEDGE_OPEN_GAPS = frozenset(
-    [f"{s}:*" for s in ("platforms", "roles", "standards", "teams")]
-    + [f"warehouse_metadata:pharma_demo.core.{t}" for t in ("account", "call_act")]
-    + [f"warehouse_metadata:pharma_demo.core.{t}" for t in ("call_plan", "territory")]
-)
+# The knowledge items K leaves out, as <section>:<key> patterns. In B3 both layers
+# serve every item, so K leaves none out.
+KNOWLEDGE_OPEN_GAPS: frozenset[str] = frozenset()
 _HIDDEN_KEYS = ("implementation_note", "auditor_flags")
 
 
@@ -116,16 +114,18 @@ def _served_file(path: Path) -> str:
     return f"# {path.name}\n{body.rstrip()}"
 
 
-def knowledge_text() -> str:
-    """Every shared knowledge file, then every reference file, as K's prompt has it."""
+def knowledge_text(as_of: str = DEFAULT_AS_OF) -> str:
+    """Every shared knowledge file, then every reference file, as K's prompt has it,
+    with the run's as-of date in the metric specs."""
     yaml_files = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
     reference = sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json"))
-    return "\n\n".join(map(_served_file, yaml_files + reference))
+    text = "\n\n".join(map(_served_file, yaml_files + reference))
+    return text.replace(AS_OF, as_of)
 
 
-def knowledge_snapshot() -> str:
+def knowledge_snapshot(as_of: str = DEFAULT_AS_OF) -> str:
     """The layer_snapshot of arm K's records: the hash of its knowledge text."""
-    return "sha256:" + sha256(knowledge_text().encode()).hexdigest()
+    return "sha256:" + sha256(knowledge_text(as_of).encode()).hexdigest()
 
 
 def _tool_paragraph(prompt_name: str, arms_config: Path) -> str:
@@ -159,7 +159,7 @@ def system_prompt(
     if prompt_name == "neo4j" and memory_writes:
         tools += "\n" + NEO4J_MEMORY_SENTENCE.lstrip()
     if prompt_name == "knowledge":
-        tools += KNOWLEDGE_HEADER + knowledge_text()
+        tools += KNOWLEDGE_HEADER + knowledge_text(as_of)
     template = BASE_TEMPLATE
     if prompt_name == GENIE_PROMPT:
         template = _swap(template, SQL_TOOL_SENTENCE, GENIE_SENTENCE)
