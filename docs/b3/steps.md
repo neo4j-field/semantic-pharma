@@ -195,3 +195,11 @@ The run went from 05:20:58Z to 05:24:14Z, rc 0, $1.27, 2 turns.
 - **Author's report:** All 30 new questions pass the six section 9 self-checks. No fix changed a key, a fact or a fact prompt. Round 2 has 10 questions per group. `w_answerable` is true on 12 of 30: Graph 2, Databricks 6 and raw-schema 4.
 - **Denied calls:** Two Bash calls were denied, one by the allow list and one by the guard hook. Both were greps, and the author used the Read tool instead.
 - **Rule conflict:** All 4 validator failures came from one word. The validator reads the abbreviation for the national drug code as a column name, because the manifest has a column of that name. `kq-4.md`'s fact rule 3 asks for that abbreviation, so its exact wording cannot pass the validator. The author spelled the term out in full in the 4 questions. The pool brief's rule 3 asks for the term spelled out.
+
+### Task 2.2, key checker brief and inbox. Done 2026-12-06.
+
+- **Brief:** `docs/b3/author-briefs/kq-key-4.md` at `1bbee2dd`, sha256 `d49d2e50a47232bd6d07ce3482e01f9d52dd445f2dba9418a8e71dddc207172e`. It repeats fact rules 1, 2 and 4 from `kq-4.md` in full, because the checker cannot read `kq-4.md`. The prompt is `b3-2-cal2-key-prompt.md` in the b3 scratch folder, sha256 `c9611e6f835ededead1d59f5a47ef0e704c7497b9b8d2d8a5a2f1a7c12efd991`.
+- **Two runs:** The 30 keys are split into run 4, `KQ31` to `KQ45`, and run 5, `KQ46` to `KQ60`, so that neither run hits the 60-minute timeout. Each run has `timeout 3600` and `--max-budget-usd 5`.
+- **Inbox:** The script `write_new_inbox.py` in the b3 scratch folder, sha256 `3b3f4673545fec6b836a0750f46c4e8b6b8195f7016a4b29b590dbe475eb3af6`, wrote all 30 blind entries and `run-4.yaml`. It printed only ids and hashes. The new hash list is `b3-2-cal2-sealed-sha256-inbox.txt`, 593 files, sha256 `8c1fb9c824af52d5489d150f8aab770ad726927a4d8716de637ce94cd6c33cef`. It adds 31 files and changes none.
+- **seq's check:** seq passed the brief, prompt, script, inbox and hash list under condition 4. One check is added for run 4: its `reads.log` must open no inbox entry outside its own list.
+- **Run 4:** It started at the time `b3-live-steps.log` shows.
