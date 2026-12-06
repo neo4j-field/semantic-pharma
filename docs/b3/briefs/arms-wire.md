@@ -14,7 +14,8 @@ The arms file defines W, K, D, N and G as the contract's "Arms after R3" table s
 4. **Review follow-ups from `op/b3-arms`:** Point the G tests in `test_b3_arms.py` at the real `arms.yaml` entry, and leave G out of `test_every_other_arm_keeps_the_base_tools` [review N4]. Make `load_arms_config` refuse an unknown key, so a typo such as `base_tool:` fails [review N6]. Make the arms file refuse an arm whose `prompt: genie` and `base_tools` disagree [review N2].
 5. **Logical names in N's tool inputs:** `neo_tool` maps only `check_policy` inputs to logical names today. It must also map `join_path`'s `from` and `to` and `describe_object`'s `object` when the catalog names are not the defaults [lane C review, handoff note].
 6. **Wire `uc_join_path`:** Add it to D's `TOOL_NAMES` and `handlers()` in `databricks/tools.py`, and read its inputs from the schema lane E adds, not from the list in code. Until then `tool_handler` raises `KeyError` for it [lane B review S4].
-7. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
+7. **P5 and P6 descriptions:** In `tool_contract.py`, the P5 and P6 descriptions call `sql` "the certified query text", per contract revision 3.1 [lane C recheck].
+8. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
 
 ## Paths
 
