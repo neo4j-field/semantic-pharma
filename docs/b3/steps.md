@@ -607,3 +607,21 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **F1, for 3.6:** `PQ01` and `PQ35` do not state the days-of-supply window. They go on the 3.6 author fix list under pq-1.md's "Days of supply" rule: state the window and keep the reading, key and tolerance. At 3.7, seq checks the two reworded questions under the 3.4a ratio rule.
 - **Report:** A disclosure line is added to the plan: on some G3 questions, one wrong step still reaches the keyed answer.
 - **Pool keys:** The checker compares for all 90 pool questions are done.
+
+### Task 3.6, the author fix run and seq's ruling. Accepted, 2026-12-06.
+
+- **Brief:** `pq-fix-1.md` at `c85abe2e`, with `pq-1.md` appended. seq agreed it before the run.
+- **Run:** rc 0, $2.84 of the $5.50 cap, 6.8 minutes. The guard blocked four Bash calls.
+- **Gate:** Seven question files changed: `PQ01`, `PQ10`, `PQ12`, `PQ19`, `PQ21`, `PQ35` and `PQ70`. `reads.log` and `summary.yaml` also changed, and two explore files and a DuckDB log were added. No SQL file changed, and nothing changed in `key-checker/`. The 36 new `reads.log` lines all fall in the allowed folders. The open-gap scan found no hit. `summary.yaml` now loads as YAML. The in-place validator with `--rerun` passes all 150.
+- **seq's ruling:** `seq-b3-3.6-fix1-ruling.md`, sha256 `534af419`. There are 0 replacements and 0 drops. The ruling has three parts:
+  - F1 is closed: `PQ01` and `PQ35` now state the window of their reading and key.
+  - `PQ70` is closed: its `also` list takes the rep by id or name.
+  - Three `w_answerable` tags change to true, on `PQ12`, `PQ19` and `PQ21`. `PQ10` stays false with a new reason. The run 7 split falls from 14 to 11, and the verdict is unchanged.
+- **Swaps of answered dev needs:** `PQ12`, `PQ52` and `PQ68` stay. Each repeats a dev need that W answered, on another pack, brand or channel, as `PQ21` does. Two disclosures are added to the plan: W's result on these four beside the other 86, and `w_answerable` as the author's prior.
+- **B3-3 spend:** $56.94 of the $60 cap. No more author runs are planned.
+
+### Task 3.7, the similarity check on the final wording, 2026-12-06.
+
+- **Run:** `scripts/b2/similarity.py` at `ebd224e1`, with the same settings as 3.4a. rc 1. The output holds ids and numbers only, sha256 `ac59f1c8`.
+- **Against 3.4a:** The same 193 pairs are flagged. There is no new pair and none gone. 19 pairs moved, all touching `PQ01` or `PQ35`, and no pair's ratio rose by 0.05 or more. The largest rise is 0.031.
+- **Over the line:** `PQ01` against `PQ35` rose from 0.726 to 0.757, which is now over the 0.75 ratio line. The pair is in the 3.4a ruling list. It goes to seq, by the 3.7 gate.
