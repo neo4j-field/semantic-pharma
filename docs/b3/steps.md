@@ -111,3 +111,22 @@ The user's go covers up to 2 rounds, about $12. seq does the miss check.
   - **Pack codes:** A pack fact keyed by NDC fails an answer that names the pack only by its material code. Supply-side answers may do this more often.
   - **Ranges:** A set fact fails an answer that gives its members as a range.
 - **Next:** Round 2 uses a harder author brief, aimed first at the Graph group, under the user's go for up to 2 rounds.
+
+### Round 2 setup. Done 2026-12-06.
+
+- **Scorer ruling:** The user chose to fix the two scorer items in the author brief, with no scorer change.
+  - **Why not `also`:** A fact's `also` holds one alternate key, and R1a already uses it for the pack's name. So the material code cannot go there.
+  - **Pack rule:** A question that asks for a pack asks for it "by its NDC or its product name". The key and `also` take either form.
+  - **Range rule:** No set fact may have members that an answer could write as a range.
+  - **Pool brief:** The 90-question pool brief carries both rules.
+- **Validator:** Commit `7298c795` lets `KQ31` to `KQ60` through and checks 10 per group in each round. The author view was rebuilt from it, and the author folder still passes.
+- **Author inbox:** A scratch script wrote W's round 1 answers into the author's sealed inbox. The lead did not read it.
+  - **Content:** For each question it gives the skill group, whether W missed, the strict and policy-break flags, W's final answer and the SQL W ran. It also gives the miss rates.
+  - **Inbox hash:** The inbox's sha256 is `39e9a5a962ff39c0bc17c70e225dbf9dbafa93985b8a160db87044ae393a4187`.
+  - **Script hash:** The script's sha256 is `4ffb8354f0489a71649c59474b79397722d688af1f028ce272bfeadd10921c8b`.
+  - **W's SQL:** Pre-registration 2 says the authors see "W's answers". The lead read that as W's final answers and the SQL W ran. seq accepted this, and the B3 report must disclose it.
+- **Author brief:** `docs/b3/author-briefs/kq-4.md` asks for `KQ31` to `KQ60`, harder, with Graph first.
+- **seq's check:** seq passed the inbox and the brief under condition 4. Its report is `seq-b3-2-cal2-inbox-brief-check.md` in the b3 scratch folder, with sha256 `d42c7815b8ed16f7261e65eacae1ffa01311c2b8172d3ec007b22c5a2daeb69c`.
+  - **Brief edits:** The lead applied seq's two SHOULD edits and the optional one in `929d8872`. They cover the pack wording, the exact Graph count with the three misses that were not knowledge gaps, and the sealed folders the author must not read.
+- **Sealed hash list:** `b3-2-cal2-sealed-sha256.txt` in the b3 scratch folder lists all 382 sealed files before the author run. Its sha256 is `4985465890a91ceab342c86d7d7bac8ba79cf4fc1eccb3815ed1c034b7cc7e7c`.
+- **Next:** The author run, then the key check.
