@@ -385,3 +385,19 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
 - **Round 2 plan:** `eval/plans/b3-cal2.yaml` runs W on `KQ31` to `KQ60` with the same harness, route and Genie pin as `b3-cal1`. Its seed is 231461209, drawn with `secrets`. Its cap is $7, inside the about $10 left of the user's $12 go. Committed in `2d392674`.
 - **The rest of 2.5 waits:** `question_set.py` rebuilds `run/` only after seq's replacement key compare passes, so the 13 new keys are final.
 - **Task 2.5b:** Round 1's calibration slot in `preregistration-2.md` is filled. No batch run manifest file exists yet, so the batch manifest copies the slot when it is written.
+
+### Task 2.4, seq's replacement key compare. PASS 2026-12-06.
+
+- **Report:** `seq-b3-2-cal2-replace-compare.md` in the b3 scratch folder, sha256 `bb6e58124f0963d0ac2c5f49094d09e923d6c02c0e69ec4a4642b84f9dfa4398`. Keys PASS and scope PASS, with one note. The scope hold from seq's cal2 compare is lifted.
+- **Files:** No author file changed. The checker opened 3 of its own run 5 keys and 1 run 5 query, which is checker-side, so blindness holds.
+- **Keys:** All 13 main facts are equal at the author's tolerance. Supporting facts differ only in dash form or in which ones each side chose.
+- **KQ43 and KQ58:** Both sides took the same reading on their own: closed orders only, with reversals out per spec line 100.
+- **KQ51:** The two sides rank differently but pick the same pack, so the key holds.
+- **`w_answerable`:** Round 2 has 7 splits, which is usual. No key changes.
+- **KQ59, a known misreading:** The key stands on the house reading, which uses calendar dates, because spec line 100 ties week-ending only to the weekly prescription table. If both the claim dates and the ship dates use the 13 week-ending weeks, the main fact flips to the other pack. In task 2.7, a W miss on KQ59 that used week-ending windows for both dates is a window reading miss, not a layer gap, and seq rules on it there.
+- **Pool brief:** For a which-is-larger question, the author tests the winner under the other plausible window. If it flips, the author states the window in the question or replaces it.
+- **3.2a, seq AGREE** on random pool ids, with two conditions:
+  - **One draw:** The driver draws the id-to-run mapping once, before the first pool author run, and keeps it in the sealed folder. Only its sha256 goes in `steps.md`. There are no re-draws, and the freeze at 3.8 checks the mapping against that hash.
+  - **Fail closed:** A run whose files hold an id outside its 30 fails. A group in a half with a count other than 0 or 30 fails.
+  - **How the driver meets them:** The validator's rule is 0 or 30 per group, as the 3.2a brief says. The validator has no mapping and gets no new option, so the id check is a driver gate after each pool run: every id among the files the hash diff adds must be in that run's 30, or the run fails.
+- **Pool brief draft:** `docs/b3/author-briefs/pq-1.md` holds the fixed rules. Its sections on what W did and on the group aims stay open until task 2.8.
