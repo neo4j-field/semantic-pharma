@@ -18,12 +18,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from itertools import pairwise, permutations, product
 from typing import Any, Protocol
 
 from databricks.sdk.service.catalog import TableType
 
-from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
+from pharma_semantic.databricks.common import (
+    JOIN_PATHS_FUNCTION,
+    TABLE_DOCS_FUNCTION,
+    TOOLS_SCHEMA,
+    sql_str,
+)
 from pharma_semantic.databricks.pages import domain_tag
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
@@ -122,6 +128,10 @@ _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema
 UC_GET_CONTEXT = "uc_get_context"
 _UC_GET_CONTEXT_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_GET_CONTEXT].input_schema)
 TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
+UC_JOIN_PATH = "uc_join_path"
+_UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
+"""Contract P4 inputs. Lane E puts the schema in tool_contract.py and arms.yaml,
+then the tool joins ``TOOL_NAMES`` and ``handlers``."""
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -366,6 +376,81 @@ class UcContext:
     truncated: bool
 
 
+class NoJoinPathError(LookupError):
+    """No approved join path links the two ends (contract P4, step 3)."""
+
+
+@dataclass(frozen=True)
+class ApprovedPath:
+    """One approved join path as the compiled ``join_paths`` function serves it."""
+
+    name: str
+    from_concept: str
+    to_concept: str
+    transform: str | None
+    steps: tuple[str, ...]
+
+    @property
+    def tables(self) -> frozenset[str]:
+        """The tables its steps read, in lower case."""
+        return frozenset(s.rpartition(".")[0].lower() for s in self.steps)
+
+    def ends(self, name: str) -> frozenset[str]:
+        """The ends ``name`` matches. A concept matches its own end. A table one
+        of the steps reads matches both ends. Both compare without case."""
+        if "." in name:
+            return frozenset({"from", "to"} if name.lower() in self.tables else ())
+        ends = (("from", self.from_concept), ("to", self.to_concept))
+        return frozenset(end for end, c in ends if c.lower() == name.lower())
+
+
+MAX_CHAIN = 3
+
+
+def choose_paths(
+    paths: Sequence[ApprovedPath], start: str, end: str
+) -> tuple[str, list[ApprovedPath]]:
+    """Contract P4: every direct path sorted by name, else the shortest chain of
+    up to three paths with the smallest tuple of names, else an error."""
+    direct = [
+        p
+        for p in paths
+        if {("from", "to"), ("to", "from")} & set(product(p.ends(start), p.ends(end)))
+    ]
+    if direct:
+        return "direct", sorted(direct, key=lambda p: p.name)
+    for size in range(2, MAX_CHAIN + 1):
+        chains = [
+            chain
+            for chain in permutations(paths, size)
+            if chain[0].ends(start)
+            and chain[-1].ends(end)
+            and all(a.tables & b.tables for a, b in pairwise(chain))
+        ]
+        if chains:
+            return "chain", list(min(chains, key=lambda c: tuple(p.name for p in c)))
+    raise NoJoinPathError("no approved join path")
+
+
+def join_paths_sql() -> str:
+    function = ResourceNames.from_env().physical(JOIN_PATHS_FUNCTION)
+    return (
+        "SELECT path, from_concept, to_concept, transform, ordinal, step "
+        f"FROM {function}() ORDER BY path, ordinal"
+    )
+
+
+def approved_paths(rows: Sequence[Sequence[Any]]) -> list[ApprovedPath]:
+    """Group ``join_paths_sql`` rows, ordered by path and ordinal, into paths."""
+    out: list[ApprovedPath] = []
+    for path, from_concept, to_concept, transform, _, step in rows:
+        if out and out[-1].name == path:
+            out[-1] = replace(out[-1], steps=(*out[-1].steps, step))
+        else:
+            out.append(ApprovedPath(path, from_concept, to_concept, transform, (step,)))
+    return out
+
+
 @dataclass
 class DatabricksTools:
     """The arm D handlers over one Databricks SQL executor."""
@@ -488,6 +573,26 @@ class DatabricksTools:
         context = UcContext(tuple(described), joins, views, meta.truncated)
         return ToolResult(result=asdict(context), meta=meta)
 
+    def uc_join_path(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Contract P4 over the approved join paths of the compiled layer only."""
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        try:
+            _check_input(tool_input, _UC_JOIN_PATH_PARAMS)
+            rows = self._execute(join_paths_sql(), ctx, meta)
+            if rows.truncated:
+                return ToolResult(
+                    None, meta, error="the approved join paths were truncated"
+                )
+            paths = approved_paths(rows.rows)
+            match, chosen = choose_paths(paths, tool_input["from"], tool_input["to"])
+        except (ToolInputError, NoJoinPathError) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        steps = [
+            {"name": p.name, "steps": [*p.steps], "transform": p.transform}
+            for p in chosen
+        ]
+        return ToolResult(result={"match": match, "paths": steps}, meta=meta)
+
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
@@ -534,14 +639,20 @@ __all__ = [
     "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
+    "UC_JOIN_PATH",
+    "ApprovedPath",
     "Context",
     "DatabricksTools",
     "MirroredTool",
+    "NoJoinPathError",
     "SqlExecutor",
     "ToolInputError",
     "UcContext",
+    "approved_paths",
+    "choose_paths",
     "configure",
     "describe_result",
     "is_foreign_object",
+    "join_paths_sql",
     "tool_handler",
 ]

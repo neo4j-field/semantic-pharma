@@ -12,7 +12,7 @@ Layer snapshot `sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db6
 - functions: 4
 - metric_views: 11
 - pages: 28
-- plan_steps: 365
+- plan_steps: 366
 - policy_tags: 17
 - reference_statements: 26
 - tag_policies: 7

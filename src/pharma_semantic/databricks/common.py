@@ -20,6 +20,8 @@ TABLE_DOCS = f"{REF_SCHEMA}.table_docs"
 """Table and column docs for every ratified table, foreign tables included."""
 TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
 """Reads ``TABLE_DOCS`` with the owner's rights. ``uc_describe`` calls it."""
+JOIN_PATHS_FUNCTION = f"{TOOLS_SCHEMA}.join_paths"
+"""The approved join paths, one row per step. ``uc_join_path`` reads it."""
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
