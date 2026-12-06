@@ -17,7 +17,7 @@ The harness owns the SQL backend. This module sees it only through the
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise, permutations, product
 from typing import Any, Protocol
@@ -54,10 +54,18 @@ class QueryRows(Protocol):
 
 
 class SqlExecutor(Protocol):
-    """The shape of the harness ``SqlBackend`` for Databricks."""
+    """The shape of the harness ``SqlBackend`` for Databricks. ``parameters``
+    holds the values of the statement's ``:<name>`` markers, which run as
+    native named parameters."""
 
     def execute(
-        self, sql: str, principal: Any, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Any,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryRows: ...
 
 
@@ -176,6 +184,34 @@ def literal(value: Any) -> str:
 
 def function_sql(tool: MirroredTool, tool_input: dict[str, Any]) -> str:
     args = ", ".join(literal(tool_input.get(p.name)) for p in tool.params)
+    function = ResourceNames.from_env().physical(tool.fq_function)
+    return f"SELECT * FROM {function}({args})"
+
+
+_SQL_TYPES = {"string": "STRING"}
+"""The SQL type of each certified query input type in the shared input schema."""
+
+
+def certified_inputs(
+    tool_input: dict[str, Any], params: Sequence[Param]
+) -> dict[str, str | None]:
+    """Contract revision 3.1, "P5 and P6 inputs": the named parameter value of
+    each input, in schema order. An empty string counts as missing. A missing
+    required input is an error, and a missing optional one is ``None``."""
+    given = {k: None if v == "" else v for k, v in tool_input.items()}
+    _check_input(given, params)
+    if any(p.json_type not in _SQL_TYPES for p in params):
+        raise ToolInputError("a certified query input is not a string")
+    return {p.name: given.get(p.name) for p in params}
+
+
+def certified_call_sql(tool: MirroredTool) -> str:
+    """Revision 3.1, "P5 and P6 binding": the call of a certified query's
+    function, each input a ``:<name>`` marker cast to its declared type, so a
+    ``None`` parameter is a typed NULL and no input is written into the text."""
+    args = ", ".join(
+        f"CAST(:{p.name} AS {_SQL_TYPES[p.json_type]})" for p in tool.params
+    )
     function = ResourceNames.from_env().physical(tool.fq_function)
     return f"SELECT * FROM {function}({args})"
 
@@ -471,12 +507,24 @@ class DatabricksTools:
     """Exception types the executor raises for a failed statement."""
     domain_tags: frozenset[str] = frozenset()
 
-    def _execute(self, sql: str, ctx: Context, meta: ToolMeta) -> QueryRows:
+    def _execute(
+        self,
+        sql: str,
+        ctx: Context,
+        meta: ToolMeta,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryRows:
         """Run one statement and stamp it in ``meta``. A failed statement is
-        stamped, then its error is raised again."""
+        stamped, then its error is raised again. ``parameters`` go to the
+        executor only when given, so a statement without markers runs as
+        before."""
         stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
+        args = (sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
         try:
-            out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+            if parameters is None:
+                out = self.executor.execute(*args)
+            else:
+                out = self.executor.execute(*args, parameters=parameters)
         except self.error_types as exc:
             meta.sql.append(stamp.failed(str(exc)))
             raise
@@ -490,23 +538,30 @@ class DatabricksTools:
         sql: str,
         ctx: Context,
         shape: Callable[[list[str], list[list[Any]], bool], Any],
+        parameters: Mapping[str, object] | None = None,
     ) -> ToolResult:
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            out = self._execute(sql, ctx, meta)
+            out = self._execute(sql, ctx, meta, parameters)
         except self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
         return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
 
     def mirrored(self, tool: MirroredTool) -> Handler:
         """A certified query returns contract P5 and P6's shape, naming the query
-        and the SQL D ran. Any other mirrored tool names its function."""
-        certified = tool.function in {q.name for q in load_certified()}
+        and giving its certified text, and runs with its inputs as named
+        parameters. Any other mirrored tool names its function."""
+        query = {q.name: q for q in load_certified()}.get(tool.function)
 
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+            parameters: dict[str, str | None] | None = None
             try:
-                _check_input(tool_input, tool.params)
-                sql = function_sql(tool, tool_input)
+                if query is None:
+                    _check_input(tool_input, tool.params)
+                    sql = function_sql(tool, tool_input)
+                else:
+                    parameters = certified_inputs(tool_input, tool.params)
+                    sql = certified_call_sql(tool)
             except ToolInputError as exc:
                 return ToolResult(
                     result=None,
@@ -518,9 +573,12 @@ class DatabricksTools:
                 columns: list[str], rows: list[list[Any]], truncated: bool
             ) -> Any:
                 head = (
-                    {"certified_query": tool.function, "sql": sql}
-                    if certified
-                    else {"function": tool.fq_function}
+                    {"function": tool.fq_function}
+                    if query is None
+                    else {
+                        "certified_query": query.name,
+                        "sql": ResourceNames.from_env().physical(query.text),
+                    }
                 )
                 return {
                     **head,
@@ -530,7 +588,7 @@ class DatabricksTools:
                     "truncated": truncated,
                 }
 
-            return self._run(sql, ctx, shape)
+            return self._run(sql, ctx, shape, parameters)
 
         return handler
 
