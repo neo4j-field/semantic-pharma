@@ -1,6 +1,6 @@
 # Author brief: the scored pool, one skill group per run
 
-DRAFT. Written 2026-12-06 by the B3 driver for step B3-3, task 3.3. The sections marked OPEN are filled after round 2's miss check, task 2.8. seq checks the brief and the inbox before the first pool run.
+Written 2026-12-06 by the B3 driver for step B3-3, task 3.3. Its last two sections were filled after round 2's miss check, task 2.8. seq checks the brief and the inbox before the first pool run.
 
 It is the task for three `question-author` runs, one per skill group. The driver sends it as each run's prompt, because the author cannot read the driver's tree. In each prompt the driver fills `<GROUP>` and `<IDS>`. This copy is the record. It holds no question text, keys or SQL.
 
@@ -14,7 +14,19 @@ Calibration round 1 and round 2 measured how often W misses. Those 60 questions,
 
 ## What W did
 
-OPEN until task 2.8. This section gives round 1's and round 2's W miss rates per group, names the weak groups and points to the inbox files `<YOUR_FOLDER>/inbox/cal1-w-answers.yaml` and `<YOUR_FOLDER>/inbox/cal2-w-answers.yaml`.
+W must miss at least 4 of 10 questions per round for the layers to have room to show a gap. It missed fewer in both rounds.
+
+| Group | Round 1 | Round 2 |
+|---|---|---|
+| raw-schema | 4 of 10 | 1 of 10 |
+| Databricks | 3 of 10 | 3 of 10 |
+| Graph | 1 of 10 | 2 of 10 |
+| All | 8 of 30 | 6 of 30 |
+
+- **Weak groups:** Graph was weak in both rounds. raw-schema fell from 4 to 1 under the round 2 brief.
+- **What W lacked:** In round 2, W missed where a ratified metric definition settled a reading that the raw columns leave open, where a governance policy barred a table, and where the answer needed a business fact that the warehouse does not hold.
+- **What W found:** W found most routes from table and column names, and it computed plain sums and counts correctly.
+- **Inbox files:** Read `<YOUR_FOLDER>/inbox/cal1-w-answers.yaml` and `<YOUR_FOLDER>/inbox/cal2-w-answers.yaml` before you write. Each lists, for every dev question in your group, whether W missed it, W's final answer and W's SQL. Learn from both the misses and the questions W answered: do not write a pool question on a need that W already answered correctly.
 
 ## Your task
 
@@ -35,7 +47,11 @@ Round 1 is the reference for hops. Round 2 has no 3- or 4-hop questions, because
 
 ## The aim
 
-OPEN until task 2.8: the aims for each group, harder for any group that W missed on 2 or fewer of 10 in round 2.
+Aim for at least 4 misses of 10 in each group. W missed 2 or fewer of 10 in Graph and raw-schema in round 2, so those two groups aim harder than `kq-4.md` asks.
+
+- **Graph, harder:** Aim at routes that the table and column names do not reveal, as `kq-4.md` lists. Put the 3- and 4-hop questions from the hop mix on those routes. A deep hop count alone does not make W miss: W follows names well, so a deep route must also need a key translation, a stale-looking table or a business rule along the way.
+- **raw-schema, harder:** Aim at the kinds of knowledge W lacked in round 2: a ratified definition that settles a reading the raw columns leave open, a governance policy that bars a table, and a business fact the warehouse does not hold. Do not write a plain filter, count or sum over well-named columns. W answered those in both rounds.
+- **Databricks:** Keep `kq-4.md`'s aims. Ratified metrics with filters or exclusions that no column name shows held W to 3 of 10 in both rounds. Aim for more such needs, each one distinct.
 
 These hold for every group:
 
@@ -77,6 +93,7 @@ Each rule applies to every fact.
 2. **The pack form in the prompt:** Every pack fact's prompt names the form its key uses.
 3. **The pack form in the question:** When a question asks for a pack, its text asks for the pack "by its national drug code or its product name". Spell the term out in full, because the validator reads the abbreviation as a column name. A main pack fact keyed by national drug code fails an answer that names the pack only by its material code. Keep the key and `also` as `kq-2.md` R1a says, so the scorer takes either form.
 4. **No range sets:** Do not write a set fact whose members an answer could give as a range, such as consecutive codes. The extractor needs every member word for word, so a written range fails. If the need is a run of codes, ask for a count, or for one named member.
+5. **Name the code in a set fact:** When a set fact is keyed by national drug code, the question asks for the packs' "national drug codes" by that name. Never ask for "product codes" or plain "codes". In round 2, that wording led an answer to give material codes, and the extractor took those in place of the keyed national drug codes.
 
 ## Self-checks
 
