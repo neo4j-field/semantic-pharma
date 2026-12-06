@@ -648,3 +648,18 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 
 - **Plans:** `eval/plans/b3.yaml` at sha256 `2c48fcb0` and `eval/plans/b3-dry.yaml` at sha256 `3a620d69`, both unchanged since `e411c4f3`, as the user ruled.
 - **Load check:** A scratch script loads each plan as `pharma-bench run` does and prints counts only. `b3.yaml` names 90 unique ids, all in the frozen `scored.yaml`, equal to the set. `b3-dry.yaml` names `KQ01`, found in `dev.yaml`. Both run W, K, D and N, with caps of $78 and $5.
+- **seq's AGREE:** seq agreed to both plans as committed. Neither needs a change before the dry run. The review is `seq-b3-4.2-plans-review.md` in scratch, sha256 `f11673f021ea32953b1b63d27f5243fa48ed2549adf7861dba88ba12ef25d3b2`.
+- **seq's advice for the batch go:** The user's go should set the batch cap from the dry run's cost per arm, times 90, plus headroom. If the cap line changes before the tag, the plan's "provisional" sentence becomes "the list equals the frozen pool, run/ hash e97d495f".
+
+### Task 4.7, the snapshot check. Stopped on N, 2026-12-06.
+
+Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in scratch. No step wrote to Databricks or Aura, and none cost model spend.
+
+- **What B2 recorded:** B2's `runs.jsonl` records `layer_snapshot` as `none` for every run, D and N included, in `b2/` and `c12/`. So the check compares with B2's logged values instead: the committed D snapshot, B2's live Genie content check and B2's last Aura export.
+- **D, the committed layer:** `semantic/databricks` and `semantic/neo4j` are unchanged from B2's final commit `7171d031`. `snapshot.json` holds `sha256:3e1b802b…`, the same at both commits.
+- **D, the live Genie space:** `pharma-dbx genie-export` read the space, and `pharma-dbx genie-check` printed "genie content match" against the committed compile. Its output file has sha256 `4ea2fad6`, the same as B2's `genie-check.out` in `docs/runs/run-log.md`. The space exists.
+- **D, the warehouse:** `b3-live.env` names B2's bench warehouse and B2's Genie space. The SDK read the warehouse as `STOPPED`, with a 10-minute auto stop, so it exists and starts on demand.
+- **Genie permissions, seq's SHOULD:** The four role groups hold `CAN_RUN` only. The `admins` group and one user, the deploying identity, hold an inherited `CAN_MANAGE`. No role principal holds `CAN_EDIT` or `CAN_MANAGE`. The script printed names and levels only. It is `dbx-read.sh`, sha256 `23d161b0`.
+- **Readiness:** `ready.py` passed host, settings, role keys and grants. Governance shows the same gap as in both rounds: the local compile output `data/semantic/databricks/sql/40_governance.sql` is missing. The batch runs D, so this needs the local offline `pharma-dbx compile` before the batch, at task 4.10. `ready.out` has sha256 `3e55beeb`.
+- **N, stopped:** `pharma-neo snapshot` exited 2 before any read. The Aura host in `NEO4J_URI` gives NXDOMAIN in DNS, twice, while `console.neo4j.io` resolves. `b3-live.env` and B2's `b2-live.env` hold the same URI, so this is B2's scored instance. It looks deleted, or paused in a way that drops its DNS name. B2's last Aura export, at C-3, was `7a1434a6e6dfa0e63b96b60579a1ba1d16ad8e5c9991d7bcf58608cee359ec6a`. No later B2 step reset Aura.
+- **What stops:** The N half of 4.7 cannot run, and the dry run, 4.8, runs N, so it waits too. By the user's ruling, the driver stops and logs. Only the user can see the instance in the Aura console. The choices go to `future-operator-questions.md`, item 14.
