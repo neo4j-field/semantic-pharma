@@ -231,3 +231,8 @@ The run went from 05:27:55Z to 05:39:56Z, rc 0, $4.22, 2 turns.
 - **Run 5 list:** The inbox script wrote `run-5.yaml`, sha256 `3679d550e6a66a393e50748153e53f305179b1bbfe28ca0ca86cdfae844dcb45`, for `KQ46` to `KQ60`. All 15 entries were kept unchanged. The new list is `b3-2-cal2-sealed-sha256-run5.txt`, 648 files, sha256 `400129c893e7701c910f481046e562da4f00db319559813c11b094d8fc1b73ef`. It adds only `run-5.yaml`.
 - **seq's check:** seq passed run 4 and the run 5 setup. It ruled that the slip has no effect on validity: the column names are public in the author view's data dictionary, one `ORDER BY` line cannot give a key, and the driver writes no question, key or fact prompt. The fragment is never quoted. seq will check in its review why `KQ37` has no SQL file.
 - **Spend on sealed runs:** The plan sets no go for sealed author and checker runs. It estimates $1 to $2 each, under a `--max-budget-usd` cap. Run 4 cost $4.22, above that estimate, so the user is told in `future-operator-questions.md`. Run 5 started with a $7 cap.
+
+### Task 3.1, the two unmerged branches. Done 2026-12-06.
+
+- **Batch:** `op/b3-genie-error-sql` at `1f53672112828657a1143bd6217a226898f5db3c` and `op/b3-relaxed-parse` at `a9f629529712a7d07f3757c197e5e2d2a230edef` stay out of the batch, by the audit log's 2026-11-29 rulings. Merging either would change run or scoring code after calibration.
+- **Deletion:** The user deleted both branches, locally and on origin, with `operator-followups.sh delete-branches`. The script checked each tip SHA first. `git branch <name> <sha>` restores either one.
