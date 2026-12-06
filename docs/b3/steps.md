@@ -521,3 +521,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Counts:** 5 policy questions, under the cap of 6. 29 questions have no hop and 1 has one hop. The author marked 2 questions as ones W can answer.
 - **Author flags for the review step:** The author read the inbox W-answer file only in part. The `w_answerable` tags of its first 8 questions were not reread after a context reset. seq has the ids.
 - **B3-3 spend:** $22.61 of the $60 cap. With $24 held for the key checker, $13.39 is left for author runs, which covers Databricks run 1 at $7 and a second run at no more than $6.39.
+
+### Task 3.4, Databricks pool author run 1. The pool is written at 90 of 90, 2026-12-06.
+
+- **Run:** rc 0, $5.95 of the $7 cap, about 19.8 minutes.
+- **Denied calls:** The guard blocked three Bash calls: a loop over `duck.py`, a grep that began with `cd`, and a validator call with an extra `echo`. The author ran the allowed shapes after that.
+- **Gate:** `pool_gate.py after Databricks` passed with 30 of 30 written. 109 files were added, 2 changed and 0 removed. 20 new `reads.log` lines all fall in the allowed folders.
+- **Validator in place:** With `--rerun` on the real folder, it exits 0. All 150 questions pass.
+- **Driver checks:** All 41 Databricks ref and hop queries transpile to their own platform: 36 to Databricks and 5 to T-SQL. The open-gap scan of 367 PQ files found no hit.
+- **Freeze precheck:** `pool_gate.py freeze` passes. The ids are PQ01 to PQ90, each group holds 30, and the draw hash matches. The freeze itself waits for the key checker, seq's key compare, the similarity run and the review step.
+- **Counts:** 27 questions have no hop and 3 have one hop. The author marked 9 of 30 as ones W can answer.
+- **B3-3 spend:** $28.56 of the $60 cap, all on authors. $31.44 is left, which covers the $24 checker reserve.
