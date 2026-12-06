@@ -627,10 +627,17 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Over the line:** `PQ01` against `PQ35` rose from 0.726 to 0.757, which is now over the 0.75 ratio line. The pair is in the 3.4a ruling list. It goes to seq, by the 3.7 gate.
 - **seq's ruling:** PASS, `seq-b3-3.7-similarity-ruling.md`, sha256 `131e9d25`. `PQ01` against `PQ35` stays. Its rise comes from the window clause that both gained at 3.6, which is shared boilerplate, not a shared need. The 18 other moved pairs pass, and there is no new pair. 0 replacements and 0 drops.
 
-### Task 3.8, the pool freeze, 2026-12-06. Waiting on seq's READY.
+### Task 3.8, the pool freeze, 2026-12-06. seq READY.
 
 - **Draw check:** `pool_gate.py freeze` passed. Each group holds 30, and the id draw hash `34ea6c35` matches.
 - **Run files:** `question_set.py` exited 0. `dev.yaml` holds 60 questions, `scored.yaml` 90 and `schemas/` 150 files. Against the `run/` list from before the freeze, `scored.yaml` changed and the 90 PQ schema copies were added. `dev.yaml` and the 60 KQ schema copies are unchanged.
 - **Pool hash:** The `run/` hash is `e97d495f1b03395756f34fd60cb567be1f40b2c9e7798211ef80ba18f5724165`, and `scored.yaml` alone is `10dc44d0`. Both are in the pre-registration's pool slot, with the count, skill mix and roles.
 - **Detectable gaps:** n is 90, as planned, so the rechecked gaps are unchanged: 0.083 to 0.119 at B2's spreads and 0.165 at 0.45.
 - **Keys:** After seq's READY, no key changes.
+- **seq's READY:** seq checked `run/` itself: `scored.yaml` hash, 90 unique ids, `holdout_sha256`, the draw groups, the 90 schema copies against the author files, and every fix. The ruling is `seq-b3-3.8-freeze-ready.md` in scratch, sha256 `4ec557e2d277bb68b8f05c8545f064c77941af61eae45e9e535c42c32f9ccea9`. B3-3 is done.
+
+### Task 4.1, pre-registration version 2.2. Sent to seq 2026-12-06.
+
+- **What it adds:** A section "Decisions since the hold" with the one driver, the "pooled" reading, one go for both rounds, W's SQL, toq's two calls, the Sonnet extractor, the roles, the second miss, the open-gap bar, the Genie learning rule and the $60 cap. A subsection carries seq's four report rules: the Graph templates, the 7 G3 ids, the 4 repeated dev needs and the `w_answerable` prior. The Genie learning slot is filled with task 4.6's "no".
+- **Reasons:** The audit log entry of 2026-12-06T19:10Z gives each reason.
+- **Gate:** seq's review. 2.1 governs until seq finds 2.2 READY, which is also task 4.9.

@@ -144,6 +144,16 @@
 - 2026-11-30T20:57Z Dropped from the scored schema, as author supporting facts with no checker partner: KQ01's list of compared codes, KQ16's list of matched codes and KQ19's peer material code.
 - 2026-11-30T20:57Z Key checker findings: 2 denied calls, none retried. Its key files have no `forbidden_tables` field. `duck.py` overwrites its log on each run, so only the last run's log is kept. Its notes counted 18 questions at 0 hops, but its summary gives the recount of 16.
 - 2026-11-30T20:57Z B3 is on hold after O7 blind keying, by the user's word through toq. The stage file is `stage-O7-hold.md`. No revision or rekey run starts until toq says so.
+- 2026-12-06T19:10Z Pre-registration 2, version 2.2, task 4.1, by the B3 driver. It records the decisions made since the hold, each with its reason:
+  - **One driver:** The user resumed B3 in one driver session on 2026-12-05, so the lead and toq roles merged. seq and plq review and cannot approve.
+  - **"Pooled":** seq ruled AGREE with five reasons, the main one being that the first-miss rule tests a new brief on a new round. plq agreed.
+  - **One go for both rounds:** The user gave it up front on 2026-12-05. plq's A10 asked that it be logged as the reading of "its own $6 go".
+  - **W's SQL:** The authors need W's route, not only its answer, to aim past it. seq accepted the reading, and the report discloses it.
+  - **toq's two calls:** The driver took them when the user resumed B3 without toq. The pack-name call keeps the pre-registered scorer. The window call follows the business spec's week-ending Friday note.
+  - **Sonnet extractor:** The user's choice in the 2026-12-06 live-gate dialog.
+  - **Roles, second miss, open-gap bar, Genie learning rule and the $60 cap:** Each is the user's ruling of 2026-12-06. The Genie check's "no" is task 4.6, with seq's AGREE.
+  - **Report rules:** The four pool report rules are seq's 3.4a, run 9 compare and 3.6 rulings.
+  No threshold, tested row or scorer rule changes. 2.1 governs until seq finds 2.2 READY.
 - 2026-11-30T15:19Z `k-reference` APPROVED at `ec6e41df` with one nit. Ruling: the nit pass and the `git merge b3` go in one trip. The nit commit N comes first, then a nit review of `ec6e41df..N`, then the return check with `--reviewed N`. Ruling: `index.json` stays in K, per olliz's `reference/*.json`. D and N do not serve it, since it holds only the import's manifest hash. Flagged for olliz on the board.
 - 2026-11-30T15:18Z `k-reference` returned at `ec6e41df`. Ruling: the 3-line branch in `_served_file` for top-level JSON arrays stays, as it is inside rule 1. The brief's stop line was about the `_served` filter, and every reference file passes it with nothing dropped. toq re-pinned the plan in `ac208694`, so this branch merges `b3` before its merge.
 - 2026-11-30T15:08Z `validity-fixes` merged as `687e07b6`. Reviewed tip `8b265fed` APPROVED after one nit pass, with 0 fix rounds. Merged tip `adb32c61`, a clean `b3` merge on the reviewed tip, CI 46446293964 green. Plan ticked, and a FOR TOQ re-pin line is on the board. `k-reference` starts next.

@@ -1,11 +1,13 @@
 # B3 batch pre-registration 2
 
-This is pre-registration 2, draft 2.1. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
+This is pre-registration 2, version 2.2. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
 
 - **What it is:** It restates version 1.9 on one page, with every rule and threshold unchanged. It drops the version history and the "What goes" list. The run manifest at the end gathers every slot.
 - **Draft 2.1:** The lead wrote it at 2026-11-30T17:02Z, from seq's O7 review under toq's rulings. It restores four 1.9 rules that draft 2.0 dropped, by seq's M1: the D minus N conditions, B4's call time rule with the raw log hash, the manifest settings and the scorer's lenient rules. It adds seq's N1 to N3: the version rule before the hash, a Genie space ID slot and the batch's harness file.
 - **What it adds:** The user's decision of about 16:55Z fills the model route slot with the AI Gateway. The lead's 16:43Z checks fill the K text check and the open gaps check.
 - **Review:** seq reviews this draft. Until seq finds it READY, version 1.9 in `docs/b3/preregistration.md` governs. 1.9 stays in git as the record.
+- **READY on 2.1:** seq found draft 2.1 READY at `1407243d` and `9ffbf8a7`, logged 2026-11-30T17:27Z. Since then 2.1 governs in place of 1.9.
+- **Version 2.2:** The B3 driver wrote it on 2026-12-06 for task 4.1, after the pool freeze. It adds the section "Decisions since the hold", which records every decision made since B3's hold of 2026-11-30T19:27Z. It also fills the Genie learning slot. It changes no threshold, tested row or scorer rule. Until seq finds 2.2 READY, 2.1 governs.
 - **Before the hash:** A toq ruling or a user decision before the hash lands as version 2.x, with its reason in the audit log.
 - **The hash:** When every slot is filled, the lead hashes this file before the first scored run. After that run, nothing in the tested family changes. A later version marks each changed row as exploratory, logs its reason in the audit log and is never an edit in place. The results under this version stay the reported ones.
 
@@ -113,6 +115,35 @@ These adopt B2 section 12.2.
 
 These are planning figures, and the recheck changes no rule. The detectable gap is 3.48 times the spread over the square root of n, at alpha 0.05/6 with 80% power. The spreads are fixed from B2's single-run lenient gaps: 0.226, 0.232 and 0.324, beside the user's 0.28 and 0.45. At n = 90 the gap is about 0.12 at 0.324 and 0.165 at 0.45.
 
+## Decisions since the hold
+
+Version 2.2 records these decisions. Each was made between the hold of 2026-11-30T19:27Z and the pool freeze on 2026-12-06. Each clarifies or applies the text above and changes no threshold, tested row or scorer rule. The audit log entry for version 2.2 gives each reason, and `docs/b3/steps.md` gives the detail.
+
+- **One driver:** From 2026-12-05, one driver session does the work of the lead and of toq, by the user's resume dialog. seq and plq review, and neither can approve. Each paid or live step needs the user's go. Where this file says "the lead", the driver acts.
+- **The "pooled" reading:** "s is at least 0.40, pooled" means pooled over the three skill groups within one round. Round 2 is judged on its own 30 questions. seq ruled AGREE on 2026-12-06, and plq agreed. If a round has drops, s is that round's misses over its questions left. The weak-group rule applies to one round's groups. A 60-question figure is descriptive only and never turns a miss into a pass, or a pass into a miss.
+- **One go for both rounds:** The user gave one go for up to 2 calibration rounds, about $12, on 2026-12-05. It stands for each round's own $6 go.
+- **"W's answers":** The authors saw W's final answers and the SQL W ran on the dev questions. The driver read "W's answers" that way, and seq accepted it. The report discloses it.
+- **Two toq calls the driver took:** Short pack names stay a miss-check call, counted as a format miss, and the scorer is unchanged. A days-of-supply question with no stated window uses the 28 days ending on the last week-ending Friday in the data, from the business spec's note on week-ending Fridays. Each pool question about days of supply states that window.
+- **Extractor:** The user chose Sonnet 5.5 for the extractor, with `--config-dir eval/config/sonnet`, for calibration and the scored batch. The run manifest records the extractor model id.
+- **Roles:** Five round 1 dev questions had a role with no service principal. By the user's choice on 2026-12-06, the author moved them to the four runnable roles, and the checker and seq rechecked them. Every question uses one of the four runnable roles.
+- **A second miss:** Round 1 gave s = 0.267 and round 2 gave s = 0.20. By the user's ruling of 2026-12-06, the pool was written anyway, under a brief that aims harder at each weak group. The report discloses that calibration missed twice.
+- **The open-gap bar:** No question reads `core.account`, `core.call_act`, `core.call_plan` or `core.territory`, because no layer describes them. The user kept the bar on 2026-12-06. Thirteen round 2 dev questions read those tables, and they were replaced under the same ids before round 2 ran.
+- **Genie learning:** By the user's ruling of 2026-12-06, a "yes" would mean a fresh Genie space from the same export, deployed before the snapshot check. The check is a read of the Databricks docs, as in B2. The result is "no", and seq agreed, so no space is redeployed and D uses B2's space as deployed.
+- **Sealed-run cap:** The user capped the B3-3 author and key-checker runs at $60 in all. They spent $56.94.
+
+### Report rules from the pool review
+
+These four come from seq's pool rulings. They are descriptive rows outside the tested family, and they change no tested row.
+
+- **Graph templates:** The 30 Graph questions come from four templates, and the questions within a template are correlated. The report gives the Graph result per template and in total. It states that the effective number of independent Graph questions is below 30. The templates are:
+  - **G1:** `PQ03`, `PQ09`, `PQ15`, `PQ22`, `PQ40`, `PQ47`, `PQ54` and `PQ71`.
+  - **G2:** `PQ01`, `PQ06`, `PQ23`, `PQ35`, `PQ41`, `PQ43`, `PQ45` and `PQ51`.
+  - **G3:** `PQ02`, `PQ04`, `PQ55`, `PQ57`, `PQ58`, `PQ60`, `PQ62`, `PQ63`, `PQ69`, `PQ76`, `PQ81` and `PQ88`.
+  - **G4:** `PQ11` and `PQ82`.
+- **G3 paths that reach the key another way:** On `PQ55`, `PQ58`, `PQ62`, `PQ63`, `PQ69`, `PQ76` and `PQ81`, one wrong step can still reach the keyed answer. The report says so beside the per-template Graph results.
+- **Repeated dev needs:** `PQ12`, `PQ21`, `PQ52` and `PQ68` repeat a dev need that W answered correctly, each on another pack, brand or channel. The report gives W's result on these four beside its result on the other 86.
+- **`w_answerable`:** The tag is the author's prior. It was checked against dev evidence only for `PQ10`, `PQ12`, `PQ19`, `PQ21`, `PQ26`, `PQ27`, `PQ28` and `PQ30`. The report treats it as a prior, not a measured split.
+
 ## Run manifest
 
 Each slot is filled by its rule and written here and in the run manifest file.
@@ -127,7 +158,7 @@ Each slot is filled by its rule and written here and in the run manifest file.
 | `KNOWLEDGE_OPEN_GAPS` against `docs/b3/b2-diagnosis.md` | Once | Done at 2026-11-30T16:43Z: the 8 patterns match the diagnosis's open gaps |
 | Snapshot check result | Before the first scored run | Open, a live step |
 | Genie space ID | Before the first scored run | Open. The ID of B2's space as deployed, pinned in the run manifest file only |
-| Genie learning check result | Before the batch tag | Open, a live step |
+| Genie learning check result | Before the batch tag | Filled 2026-12-06 by task 4.6, a docs read: "no". Genie learns only from an author's actions, and every bench caller holds CAN_RUN. seq agreed. No space is redeployed |
 | Run order seed and warehouse result cache setting | Batch tag | Open |
 | Model route | Batch tag | The Databricks AI Gateway, `llm.route: gateway`, for calibration and the scored batch, by the user's decision of about 16:55Z. The direct API is in B4 |
 | Batch tag | Batch tag | Open |

@@ -20,7 +20,7 @@ gh pr diff 1 -R neo4j-field/semantic-pharma | less
 gh pr merge 1 -R neo4j-field/semantic-pharma --merge
 ```
 
-**Item 3, step 4.4.** Apply the `approval.md` patch. Wait until the driver says no sealed run is going. The script refuses while one runs.
+**Item 3, done 2026-12-06.** Apply the `approval.md` patch. Wait until the driver says no sealed run is going. The script refuses while one runs.
 
 ```
 ~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups.sh approval < /dev/null
@@ -45,7 +45,7 @@ The script `~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups
 |---|---|---|---|
 | 1 | Done 2026-12-06: the user merged pull request #1. Was: Read and merge pull request #1, `rollout/ci-deptry` at `cdb7215b`, critical tier. The user pushed it and opened the PR on 2026-12-06. Its CI passed: offline checks, CodeQL and both analyses | Rollout items 1 to 5 | 2026-12-06 |
 | 2 | Done 2026-12-06: the user deleted `op/b3-genie-error-sql` and `op/b3-relaxed-parse`, locally and on origin, with `operator-followups.sh delete-branches` | Nothing | 2026-12-06 |
-| 3 | Apply the `approval.md` patch, step 4.4. The driver wrote it on 2026-12-06 and fixed every finding of the independent reviewer. seq found two issues, M1 and S1. The driver fixed both and rebuilt the patch, sha256 `5c0336d6`. seq rechecked it and gave AGREE: it is ready for you. One docstring nit folds into the 5.1 patch, so the pin does not move now. With S1's fix, `pharma-bench run` over the batch plan stays refused, and the batch opens with its own small patch at your go. Apply it with `operator-followups.sh approval` when no sealed run is going. The patch opens the dry run and the batch manifest to the lead, with no `--resume`. It also closes a commit gap, item 10. Applying it does not start the batch | 4.4 | 2026-12-06 |
+| 3 | Done 2026-12-06: the user applied it as `9d49079e`, the driver checked the 13 pins and pushed `b3`. Was: Apply the `approval.md` patch, step 4.4. The driver wrote it on 2026-12-06 and fixed every finding of the independent reviewer. seq found two issues, M1 and S1. The driver fixed both and rebuilt the patch, sha256 `5c0336d6`. seq rechecked it and gave AGREE: it is ready for you. One docstring nit folds into the 5.1 patch, so the pin does not move now. With S1's fix, `pharma-bench run` over the batch plan stays refused, and the batch opens with its own small patch at your go. Apply it with `operator-followups.sh approval` when no sealed run is going. The patch opens the dry run and the batch manifest to the lead, with no `--resume`. It also closes a commit gap, item 10. Applying it does not start the batch | 4.4 | 2026-12-06 |
 | 4 | The `core.hooksPath` change for the pre-push leak-scan hook, rollout item 3 | Rollout item 3 | 2026-12-06 |
 | 5 | The scored batch go with its cap, step 5.1, and any resume | 5.1, 5.2 | 2026-12-06 |
 | 6 | The merge of `b3` into `main`, step 7.1 | 7.1 | 2026-12-06 |
