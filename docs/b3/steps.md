@@ -445,3 +445,15 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **What it checks:** After each pool author run, `pool_gate.py after` also reads the new lines of the author's `reads.log`. Every path in them must be in the author view or the question author's folder after `~` and `..` are resolved. A run that adds no line fails. This replaces the hand check from the earlier runs. seq asked for it and agreed after one fix, which resolves `..` in paths. The gate's sha256 is `f923ae4aa8fe5d6358a8dd4a9f90c935d31fcfecc932a9f0ce15dab070dad85c`.
 - **Known limit:** The author writes `reads.log`, not the guard. So the gate checks only what the author reports, and it cannot see a read that the author never logs.
 - **When a group is done:** A "PASS" with an "open" line means the group still needs a resume run. A group is done only when `after` passes with 30 of 30.
+
+### Task 2.6, W round 2. Scored 2026-12-06.
+
+- **Run:** W ran once on each of `KQ31` to `KQ60` on Sonnet through the guard wrapper, from 15:07Z to 15:27Z. All 30 runs ended normally, with 0 infrastructure errors. The runs cost $1.93 of the round's $7 cap.
+- **Scoring:** Extraction on Sonnet read 30 of 30 with 0 failures. The audit found 3 violations: 1 on `KQ43` and 2 on `KQ37`. Scores wrote 30 rows, and 0 of 159 SQL statements were unparsed.
+- **Misses:** A miss is `lenient_strict` below 1. W missed 6 of 30, a pooled rate of 0.20. By group: Databricks 3 of 10, Graph 2 of 10, raw-schema 1 of 10. The misses are `KQ33`, `KQ36`, `KQ37`, `KQ41`, `KQ42` and `KQ56`. One run broke policy, and strict differs from lenient on 3 runs.
+- **Miss packet:** `build_miss_packet.py` wrote `review/b3-cal2-misses.yaml` in the sealed folder, sha256 `f1655cef`. seq runs the 2.7 miss check on it, including the `KQ59` window rule.
+
+### Task 3.2, CI with the brief on origin. Green 2026-12-06.
+
+- **Push:** The user's 12-06 ruling lets the driver push `b3`, so `b3` went to origin at `3b77251a`.
+- **CI:** The rerun of the failed job on `op/b3-similarity-check` at `ebd224e1`, run 47618573664, passed every job, the scope fence in Checks included. seq gives the 3.2 merge go on this result.
