@@ -120,6 +120,18 @@ def test_draws_10_ids_per_group_by_the_seeded_shuffle(
         ),
         pytest.param(
             _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10})
+            | {"ZQ31": {"set": "eval", "skill_group": ["Graph"]}},
+            "schemas/ZQ31.yaml: has no known skill_group",
+            id="list-skill-group",
+        ),
+        pytest.param(
+            _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10})
+            | {"ZQ31": {"set": "eval", "skill_group": {"Graph": 1}}},
+            "schemas/ZQ31.yaml: has no known skill_group",
+            id="mapping-skill-group",
+        ),
+        pytest.param(
+            _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10})
             | {"ZQ31": {"skill_group": "Graph"}},
             "schemas/ZQ31.yaml: does not load",
             id="no-set",
