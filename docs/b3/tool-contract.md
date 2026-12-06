@@ -151,6 +151,18 @@ Neither layer served platforms, roles, standards, teams or the warehouse comment
 
 The P1 key sets then include these items' keys. The key-set test cannot see the content of these blocks, so the cross-layer test also checks that `platforms`, `organization` and each concept's `aligned_with` are equal value for value on both sides, after the term map [seq M1]. The platforms' physical names pass the same ResourceNames mapping on both sides before the result returns, and the test compares after it [seq S2]. The bigger P1 results also raise each run's input tokens on both arms, and pre-registration 3's cost estimate allows for that. A later change of place needs seq's check.
 
+## Revision 3.1, lane C review
+
+Lane C's review, `neo-layer-review.md`, found cases revision 3 left open. These rules settle them for both sides.
+
+- **P4 edge cases:** A `from` equal to `to`, after case folding, gives the error "no approved join path". A chain never uses the same path twice. Names sort by code point, which is Python's default string order.
+- **P5 and P6 inputs:** Each side reads which inputs are required from the shared input schema, not from a list in code. An empty string counts as missing on both sides. A missing required input gives an error and runs no SQL. A missing optional input binds a NULL cast to the input's declared type.
+- **P5 and P6 binding:** Each input binds as a SQL string literal with its single quotes doubled. All markers bind in one pass, so a bound value is never scanned again for markers. Physical names are mapped in the certified text before binding, never in a bound value. The statement still passes the same check `run_sql` applies to the semantic layer.
+- **P5 and P6 `sql`:** `sql` is the shared certified text after physical-name mapping and binding. It is equal on both sides for equal inputs. D gives it too, read back from its function body.
+- **P2 parameters:** Each entry is `{"name", "type", "required"}`, from the shared input schema.
+- **P2 tags and constraints:** Both sides derive them from the shared knowledge by one shared function, the rules D's compile uses today: policy tags and the certification tag, and the informational primary and foreign keys. D's P2 gives no other key, so `return_type` and `docs_unavailable` go.
+- **P2 type:** `type` is one of `TABLE`, `METRIC` or `CERTIFIED_QUERY` on both sides, as revision 3 says. D maps its information-schema and function types to these.
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
