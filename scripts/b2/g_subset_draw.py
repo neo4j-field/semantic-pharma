@@ -62,7 +62,7 @@ def pool(run: Path) -> dict[str, list[str]]:
         seen.add(qid)
         if group is None:
             continue
-        if group not in groups:
+        if not isinstance(group, str) or group not in groups:
             raise DrawError(f"{name}: has no known skill_group")
         groups[group].append(qid)
     return groups
