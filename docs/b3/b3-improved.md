@@ -140,7 +140,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [ ] `op/b3-redesign-budget` raises the `semantic` source budget from 11858 to 13300, and merges before any lane. The source is exactly at its budget today, so every lane would fail the fast check without it.
 
 **R2, build**
-- [ ] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item.
+- [x] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item. Merged as `dd4a742c` after review and recheck.
 - [ ] Lane B: D has the metric tool, the join path tool, richer `uc_describe` and the certified query functions. D has no Genie.
 - [ ] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`.
 - [ ] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures.
