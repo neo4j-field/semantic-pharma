@@ -158,3 +158,18 @@ The user answered four questions in a dialog. These are now in `docs/b3/b3.md` r
 - **Push hook:** The pre-push leak-scan hook covers `b3` pushes, through an absolute hook path. The user makes the config change.
 
 The live-step wrapper moved to `~/projects/neo4j-field/semantic-pharma-b3-scratch/cal-step.sh`, sha256 `4b3c167db1c0e66968f11955148e4a5769cb710253f731de224bd343e2b823b2`. It logs to `b3-live-steps.log` in the same folder, and the round 1 log lines were copied there.
+
+### Task 2.1, round 2 author run. Gate failed 2026-12-06.
+
+The run went from 04:15:25Z to 05:15:26Z and was stopped by `timeout 3600` with rc 124. The output JSON is empty, so the run reported no cost. Its transcript shows 376,893 output tokens, 1,021,914 cache-write tokens and 20,986,555 cache-read tokens on `claude-opus-5-5`. The plan stopped here, and nothing was worked around.
+
+| Gate | Result |
+|---|---|
+| rc 0 | Fail. rc 124, the 3600 s timeout |
+| Validator OK | Fail. 4 files fail one check, "question: a table or column name": KQ36, KQ38, KQ42 and KQ57 |
+| KQ01 to KQ30 unchanged | Pass. Against `b3-2-cal2-sealed-sha256.txt`, no existing sealed file changed and 180 files were added. The after list is `b3-2-cal2-sealed-sha256-after.txt` in the b3 scratch folder, 562 files, sha256 `ff9eb00bd5c99facc614a7dfdc3d1e3a37af81fc045ac533fa78ba3afaeebd1f` |
+| No forbidden read | Pass on the transcript only. The author did not update `reads.log`, against its agent file. The driver read the run's tool calls for paths only. 212 Read calls over 136 paths, all in the author's own folder or the author view. No Bash call names a forbidden path. All 184 Write and Edit calls are in the author's own folder. Two tool calls were denied |
+
+- **Written:** All 30 files, KQ31 to KQ60, exist, with their SQL and explore files.
+- **Not written:** `summary.yaml` was not updated, so the self-checks and counts are missing, and so is the final report.
+- **Next:** The user chooses how to go on.
