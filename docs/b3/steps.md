@@ -270,3 +270,18 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
 
 - **Denied calls:** Three Bash calls were denied. Per the run 4 rule, the gate printed only the tool name.
 - **Next:** seq runs the 2.4 key compare for `KQ46` to `KQ60`, then the driver goes on to 2.5.
+
+### Task 2.4, seq's key compare for round 2. Replacement path started 2026-12-06.
+
+- **Compare:** seq compared the author's and the checker's keys for all 30 round 2 questions, and the keys pass. The report is `seq-b3-2-cal2-key-compare.md` in the scratch folder.
+- **Scope fault:** 13 questions read the four open-gap tables in `KNOWLEDGE_OPEN_GAPS`, which `kq-1.md` bars. They are `KQ32`, `KQ34`, `KQ38`, `KQ43`, `KQ46`, `KQ47`, `KQ48`, `KQ50`, `KQ51`, `KQ54`, `KQ58`, `KQ59` and `KQ60`. `kq-4.md` named the rule without stating it.
+- **seq's ruling on the scan:** In SQL, the scan matches a table name as a whole word, bare or schema-qualified. In question and key files, it matches only the `core.` forms. So `KQ03` and `KQ49`, which use the plain word in prose, stay. The scan is `gap_grep.py` in the scratch folder, sha256 `41e87bbf`. It prints ids and file kinds only.
+- **Path:** The 13 questions are replaced under the same ids and groups. The author brief is `author-briefs/kq-4-replace.md`. It states the bar in full, and it got seq's S1 line in `14ed3b23`. The checker brief is `author-briefs/kq-key-6.md`, run 6. seq passed the plan, the scripts and both prompts.
+- **Steps 1 and 2:** The sealed area matched `b3-2-cal2-sealed-sha256-key5.txt`, so that list is the before list. `supersede.py`, sha256 `9c9508d1`, moved 128 files for the 13 ids into `superseded-cal2/` in the sealed root. It deleted nothing. After the move, the scan returned rc 0 over 363 files. The new list is `b3-2-cal2-sealed-sha256-moved.txt`, 719 files.
+- **Step 3:** The author run started with a $6 cap and a 3600 s timeout. The author `reads.log` start line is 200.
+- **Gates still to run:**
+  - Author run: rc 0, the validator OK on 60, the scan rc 0 on the author files, a hash diff limited to the 13 ids plus `reads.log` and `summary.yaml`, and no forbidden read.
+  - Inbox: `write_new_inbox.py 6`, then seq checks it.
+  - Checker run 6: the same gates. A checker-file scan hit goes to seq as a route finding, ids only (seq's S2).
+  - Then seq's compare.
+- **For the user:** Item 11 in `future-operator-questions.md`.
