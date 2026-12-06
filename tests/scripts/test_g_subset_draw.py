@@ -13,6 +13,12 @@ import yaml
 _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
 SEED = 20261206
 GROUPS = ("raw-schema", "Graph", "Databricks")
+# The draw for SEED from 14 raw-schema, 10 Graph and 12 Databricks files.
+PINNED = [
+    "ZQ02", "ZQ03", "ZQ04", "ZQ05", "ZQ07", "ZQ08", "ZQ10", "ZQ11", "ZQ12", "ZQ14",
+    "ZQ15", "ZQ16", "ZQ17", "ZQ18", "ZQ19", "ZQ20", "ZQ21", "ZQ22", "ZQ23", "ZQ24",
+    "ZQ25", "ZQ26", "ZQ28", "ZQ29", "ZQ30", "ZQ31", "ZQ32", "ZQ34", "ZQ35", "ZQ36",
+]  # fmt: skip
 # Files the pool leaves out. Each sits in a group that has exactly 10 pool files.
 LEFT_OUT: dict[str, dict[str, object]] = {
     "ZQ90": {"set": "dev", "skill_group": "Graph"},
@@ -86,7 +92,7 @@ def test_draws_10_ids_per_group_by_the_seeded_shuffle(
         random.Random(f"{SEED}:{group}").shuffle(order)  # noqa: S311
         expected += order[:10]
     assert ids == sorted(expected)
-    assert len(ids) == 30
+    assert ids == PINNED, "the draw changed for a fixed seed"
     assert not set(ids) & set(LEFT_OUT)
     digest = hashlib.sha256("\n".join(ids).encode()).hexdigest()
     assert last == f"sha256 {digest}"
@@ -109,7 +115,7 @@ def test_draws_10_ids_per_group_by_the_seeded_shuffle(
         pytest.param(
             _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10})
             | {"ZQ31": {"set": "eval", "skill_group": "Other"}},
-            "schemas/ZQ31.yaml: does not load",
+            "schemas/ZQ31.yaml: has no known skill_group",
             id="unknown-skill-group",
         ),
         pytest.param(
@@ -130,10 +136,40 @@ def test_exits_1_with_one_line(
     assert lines == [line]
 
 
-def test_exits_1_on_a_file_that_is_not_yaml(
+@pytest.mark.parametrize(
+    ("raw", "line"),
+    [
+        pytest.param(b"question: [Made-up figs?\n", "does not load", id="not-yaml"),
+        pytest.param(b"", "does not load", id="empty"),
+        pytest.param(b"question: \xff Made-up figs?\n", "does not load", id="not-utf8"),
+        pytest.param(None, "does not load", id="unreadable"),
+        pytest.param(
+            b"set: eval\nskill_group: Graph\nquestion: Made-up figs?\n",
+            "does not load",
+            id="no-id",
+        ),
+    ],
+)
+def test_exits_1_on_a_bad_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    raw: bytes | None,
+    line: str,
+) -> None:
+    texts = _write(tmp_path, _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10}))
+    bad = tmp_path / "schemas" / "ZQ31.yaml"
+    if raw is None:
+        bad.mkdir()
+    else:
+        bad.write_bytes(raw)
+    lines = _run(tmp_path, capsys, [*texts, "Made-up figs?"], 1)
+    assert lines == [f"schemas/ZQ31.yaml: {line}"]
+
+
+def test_exits_1_on_a_repeated_id(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     texts = _write(tmp_path, _pool({"raw-schema": 10, "Graph": 10, "Databricks": 10}))
-    (tmp_path / "schemas" / "ZQ31.yaml").write_text("question: [Made-up figs?\n")
-    lines = _run(tmp_path, capsys, [*texts, "Made-up figs?"], 1)
-    assert lines == ["schemas/ZQ31.yaml: does not load"]
+    (tmp_path / "schemas" / "ZQ99.yaml").write_text("id: ZQ05\nset: dev\n")
+    lines = _run(tmp_path, capsys, texts, 1)
+    assert lines == ["id ZQ05 is in more than one file"]
