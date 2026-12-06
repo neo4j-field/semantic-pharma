@@ -1,6 +1,6 @@
 # B3 batch pre-registration 2
 
-This is pre-registration 2, version 2.2. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
+This is pre-registration 2, version 2.3. The lead wrote draft 2.0 at 2026-11-30T16:51Z for O7, from olliz's "Watch for O7" checklist. It holds no question text, no keys, no SQL and no resource IDs.
 
 - **What it is:** It restates version 1.9 on one page, with every rule and threshold unchanged. It drops the version history and the "What goes" list. The run manifest at the end gathers every slot.
 - **Draft 2.1:** The lead wrote it at 2026-11-30T17:02Z, from seq's O7 review under toq's rulings. It restores four 1.9 rules that draft 2.0 dropped, by seq's M1: the D minus N conditions, B4's call time rule with the raw log hash, the manifest settings and the scorer's lenient rules. It adds seq's N1 to N3: the version rule before the hash, a Genie space ID slot and the batch's harness file.
@@ -8,6 +8,7 @@ This is pre-registration 2, version 2.2. The lead wrote draft 2.0 at 2026-11-30T
 - **Review:** seq reviews this draft. Until seq finds it READY, version 1.9 in `docs/b3/preregistration.md` governs. 1.9 stays in git as the record.
 - **READY on 2.1:** seq found draft 2.1 READY at `1407243d` and `9ffbf8a7`, logged 2026-11-30T17:27Z. Since then 2.1 governs in place of 1.9.
 - **Version 2.2:** The B3 driver wrote it on 2026-12-06 for task 4.1, after the pool freeze. It adds the section "Decisions since the hold", which records every decision made since B3's hold of 2026-11-30T19:27Z. It also fills the Genie learning slot. It changes no threshold, tested row or scorer rule. Until seq finds 2.2 READY, 2.1 governs.
+- **Version 2.3:** The B3 driver wrote it on 2026-12-06 after task 4.7 found B2's Aura instance gone. It rebuilds arm N on a new instance from B2's commit, by the user's choice, under seq's six conditions. It records how the snapshot check works, by seq's C1 and C2, and folds in seq's N1 wording on the pool hash. It changes no threshold, tested row or scorer rule. Until seq finds 2.3 READY, 2.2 governs.
 - **Before the hash:** A toq ruling or a user decision before the hash lands as version 2.x, with its reason in the audit log.
 - **The hash:** When every slot is filled, the lead hashes this file before the first scored run. After that run, nothing in the tested family changes. A later version marks each changed row as exploratory, logs its reason in the audit log and is never an edit in place. The results under this version stay the reported ones.
 
@@ -30,9 +31,9 @@ No layer changes in B3, because any change is tuning, and tuning is in B4.
 | W | B2's arm W tools: the raw schema and `run_sql` |
 | K | W's tools, plus K's knowledge text in the prompt |
 | D | B2's Databricks layer as deployed: B2's arm D tools and B2's Genie space, with no `uc_get_context` and no knowledge-gap fix |
-| N | B2's Neo4j layer as deployed, with no fix |
+| N | B2's Neo4j layer, rebuilt from B2's commit on a new Aura instance, with no fix. Version 2.3 gives the reason |
 
-- **Snapshot check:** Each run records its layer snapshot. Before the first scored run, a live step with its own go checks that D's and N's snapshots equal B2's, and that B2's Genie space and warehouse still exist. A mismatch stops the batch and never relabels it. Nothing redeploys either layer from the check to the end of the batch.
+- **Snapshot check:** Each run records its layer snapshot where the runner writes one, as version 2.3 says. Before the first scored run, a live step with its own go checks that D's and N's snapshots equal B2's, and that B2's Genie space and warehouse still exist. A mismatch stops the batch and never relabels it. Nothing redeploys either layer from the check to the end of the batch.
 - **K's text:** K's text is the YAML from the knowledge commit B2's layers were deployed from, plus `reference/*.json`. It leaves out `KNOWLEDGE_OPEN_GAPS`, the items B2's layers do not serve, and keeps `prior_decisions`, which D and N serve. The diff from B2's final commit to the batch tag must touch only hidden keys. The lead repeats that check at the batch tag.
 
 ## Calibration
@@ -144,6 +145,22 @@ These four come from seq's pool rulings. They are descriptive rows outside the t
 - **Repeated dev needs:** `PQ12`, `PQ21`, `PQ52` and `PQ68` repeat a dev need that W answered correctly, each on another pack, brand or channel. The report gives W's result on these four beside its result on the other 86.
 - **`w_answerable`:** The tag is the author's prior. It was checked against dev evidence only for `PQ10`, `PQ12`, `PQ19`, `PQ21`, `PQ26`, `PQ27`, `PQ28` and `PQ30`. The report treats it as a prior, not a measured split.
 
+## Changes in version 2.3
+
+Version 2.3 records these changes, made on 2026-12-06 after task 4.7. The audit log entry for version 2.3 gives each reason, and `docs/b3/steps.md` gives the detail.
+
+- **B2's Aura instance is gone:** Task 4.7 found that the host of B2's scored Aura instance no longer resolves, and the user confirmed that the instance is gone. B2's last export of that graph, at C-3, has sha256 `7a1434a6e6dfa0e63b96b60579a1ba1d16ad8e5c9991d7bcf58608cee359ec6a`. No later B2 step reset Aura.
+- **The rebuild:** By the user's choice, the driver rebuilds N on a new Aura instance, Professional, created 2026-12-06. These six conditions from seq apply:
+  1. This entry changes the N row to "rebuilt from B2's commit on a new instance".
+  2. The rebuild runs `scripts/live/reset_aura.py`, the same path as B2's C-3, on the layer as committed. `semantic/neo4j` and the knowledge folder are unchanged from `7171d031`, except the hidden key that K's check covers.
+  3. The equality test is the reset's export hash, by the same export code. It must equal `7a1434a6`. A mismatch drops N from B3, which removes A2, A4 and A6 from the tested family. It never relabels the rebuilt graph as B2's.
+  4. The run manifest records the new instance's Neo4j server version. B2 did not record its version, so the report gives the new one and says that B2's is unknown.
+  5. No query other than the reset's own load and export runs on the new instance before the export check passes. The one exception is the identity read that B2's C-3 also used: one read-only `CALL db.info() YIELD id` before the reset. It writes the id, unprinted, to the fixed file that `reset_aura.py` reads, as B2's operator did.
+  6. The report discloses the rebuild beside A2, A4 and A6.
+- **What B2 recorded, seq's C1:** B2's run records hold `layer_snapshot` as `none` for every arm. So D's equality with B2 rests on two facts: the diff of `semantic/databricks` from `7171d031` is empty, and the live Genie content check gives output hash `4ea2fad6`, the same as B2's.
+- **What B3 records, seq's C2:** The runner writes a real `layer_snapshot` only for D, from the local compile's `snapshot.json`, and the knowledge text hash for K. N's runs record `none`. So for N, "each run records its layer snapshot" does not hold, and N's identity rests on the export check alone.
+- **The local compile:** D's records read `snapshot.json` from the local offline compile. Before the tag, that compile must run from the unchanged layer and give `sha256:3e1b802b…`. It did on 2026-12-06, with no deploy.
+
 ## Run manifest
 
 Each slot is filled by its rule and written here and in the run manifest file.
@@ -151,12 +168,13 @@ Each slot is filled by its rule and written here and in the run manifest file.
 | Slot | When | State |
 |---|---|---|
 | Calibration result: set hash, misses per group and pooled, miss check fix and drop counts, brief changes | Each calibration round | Round 1, `KQ01` to `KQ30`, filled 2026-12-06: the `run/` hash after the miss check is `6438868b...0a0e`. W missed 8 of 30, so s = 0.267, a first miss: raw-schema 4 of 10, Databricks 3 of 10 and Graph 1 of 10, a weak group. The miss check fixed 4 fact prompts and withdrew 1 fix, with 0 key fixes and 0 drops. The round 2 brief, `kq-4.md`, aims harder with Graph first and adds the pack and range fact rules. Round 2, `KQ31` to `KQ60`, filled 2026-12-06: the `run/` hash after the miss check is `4725d307...ec8d`, unchanged from the run. W missed 6 of 30, so s = 0.20, a second miss: Databricks 3 of 10, Graph 2 of 10 and raw-schema 1 of 10, so Graph and raw-schema are weak groups. seq's miss check, `seq-b3-2-cal2-miss-check.md` with sha256 `a3b7944d...5454`, made 0 prompt fixes, 0 key fixes and 0 drops. Round 2 had no 3- or 4-hop question, because the author's budget ran out, so its s leans low. Under the user's 2026-12-06 ruling the pool is written anyway. Its brief, `pq-1.md`, aims harder for the weak groups, keeps round 1's 3- and 4-hop share and adds the national drug code wording rule |
-| Pool hash, count and skill mix, the hash covering the groups | Pool freeze | Filled 2026-12-06 at the freeze: the `run/` hash, `holdout_sha256`, is `e97d495f1b03395756f34fd60cb567be1f40b2c9e7798211ef80ba18f5724165`. It covers `scored.yaml` and the 150 schema copies, which hold each question's skill group. `scored.yaml` alone is `10dc44d04757b2a2011ed51fc5b02b75904399437fb05152a9f29a08c455df19`. The pool holds 90 questions, `PQ01` to `PQ90`, with 0 drops: raw-schema 30, Databricks 30 and Graph 30. Skill tags: raw-schema C6 1, S3 16, S4 2, S5 7 and S6 4. Databricks C4 3, S2 6 and S3 21. Graph C1 8, C2 20 and C5 2. Roles: MARKET_ACCESS 45, SUPPLY_PLANNER 25, FIELD_SALES 17 and COMP_ANALYST 3. The id draw hash `34ea6c35` checks out |
+| Pool hash, count and skill mix, the hash covering the groups | Pool freeze | Filled 2026-12-06 at the freeze: the `run/` hash, `holdout_sha256`, is `e97d495f1b03395756f34fd60cb567be1f40b2c9e7798211ef80ba18f5724165`. It covers `dev.yaml`, `scored.yaml` and the 150 schema copies, which hold each question's skill group. `scored.yaml` alone is `10dc44d04757b2a2011ed51fc5b02b75904399437fb05152a9f29a08c455df19`. The pool holds 90 questions, `PQ01` to `PQ90`, with 0 drops: raw-schema 30, Databricks 30 and Graph 30. Skill tags: raw-schema C6 1, S3 16, S4 2, S5 7 and S6 4. Databricks C4 3, S2 6 and S3 21. Graph C1 8, C2 20 and C5 2. Roles: MARKET_ACCESS 45, SUPPLY_PLANNER 25, FIELD_SALES 17 and COMP_ANALYST 3. The id draw hash `34ea6c35` checks out |
 | Rechecked detectable gaps at the frozen n | Pool freeze | Filled 2026-12-06: n is 90, as planned, so the gaps are unchanged. At 3.48 times the spread over the square root of 90, they are 0.083 at 0.226, 0.085 at 0.232, 0.119 at 0.324, 0.103 at 0.28 and 0.165 at 0.45 |
 | Knowledge commit and the hidden keys check | Batch tag | Pre-checked at 2026-11-30T16:43Z: the diff from `7171d031` touches only `auditor_flags`, a hidden key. Repeated at the tag |
 | K text hash and size | Batch tag | Open. `manifest.py` writes `knowledge_chars` and `knowledge_snapshot` |
 | `KNOWLEDGE_OPEN_GAPS` against `docs/b3/b2-diagnosis.md` | Once | Done at 2026-11-30T16:43Z: the 8 patterns match the diagnosis's open gaps |
-| Snapshot check result | Before the first scored run | Open, a live step |
+| Snapshot check result | Before the first scored run | D filled 2026-12-06 by task 4.7: the layer diff from `7171d031` is empty, the local compile gives `3e1b802b`, the live Genie content check gives `4ea2fad6` as in B2, and the bench warehouse exists. seq agreed. N open: the rebuilt graph's export hash must equal `7a1434a6` |
+| Neo4j server version | Before the first scored run | Open. The new instance's version. B2's is unknown |
 | Genie space ID | Before the first scored run | Open. The ID of B2's space as deployed, pinned in the run manifest file only |
 | Genie learning check result | Before the batch tag | Filled 2026-12-06 by task 4.6, a docs read: "no". Genie learns only from an author's actions, and every bench caller holds CAN_RUN. seq agreed. No space is redeployed |
 | Run order seed and warehouse result cache setting | Batch tag | Open |
