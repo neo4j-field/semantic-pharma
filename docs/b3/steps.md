@@ -304,3 +304,14 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
 - **Guard:** A probe of the live guard shows that the lead tree may run the planned command.
 - **Builder:** One headless builder run, with a $15 cap and a 3600 s timeout. It runs at the same time as the 2.4 author run and touches nothing sealed.
 - **Next:** seq checks the script before its first run.
+
+### Task 3.2, the similarity check. Builder report and seq's check, 2026-12-06.
+
+- **Builder:** rc 0, $1.53, 0 denied calls. Tip `cf6617f2` on `op/b3-similarity-check`, base `51ba1af2`. It adds 375 lines: the script is about 178 and its 14 tests about 197. The brief estimated 230 lines. The lead accepted the size, because 375 is under the 400-line review limit. The fast check is CLEAN and full mypy is clean. The builder's four extra choices stand: the `b2:` id prefix, `.yaml` files only, exit 2 on an empty B2 folder, and one line per flagged pool pair.
+- **CI run 47617498949:** All five test shards passed. The Checks job failed only at the scope fence, because the brief is on local `b3` and `origin/b3` is 45 commits behind. Pushing `b3` is the user's, so the lead records the shards plus the local CLEAN fence as the evidence. The builder's push carried the local `b3` commits to origin as ancestors of its branch. See item 12.
+- **seq:** PASS for the dev-only run. Its findings:
+  - M1, a MUST before any pool run: one shared 6-word shingle flags far too often. Date windows and the required pack phrase put 14% of dev pairs over that line.
+  - S1: add each question's highest shingle count to its line.
+  - S2: decision fields must not be empty.
+- **Fold-in round 1, sent:** It adds `COMMON_IN` (3) and `SHINGLE_LINE` (2), both provisional and pinned by tests. Shingles held by `COMMON_IN` or more texts of B2 plus dev are dropped before every shingle count. The common set never comes from the pool. The whole-text decision check stays as it is. It also adds `maxsh` to each line and `min_length=1` on the decision fields. The lead made the scope call on brief rule 6. seq agreed and added three test notes.
+- **Next:** the dev run on the fold-in tip after the 2.4 gates pass, then seq's review, then the line fold-in, then the pool run.
