@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -37,17 +37,27 @@ class QueryResult:
 
 
 class SqlBackend(Protocol):
+    """Runs one statement. ``parameters`` are the values of the statement's
+    ``:name`` markers. A backend sends them beside the text and never writes a
+    value into it (B3 tool contract revision 3.1, P5 and P6 binding)."""
+
     platform: Platform
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult: ...
 
 
 class DbApiCursor(Protocol):
     description: Any
 
-    def execute(self, operation: str) -> Any: ...
+    def execute(self, operation: str, parameters: object = None, /) -> Any: ...
 
     def fetchmany(self, size: int) -> list[Any]: ...
 
@@ -60,9 +70,19 @@ class DbApiConnection(Protocol):
     def close(self) -> None: ...
 
 
-def fetch_limited(cursor: DbApiCursor, sql: str, max_rows: int) -> QueryResult:
-    """Execute and fetch at most max_rows rows; flag truncation."""
-    cursor.execute(sql)
+def fetch_limited(
+    cursor: DbApiCursor,
+    sql: str,
+    max_rows: int,
+    *,
+    parameters: Mapping[str, object] | None = None,
+) -> QueryResult:
+    """Execute and fetch at most max_rows rows; flag truncation. ``parameters``
+    go to the cursor beside the text, as the DB-API named-parameter dict."""
+    if parameters is None:
+        cursor.execute(sql)
+    else:
+        cursor.execute(sql, dict(parameters))
     columns = [col[0] for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
     kept, truncated = trim_rows(fetched, max_rows)
@@ -124,12 +144,18 @@ class DbApiBackend:
         return SqlExecutionError(error_text(exc))
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
         conn = self._connection(principal, timeout_s)
         try:
             with contextlib.closing(conn.cursor()) as cursor:
-                return fetch_limited(cursor, sql, max_rows)
+                return fetch_limited(cursor, sql, max_rows, parameters=parameters)
         except self.driver_errors as exc:
             if isinstance(exc, self.connection_errors) or is_infra_failure(exc):
                 self._drop(principal)

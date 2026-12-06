@@ -54,10 +54,13 @@ def choose_paths(start: str, end: str, paths: Sequence[Row]) -> tuple[list[Row],
     """The paths the P4 rule picks, and whether they form a chain.
 
     Every direct path, sorted by name. Else the chain of 2 or 3 paths with the
-    fewest paths, and on a tie the smallest tuple of path names. Raises
-    ``NoJoinPathError`` when there is neither.
+    fewest paths, and on a tie the smallest tuple of path names. Names sort by
+    code point, and a chain never uses a path twice. Raises ``NoJoinPathError``
+    when there is neither, or when ``start`` and ``end`` fold to the same name.
     """
     start, end = _fold(start), _fold(end)
+    if start == end:
+        raise NoJoinPathError(NO_JOIN_PATH)
     ordered = sorted(paths, key=lambda p: p["name"])
     direct = [p for p in ordered if _direct(start, end, p)]
     if direct:

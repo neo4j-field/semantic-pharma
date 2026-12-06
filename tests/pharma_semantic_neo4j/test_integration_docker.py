@@ -37,7 +37,7 @@ from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
-from pharma_semantic.neo4j.tool_warehouse import TypedNull, Warehouse
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.tool_contract import Platform
@@ -325,9 +325,7 @@ def test_join_describe_and_certified_statements(
     assert out.error is None
     text = {q.name: q.text for q in load_certified()}["trace_supply_exposure"]
     assert runner.calls == [("sp-test-supply-planner", text)]
-    assert runner.parameters == [
-        {"supplier_id": "S-104", "material_id": TypedNull("STRING")}
-    ]
+    assert runner.parameters == [{"supplier_id": "S-104", "material_id": None}]
 
 
 def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:

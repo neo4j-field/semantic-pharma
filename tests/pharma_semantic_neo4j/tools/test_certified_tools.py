@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.neo4j.tool_warehouse import TypedNull, Warehouse
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import CERTIFIED_DIR, load_certified
 from pharma_semantic.shared.tool_contract import (
@@ -105,14 +105,12 @@ def test_node_text_equals_the_shared_sql(plan: LoadPlan) -> None:
 
 
 def test_trace_supply_exposure_runs_the_text_with_named_parameters() -> None:
-    """A missing optional input is a NULL parameter of its declared type."""
+    """A missing optional input is a None parameter, as lane B sends arm D's."""
     runner = FakeRunner()
     out = call("trace_supply_exposure", {"supplier_id": "SUP-1"}, runner)
     want = TEXT["trace_supply_exposure"]
     assert runner.calls == [(want, Principal(), ROW_LIMIT, TIMEOUT_S)]
-    assert runner.parameters == [
-        {"supplier_id": "SUP-1", "material_id": TypedNull("STRING")}
-    ]
+    assert runner.parameters == [{"supplier_id": "SUP-1", "material_id": None}]
     assert out.error is None
     assert out.result == {
         "certified_query": "trace_supply_exposure",
@@ -160,7 +158,7 @@ def test_physical_names_map_in_the_text_never_in_a_value(
     want = TEXT["trace_supply_exposure"].replace("pharma_demo.", "pilot_data.")
     assert "pilot_data.core.product" in want
     assert [c[0] for c in runner.calls] == [want] and out.result["sql"] == want
-    assert runner.parameters[0] == args | {"material_id": TypedNull("STRING")}
+    assert runner.parameters[0] == args | {"material_id": None}
 
 
 def test_shortest_bom_path_passes_both_inputs() -> None:

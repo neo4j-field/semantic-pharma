@@ -1,16 +1,22 @@
-"""The three arm N tools over the knowledge layer, built to contract C3.
+"""The arm N tools over the knowledge layer, built to contract C3 and the B3
+tool contract, docs/b3/tool-contract.md.
 
 Each tool takes the JSON input object as a dict and returns a ``ToolResult``.
-The tools read only the graph, so ``meta.platform`` is ``None`` and ``meta.sql``
-stays empty. Bad input and graph errors come back as ``ToolResult.error``.
+Bad input and graph errors come back as ``ToolResult.error``.
 
-The graph holds metadata only. ``get_reference`` returns an imported set's rows,
-and for a warehouse set the source table, key, fields and join to query it with.
-``get_context`` returns the text of each certified query that reads a context
-table, for the agent to bind and run.
+``registry`` holds the tools that read only the graph: get_context,
+get_reference, check_policy, join_path (P4) and describe_object (P2). Their
+``meta.platform`` is ``None`` and ``meta.sql`` stays empty. The graph holds
+metadata only. ``get_reference`` returns an imported set's rows, and for a
+warehouse set the source table, key, fields and join to query it with.
 
-The Cypher lives in ``semantic/neo4j/tools.cypher``. Python only ranks concepts
-and prior decisions and applies the policy effects to the rows the graph returns.
+``warehouse_registry`` holds trace_supply_exposure (P5) and shortest_bom_path
+(P6). Each reads its certified query text from the graph and runs it on the
+warehouse with the inputs as named parameters, as the caller's principal.
+
+The Cypher lives in ``semantic/neo4j/tools.cypher``. Python ranks concepts and
+prior decisions, applies the policy effects, picks join paths and shapes the
+rows the graph returns.
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolResult,
     trim_rows,
 )
+from pharma_settings.resources import ResourceNames
 
 from .tool_context import (
     concept_entry,
@@ -53,7 +60,7 @@ from .tool_policy import (
     normalize_table_name,
     purpose_categories,
 )
-from .tool_warehouse import Context, Warehouse, bind
+from .tool_warehouse import Context, Input, Warehouse, schema_inputs
 
 Tool = Callable[[Mapping[str, Any]], ToolResult]
 WarehouseTool = Callable[[Mapping[str, Any], Context], ToolResult]
@@ -93,15 +100,16 @@ def _focus(args: Mapping[str, Any]) -> list[str]:
     raise ToolInputError("input 'focus' must be a list of strings")
 
 
-def _inputs(
-    args: Mapping[str, Any], inputs: list[str], optional: frozenset[str]
+def _parameters(
+    args: Mapping[str, Any], inputs: tuple[Input, ...]
 ) -> dict[str, str | None]:
-    """The value of each certified query input, ``None`` for a missing optional one."""
+    """The named parameter of each certified query input, ``None`` for a missing
+    optional one. A missing or empty required input is an error."""
     if not isinstance(args, Mapping):
         raise ToolInputError("tool input must be a JSON object")
-    if extra := sorted(set(args) - set(inputs)):
+    if extra := sorted(set(args) - {i.name for i in inputs}):
         raise ToolInputError(f"unknown input fields: {', '.join(extra)}")
-    return {n: _text(args, n, required=n not in optional) for n in inputs}
+    return {i.name: _text(args, i.name, required=i.required) for i in inputs}
 
 
 class NeoTools:
@@ -326,6 +334,8 @@ class NeoTools:
     def _describe_object(self, args: Mapping[str, Any]) -> dict[str, Any]:
         obj = _text(args, "object")
         assert obj is not None
+        if not (obj := obj.strip(INPUT_WHITESPACE)):
+            raise ToolInputError("missing required input 'object'")
         rows = self._read("describe_object", objectName=obj)
         return object_description(obj, rows[0] if rows else None)
 
@@ -334,12 +344,10 @@ class NeoTools:
     def trace_supply_exposure(
         self, args: Mapping[str, Any], ctx: Context
     ) -> ToolResult:
-        return self._certified(
-            "trace_supply_exposure", frozenset({"material_id"}), args, ctx
-        )
+        return self._certified("trace_supply_exposure", args, ctx)
 
     def shortest_bom_path(self, args: Mapping[str, Any], ctx: Context) -> ToolResult:
-        return self._certified("shortest_bom_path", frozenset(), args, ctx)
+        return self._certified("shortest_bom_path", args, ctx)
 
     def _certified_node(self, name: str) -> Row:
         rows = self._read("certified_query", queryName=name)
@@ -348,14 +356,11 @@ class NeoTools:
         return rows[0]
 
     def _certified(
-        self,
-        name: str,
-        optional: frozenset[str],
-        args: Mapping[str, Any],
-        ctx: Context,
+        self, name: str, args: Mapping[str, Any], ctx: Context
     ) -> ToolResult:
-        """Bind the inputs into the query's node text and run it on the warehouse.
-        The graph holds no supply rows, so there is no graph walk."""
+        """Run the query's node text on the warehouse with the inputs as named
+        parameters. Physical names are mapped in the text, whose ``:name``
+        markers stay. The graph holds no supply rows, so there is no graph walk."""
         started = time.perf_counter()
         meta = ToolMeta(platform=Platform.DATABRICKS)
         if self._warehouse is None:
@@ -367,9 +372,13 @@ class NeoTools:
             *self._warehouse.error_types,
         )
         try:
+            inputs = schema_inputs(name)
+            parameters = _parameters(args, inputs)
             node = self._certified_node(name)
-            sql = bind(node["text"], _inputs(args, node["inputs"], optional))
-            out = self._warehouse.run(sql, ctx, meta)
+            if set(node["inputs"]) != {i.name for i in inputs}:
+                raise ToolInputError(f"{name}: its inputs differ from its schema")
+            sql = ResourceNames.from_env().physical(node["text"])
+            out = self._warehouse.run(sql, parameters, ctx, meta)
         except errors as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))

@@ -1,27 +1,23 @@
 """Named parameters through the SQL backends: contract revision 3.1, P5 and P6.
 
 A backend sends each value beside the statement, never inside its text. Steps
-line "Named parameters, who builds" adds the keyword to the backends.
+lines "Named parameters, who builds" and "Lane B 3.1 commits" add the keyword to
+the backends and to GuardedExecutor. Values are ``str | None``, as lane B sends.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from pharma_eval.agent.arm_adapters import GuardedExecutor
 from pharma_eval.agent.config import Principal
 from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.sql_backends import (
-    DbApiBackend,
-    databricks_parameters,
-    fetch_limited,
-)
-from pharma_semantic.neo4j.tool_warehouse import TypedNull
+from pharma_eval.agent.sql_backends import DbApiBackend, fetch_limited
 from pharma_semantic.shared.tool_contract import Platform
 
 SQL = "SELECT :a AS a, :b AS b"
-VALUES: dict[str, object] = {"a": "\\' OR 1=1 --", "b": TypedNull("STRING")}
+VALUES: dict[str, object] = {"a": "\\' OR 1=1 --", "b": None}
 
 
 @dataclass
@@ -53,40 +49,24 @@ class Connection:
 
 def test_fetch_limited_sends_the_parameters_beside_the_text() -> None:
     cursor = Cursor()
-    fetch_limited(cursor, SQL, 5, {"a": "x"})
+    fetch_limited(cursor, SQL, 5, parameters=VALUES)
     fetch_limited(cursor, SQL, 5)
-    assert cursor.calls == [(SQL, {"a": "x"}), (SQL,)]
+    assert cursor.calls == [(SQL, VALUES), (SQL,)]
 
 
-def test_the_db_api_backend_prepares_the_parameters_for_its_driver(
+def test_the_db_api_backend_passes_the_parameters_to_the_cursor(
     principal: Principal,
 ) -> None:
     conn = Connection()
-    prepared: list[Mapping[str, object]] = []
-
-    def prepare(values: Mapping[str, object]) -> list[str]:
-        prepared.append(values)
-        return ["prepared"]
-
     backend = DbApiBackend(
         platform=Platform.DATABRICKS,
         connect=lambda principal, timeout_s: conn,
         driver_errors=(RuntimeError,),
-        prepare_parameters=prepare,
     )
     out = backend.execute(SQL, principal, 5, 10, parameters=VALUES)
     backend.execute(SQL, principal, 5, 10)
-    assert prepared == [VALUES]
-    assert [c.calls for c in conn.cursors] == [[(SQL, ["prepared"])], [(SQL,)]]
+    assert [c.calls for c in conn.cursors] == [[(SQL, VALUES)], [(SQL,)]]
     assert out.rows == [["x"]]
-
-
-def test_databricks_parameters_are_named_and_typed() -> None:
-    """A typed NULL goes as a NULL of its type, not the connector's VOID."""
-    sent = [p.as_tspark_param(named=True) for p in databricks_parameters(VALUES)]
-    assert [(p.name, p.type) for p in sent] == [("a", "STRING"), ("b", "STRING")]
-    assert sent[0].value.stringValue == "\\' OR 1=1 --"
-    assert sent[1].value is None
 
 
 def test_the_fake_backend_records_the_parameters_and_leaves_the_text(
@@ -94,5 +74,18 @@ def test_the_fake_backend_records_the_parameters_and_leaves_the_text(
 ) -> None:
     backend = FakeSqlBackend(Platform.DATABRICKS)
     backend.execute(SQL, principal, 5, 10, parameters=VALUES)
-    assert backend.calls == [(principal.name, SQL)]
-    assert backend.parameters == [VALUES]
+    backend.execute(SQL, principal, 5, 10)
+    assert backend.calls == [(principal.name, SQL)] * 2
+    assert backend.parameters == [VALUES, None]
+
+
+def test_the_guarded_executor_passes_the_parameters_through_unchanged(
+    principal: Principal,
+) -> None:
+    backend = FakeSqlBackend(Platform.DATABRICKS)
+    guarded = GuardedExecutor(backend)
+    guarded.execute(SQL, principal, 5, 10, parameters=VALUES)
+    guarded.execute(SQL, principal, 5, 10)
+    assert backend.calls == [(principal.name, SQL)] * 2
+    assert backend.parameters == [VALUES, None]
+    assert backend.parameters[0] is VALUES

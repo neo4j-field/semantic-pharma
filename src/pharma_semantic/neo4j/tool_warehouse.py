@@ -1,9 +1,14 @@
-"""The warehouse runner arm N's data tools are given, and input binding.
+"""The warehouse runner arm N's data tools are given, and their inputs.
 
-The graph holds no warehouse rows. A tool that returns data binds its inputs
-into SQL and runs it on the bench warehouse with the runner the harness passes
-in, the one ``run_sql`` uses. The runner has the shape of the harness
-``SqlBackend``, so this package imports nothing from the harness.
+The graph holds no warehouse rows. A tool that returns data runs its certified
+query text on the bench warehouse with the runner the harness passes in, the one
+``run_sql`` uses. The runner has the shape of the harness ``SqlBackend``, so
+this package imports nothing from the harness.
+
+No input is ever written into SQL text (contract revision 3.1, P5 and P6
+binding). The text keeps its ``:name`` markers and the inputs go to the runner
+as named parameters: each a ``str``, or ``None`` for a missing optional input,
+as lane B sends arm D's. Every input the shared input schema declares is a string.
 """
 
 from __future__ import annotations
@@ -12,16 +17,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from sqlglot import exp
-
 from pharma_semantic.shared.tool_contract import (
+    ARM_D_FIXED_TOOL_SCHEMAS,
+    ARM_N_TOOL_SCHEMAS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
     StatementStamp,
     ToolMeta,
 )
-from pharma_settings.resources import ResourceNames
 
 
 class QueryRows(Protocol):
@@ -41,6 +45,8 @@ class Runner(Protocol):
         principal: Any,  # noqa: ANN401
         max_rows: int,
         timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryRows: ...
 
 
@@ -57,18 +63,52 @@ class Context(Protocol):
 
 
 @dataclass(frozen=True)
+class Input:
+    """One certified query input, as the shared input schema declares it."""
+
+    name: str
+    required: bool
+
+
+def schema_inputs(tool: str) -> tuple[Input, ...]:
+    """The inputs of ``tool`` in the shared input schema, in schema order. Arm D's
+    ``uc_<tool>`` schema serves a tool arm N's schema table does not list, as
+    ``databricks/tools.py`` reads it. Raises ``TypeError`` for an input that is
+    not a string, since no parameter form is settled for one."""
+    schema = (
+        ARM_N_TOOL_SCHEMAS.get(tool) or ARM_D_FIXED_TOOL_SCHEMAS[f"uc_{tool}"]
+    ).input_schema
+    required = set(schema["required"])
+    inputs = []
+    for name, prop in schema["properties"].items():
+        if prop.get("type") != "string":
+            raise TypeError(f"{tool}: input {name!r} is not a string")
+        inputs.append(Input(name, name in required))
+    return tuple(inputs)
+
+
+@dataclass(frozen=True)
 class Warehouse:
     """A runner and the exception types it raises for a failed statement."""
 
     runner: Runner
     error_types: tuple[type[Exception], ...] = ()
 
-    def run(self, sql: str, ctx: Context, meta: ToolMeta) -> QueryRows:
-        """Run one statement as the caller's principal and stamp it in ``meta``.
-        A failed statement is stamped, then its error is raised again."""
+    def run(
+        self,
+        sql: str,
+        parameters: Mapping[str, str | None],
+        ctx: Context,
+        meta: ToolMeta,
+    ) -> QueryRows:
+        """Run one statement with its named parameters as the caller's principal
+        and stamp it in ``meta``. A failed statement is stamped, then its error
+        is raised again."""
         stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
         try:
-            out = self.runner.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+            out = self.runner.execute(
+                sql, ctx.principal, ROW_LIMIT, TIMEOUT_S, parameters=parameters
+            )
         except self.error_types as exc:
             meta.sql.append(stamp.failed(str(exc)))
             raise
@@ -76,19 +116,3 @@ class Warehouse:
         meta.truncated = meta.truncated or out.truncated
         meta.sql.append(stamp.ok(len(out.rows)))
         return out
-
-
-def literal(value: str | None) -> str:
-    """A Databricks SQL literal for a validated input value."""
-    if value is None:
-        return "NULL"
-    return exp.Literal.string(value).sql(dialect="databricks")
-
-
-def bind(text: str, values: Mapping[str, str | None]) -> str:
-    """``text`` with each ``:<input>`` marker replaced by its value's literal and
-    the catalog names resolved for this deployment. Longest name first, so no
-    input rewrites the start of a longer one."""
-    for name in sorted(values, key=len, reverse=True):
-        text = text.replace(f":{name}", literal(values[name]))
-    return ResourceNames.from_env().physical(text)

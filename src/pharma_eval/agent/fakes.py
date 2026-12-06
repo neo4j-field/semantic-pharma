@@ -31,11 +31,20 @@ class FakeSqlBackend:
     responder: Callable[[str], QueryResult] | None = None
     fail_with: str | None = None
     calls: list[tuple[str, str]] = field(default_factory=list)
+    parameters: list[Mapping[str, object] | None] = field(default_factory=list)
 
     def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Principal,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryResult:
+        """Records the text and the parameters apart. It never binds a value."""
         self.calls.append((principal.name, sql))
+        self.parameters.append(parameters)
         if self.fail_with is not None:
             raise SqlExecutionError(self.fail_with)
         if self.responder is not None:
