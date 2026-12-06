@@ -29,6 +29,7 @@ tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_eval/test_supply_demo_fence.py
 src/pharma_eval/agent/sql_backends.py
 src/pharma_eval/agent/fakes.py
+src/pharma_eval/agent/arm_adapters.py
 ```
 
 - **Not yours:** `tool_contract.py`, `arms.yaml`, and everything under `src/pharma_eval/`, including `arm_adapters.py`. Lane E wires your new tools into `neo_tool`. Give the entry points in your report.
