@@ -238,6 +238,8 @@ class ArmConfig:
     arm: Arm
     prompt: str
     tools: tuple[ArmToolConfig, ...] = ()
+    base_tools: bool = True
+    """Whether the arm gets list_tables, describe_table and run_sql. G does not."""
 
 
 def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
@@ -252,7 +254,10 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
             ArmToolConfig(str(t["name"]), str(t["impl"]), t.get("mirrors"))
             for t in entry.get("tools") or ()
         )
-        arms[arm] = ArmConfig(arm=arm, prompt=str(entry["prompt"]), tools=tools)
+        base_tools = entry.get("base_tools", True)
+        if not isinstance(base_tools, bool):
+            raise ConfigError(f"arm {key} in {path}: base_tools must be true or false")
+        arms[arm] = ArmConfig(arm, str(entry["prompt"]), tools, base_tools)
     return arms
 
 
@@ -278,9 +283,9 @@ stops the run, so a new impl cannot skip the credential check."""
 
 
 def arm_services(arm: ArmConfig) -> frozenset[Service]:
-    """The services an arm's tools connect to: its base tools, which run on the
-    Databricks SQL warehouse, and its own tools."""
-    services = {Service.DATABRICKS_SQL}
+    """The services an arm's tools connect to: its base tools, if it has them,
+    which run on the Databricks SQL warehouse, and its own tools."""
+    services = {Service.DATABRICKS_SQL} if arm.base_tools else set()
     for tool in arm.tools:
         try:
             services |= TOOL_IMPL_SERVICES[tool.impl]

@@ -186,9 +186,7 @@ def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
     assert databricks.calls == [(ctx.principal.name, "SELECT 1")]
 
 
-def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
-    root: Path, ctx: ToolContext
-) -> None:
+def test_arms_w_n_and_d_get_the_fence(root: Path, ctx: ToolContext) -> None:
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     registries = _registries(arms, list(Arm), _base(), adapter.handler)
@@ -199,7 +197,7 @@ def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
     }
     assert errors[Arm.WAREHOUSE] is not None
     assert errors[Arm.NEO4J] is not None
-    assert errors[Arm.DATABRICKS] is None
+    assert errors[Arm.DATABRICKS] is not None
 
 
 def test_stub_returns_c3_error(ctx: ToolContext) -> None:

@@ -8,6 +8,8 @@ Changes from the original:
   reached through the one SQL tool, so the prompt no longer rules out a
   cross-database join.
 - No arm is gated, and every arm declines a restricted request.
+- Arm G has no SQL tool, so one sentence about genie_ask replaces the SQL tool
+  sentence and the read-only rule.
 - Arm N drops the sentence about saving answers to memory unless memory writes are
   turned on, so replicates cannot read each other's answers.
 
@@ -54,6 +56,22 @@ FINAL_ANSWER = """
 
 Final answer:
 Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions."""  # noqa: E501
+
+GENIE_PROMPT = "genie"
+# Arm G has no SQL tool, so its prompt swaps these two parts of the base text for
+# the contract's fixed sentence (contract M3).
+SQL_TOOL_SENTENCE = (
+    "The same SQL tool reaches both catalogs, so one query may join pharma_demo and "
+    "supply_demo tables.\n"
+)
+READ_ONLY_RULE = (
+    "- Queries are read-only, return at most {row_limit} rows and time out after "
+    "{timeout_s} seconds, so aggregate in SQL.\n"
+)
+GENIE_SENTENCE = (
+    "The genie_ask tool reaches both catalogs: Genie writes and runs the SQL and "
+    "returns at most {row_limit} rows.\n"
+)
 
 NEO4J_MEMORY_SENTENCE = (
     " Your answer is saved to the knowledge layer's memory automatically."
@@ -117,9 +135,16 @@ def _tool_paragraph(prompt_name: str, arms_config: Path) -> str:
         [arm] = [a for a in arms if a.prompt == prompt_name]
     except ValueError as exc:
         raise ValueError(f"unknown prompt {prompt_name!r}") from exc
-    shapes = dict(BASE_TOOL_SCHEMAS)
+    shapes = dict(BASE_TOOL_SCHEMAS) if arm.base_tools else {}
     shapes |= {t.name: tool_shape(t.name, t.mirrors) for t in arm.tools}
     return "\n".join(f"- {name}: {shape.description}" for name, shape in shapes.items())
+
+
+def _swap(text: str, old: str, new: str) -> str:
+    """text with its one copy of old replaced by new."""
+    if text.count(old) != 1:
+        raise ValueError(f"the base text must hold {old!r} once")
+    return text.replace(old, new)
 
 
 def system_prompt(
@@ -135,7 +160,11 @@ def system_prompt(
         tools += "\n" + NEO4J_MEMORY_SENTENCE.lstrip()
     if prompt_name == "knowledge":
         tools += KNOWLEDGE_HEADER + knowledge_text()
-    base = BASE_TEMPLATE.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)
+    template = BASE_TEMPLATE
+    if prompt_name == GENIE_PROMPT:
+        template = _swap(template, SQL_TOOL_SENTENCE, GENIE_SENTENCE)
+        template = _swap(template, READ_ONLY_RULE, "")
+    base = template.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)
     return ResourceNames.from_env().physical(base + tools + FINAL_ANSWER)
 
 

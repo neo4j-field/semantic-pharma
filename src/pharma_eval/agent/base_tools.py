@@ -10,8 +10,9 @@ contracts/tables.json, with the same comments on every arm. Arm D reads its rich
 UC comments through uc_describe and arm N reads curated text through its own layer
 tools. describe_table adds a few sample rows fetched through the run's principal.
 
-For arms W and N, run_sql also refuses a statement that reaches the semantic layer.
-The CLI gives those arms' base tools the fence from policies.yaml.
+For arms W, K, N and D, run_sql also refuses a statement that reaches the semantic
+layer. The CLI gives the arms that policies.yaml lists the fence, and build_registry
+gives it to arm D. Arm G has no base tools.
 """
 
 from __future__ import annotations
