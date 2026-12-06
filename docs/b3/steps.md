@@ -365,3 +365,17 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
   - Fold-in round 2 sets all three values and logs the reasons.
 - **seq's rule for a flagged pool pair:** If only the product, period or entity is swapped, it is a template sibling and stays, with a note. The same question with the same entities is replaced.
 - **Merge:** The branch merges only after a green CI run with the brief on `origin/b3`, which waits on item 12. Until then the lead runs the script from the builder worktree.
+
+### Task 2.4, checker run 6. Gates passed 2026-12-06.
+
+- **Run:** rc 0, $4.26 of the $7 cap, about 12.6 minutes. It had 2 denied calls, both Bash.
+- **Validator:** OK on the key checker's folder.
+- **Open-gap grep:** 452 files scanned, 0 ids matched.
+- **Hash diff:** 52 files added, 0 removed and 2 changed, all under `key-checker/`. The added files are the 13 keys, 26 SQL files for the same 13 ids, 13 probe files and one DuckDB log. The changed files are `reads.log` and `summary.yaml`. The key ids are exactly the 13 replacement ids.
+- **Read log:** Lines 330 to 372 name only the checker's own inbox, keys, SQL and probes, the data dictionary and the business spec. No line names the author's folder, B2, `b2-records/`, scratch, `review/` or `superseded-cal2/`.
+- **Next:** seq's replacement key compare, which also judges the `KQ43` and `KQ58` readings.
+
+### Task 3.2a, the pool validator. Builder restarted 2026-12-06.
+
+- **First brief stopped:** The brief at `eaa8e0ef` gave each skill group a fixed block of 30 pool ids. That breaks the `kq-4.md` rule that an id must not show the group. The lead stopped the builder after about 5 minutes, with no commit made, and removed its clean worktree and branch.
+- **New rule:** In a pool half, each skill group that holds any question must hold 30. The driver draws one random order of `PQ01` to `PQ90` and gives each author run its 30 ids, so the ids stay random. The freeze at 3.8 still checks all 90.
