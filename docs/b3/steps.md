@@ -499,3 +499,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Checks:** 231 validator tests pass. ruff and mypy are clean. On the real sealed folder, the fixed validator prints only the Graph count line, 12 of 30.
 - **Review:** seq AGREE. Merged into `b3` as `8cc92594` and pushed.
 - **Next:** The author view still holds the old validator. It is refreshed after Graph run 3 ends, with seq's check, and the resume note's validator section changes to match.
+
+### Task 3.4, Graph pool author run 3. Graph is done at 30 of 30, 2026-12-06.
+
+- **Run:** rc 0, $6.63 of the $7 cap, about 20.6 minutes, no denied calls.
+- **Gate:** `pool_gate.py after Graph` passed with 30 of 30 written and 12 at 3 or 4 hops, which meets the floor of 12. 110 files were added, 2 changed and 0 removed. 14 new `reads.log` lines all fall in the allowed folders.
+- **Validator in place:** The fixed validator, run with `--rerun` on the real folder, exits 0. All 90 questions pass: KQ01 to KQ60 and the 30 Graph questions.
+- **Driver checks:** All 97 PQ ref and hop queries transpile to Databricks, and the 15 Fabric-only ones also transpile to T-SQL. The author had skipped this check to save budget. The open-gap scan of 169 PQ files found no hit.
+- **Author flags for the review step:** two questions may test the same need on different measures. One question's wording may name a filter. One set question accepts national drug codes only. Three questions name a distribution center by region. One misreading lands just outside its tolerance. The question ids are in `$X/b3-3.4-graph3-out.json` for seq.
+- **Author view:** It was rebuilt with `scripts/b2/worktree.py author`. Only `scripts/b2/check_questions.py` changed, and it now matches `b3`.
+- **Resume note:** It returns to the in-place validator check. A `<START>` line lets it lead a group's first run as well as a resume.
+- **B3-3 spend:** $16.36 of the $60 cap, all on Graph. With $24 held for the key checker, $19.64 is left for author runs.

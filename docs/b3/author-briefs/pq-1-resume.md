@@ -1,10 +1,10 @@
 # Resume note for a pool author run
 
-Written 2026-12-06 by the B3 driver for step B3-3. The driver puts this note before `pq-1.md` in every pool run after a group's first. Where this note and `pq-1.md` differ, this note wins. The driver fills `<GROUP>` and `<DRAFTS>`. `<DRAFTS>` names the ids of the group that have SQL files but no question file, or says there are none. It holds no question text, keys or SQL.
+Written 2026-12-06 by the B3 driver for step B3-3. The driver puts this note before `pq-1.md` in every pool run from Graph run 2 on, a group's first run included. Where this note and `pq-1.md` differ, this note wins. The driver fills `<GROUP>`, `<START>` and `<DRAFTS>`. `<START>` reads "An earlier run for `<GROUP>` stopped before all 30 questions were written." on a resume, and "This is the first run for `<GROUP>`. The other groups' questions on disk are done, so do not change them." on a group's first run. `<DRAFTS>` names the ids of the group that have SQL files but no question file, or says there are none. It holds no question text, keys or SQL.
 
-## This run is a resume
+## Start from disk
 
-An earlier run for `<GROUP>` stopped before all 30 questions were written. Start from what is on disk in `<YOUR_FOLDER>`. Read `summary.yaml` and any plan file that the earlier run left in `explore/` for this group, then go on from there. Do not redo work that is on disk unless a self-check fails on it.
+<START> Start from what is on disk in `<YOUR_FOLDER>`. Read `summary.yaml` and any plan file that the earlier run left in `explore/` for this group, then go on from there. Do not redo work that is on disk unless a self-check fails on it.
 
 - **Drafts first:** Finish any id of your group that already has files in `author/` before you start a new one. <DRAFTS> Never delete or rename a file under `author/`.
 - **Exact read log:** Log each path exactly as you open it. If `summary.yaml` does not show both inbox files, `inbox/cal1-w-answers.yaml` and `inbox/cal2-w-answers.yaml`, as read, read them first.
