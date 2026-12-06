@@ -1,40 +1,34 @@
 # Brief: b3-pool-validator
 
-Branch `op/b3-pool-validator`. Track: B3 plan step 3.2a, so that the question validator accepts a pool folder that holds one skill group of 30. The lead wrote this brief on 2026-12-06.
+Branch `op/b3-pool-validator`. Track: B3 plan step 3.2a, so that the question validator accepts a pool folder that holds one skill group of 30. The lead wrote this brief on 2026-12-06 and revised it the same day, because the first version gave each group a fixed id block.
 
 ## Goal
 
-B3's pool, `PQ01` to `PQ90`, is written in three author runs, one per skill group, with 30 questions each. The validator, `scripts/b2/check_questions.py`, runs after each one. Today a PQ half is one round of 90, so after the first run it fails: the two groups not yet written each have 0 of 30.
+B3's pool, `PQ01` to `PQ90`, is written in three author runs, one per skill group, with 30 questions each. The driver draws one random order of the 90 ids and gives each run its 30, so an id never shows its group. The validator, `scripts/b2/check_questions.py`, runs after each run. Today a PQ half is one round of 90 that needs 30 per group, so after the first run it fails: the two groups not yet written each have 0 of 30.
 
-The KQ half already handles this. Each round of 30 ids is tallied on its own, and a round that holds no file is not tallied. The PQ half gets the same shape, with one skill group per block of 30 ids:
-
-| Ids | Skill group |
-|---|---|
-| `PQ01` to `PQ30` | `GROUPS[0]`, raw-schema |
-| `PQ31` to `PQ60` | `GROUPS[1]`, Graph |
-| `PQ61` to `PQ90` | `GROUPS[2]`, Databricks |
-
-This matches the group order the test helper `_b3q` already uses for PQ ids.
+The fix: in a PQ half, the skill group tally counts only the groups that hold any question. Each of those must hold 30. A group with no question is not tallied. The KQ half does not change.
 
 ## Acceptance rules
 
-1. **Blocks:** In a PQ half, each block of 30 ids is tallied on its own, as a KQ round is. A block that holds no question file is not tallied.
-2. **Block group:** Each question in a PQ block has that block's skill group. A question in the wrong group fails, and the line names its id.
-3. **Block count:** A PQ block that holds any file must hold 30 questions of its group. Dropped questions count, as now.
+1. **Groups present:** In a PQ half, each skill group that holds any question must hold 30 questions. Dropped questions count, as now.
+2. **Groups absent:** A skill group with no question in a PQ half gives no failure line.
+3. **Any ids:** A group's questions may have any ids from `PQ01` to `PQ90`, in any order. The id number never decides the group.
 4. **KQ unchanged:** The KQ half's rules and output lines do not change. Every existing KQ test passes unchanged.
 5. **Set and status:** The PQ `set: eval` rule and the `key_status: final` rule do not change.
-6. **Docstring:** The module docstring's B3 mix paragraph says how a PQ half is tallied by block.
+6. **Docstring:** The module docstring's B3 mix paragraph says that a PQ half tallies only the groups it holds.
 7. **Output shape:** A failure line keeps the form `<half>/: <rule>: needs <want>, has <got>`, with counts and ids only.
 
 ## Tests
 
 Put the edge cases in one table-driven test, next to `test_a_kq_second_round_has_ten_per_group_on_its_own`:
-- One block of 30, `PQ01` to `PQ30`, passes. So does `PQ31` to `PQ60` on its own, and two blocks together.
+- One group of 30 on scattered ids passes, for example every third id. So do two groups of 30.
 - All 90 pass, as today.
-- A block with 29 questions fails with one count line.
-- A question in a block with another block's group fails, and its id is named.
+- A group present with 29 questions fails with one count line, and the absent groups give none.
+- A group present with 31 questions fails with one count line.
 
-Change the expected lines of any existing PQ test only where the new block rule changes them, and say which in your report.
+The test helper `_b3q` sets a PQ question's group from its id number. Pass the group in the edit for these cases, so the test does not depend on that mapping.
+
+Change the expected lines of any existing PQ test only where the new rule changes them, and say which in your report.
 
 ## Paths
 
@@ -60,7 +54,7 @@ Touch no other file.
 - The fast check's diff line.
 - The four counts: fast check exit 3s, denied calls, fix rounds and `git merge b3` commits.
 
-size estimate: 90 changed lines, about 30 source and 60 test.
+size estimate: 70 changed lines, about 20 source and 50 test.
 
 ## Ratio
 
@@ -68,8 +62,8 @@ The 1.2 test ratio applies. If the honest tests need more than 1.2 test lines pe
 
 ## Rulings already made
 
-- **Block order:** The group order is `GROUPS`, as the table above gives. Do not change `GROUPS` or the `Group` type.
-- **No new option:** Add no flag or setting. The freeze at step 3.8 records the pool count, so a missing block shows there.
+- **Groups:** Do not change `GROUPS` or the `Group` type.
+- **No new option:** Add no flag or setting. The freeze at step 3.8 records the pool count and the skill mix, so a missing group shows there.
 - **Fold rule:** A small follow-up, such as a type fix or a test trim, folds into this branch.
 - **Merging b3:** Do not `git merge b3` unless the lead asks. `git fetch` is denied, so a merge always uses the local `b3` ref.
 
