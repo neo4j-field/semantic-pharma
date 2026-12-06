@@ -439,3 +439,9 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
   - Each group holds 30.
   - Each id's group matches the draw.
   - The draw still hashes to `34ea6c35...834c`.
+
+### The pool gate's reads check. Added 2026-12-06.
+
+- **What it checks:** After each pool author run, `pool_gate.py after` also reads the new lines of the author's `reads.log`. Every path in them must be in the author view or the question author's folder after `~` and `..` are resolved. A run that adds no line fails. This replaces the hand check from the earlier runs. seq asked for it and agreed after one fix, which resolves `..` in paths. The gate's sha256 is `f923ae4aa8fe5d6358a8dd4a9f90c935d31fcfecc932a9f0ce15dab070dad85c`.
+- **Known limit:** The author writes `reads.log`, not the guard. So the gate checks only what the author reports, and it cannot see a read that the author never logs.
+- **When a group is done:** A "PASS" with an "open" line means the group still needs a resume run. A group is done only when `after` passes with 30 of 30.
