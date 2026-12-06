@@ -68,7 +68,8 @@ def tool_shape(name: str, mirrors: str | None) -> ToolSchema:
 
 @dataclass
 class ArmDeps:
-    """What an arm's registry needs. genie is built only for arm D."""
+    """What an arm's registry needs: the base tools, and the Genie handler for an arm
+    with a genie tool."""
 
     base: BaseTools
     genie_handler: ToolHandler | None = None

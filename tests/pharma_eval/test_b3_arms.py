@@ -3,6 +3,7 @@ and identity, D's run_sql refusal and memory writes in the B3 plans."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ from pharma_eval.agent.prompts import (
     system_prompt,
 )
 from pharma_eval.agent.registry import ToolContext
-from pharma_eval.records import Arm
+from pharma_eval.records import Arm, Role
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     BASE_TOOLS,
@@ -119,7 +120,10 @@ def test_g_prompt_is_the_base_text_with_the_genie_sentence(g_yaml: Path) -> None
 def test_g_asks_genie_as_the_question_role_principal(
     g_config: ArmConfig, ctx: ToolContext
 ) -> None:
-    """Contract, Arm G identity: genie_ask signs in as the run's role principal."""
+    """Contract, Arm G identity: genie_ask signs in as the run's role principal.
+    The role differs from the ctx fixture's, so it must pass through."""
+    planner = Principal(Role.SUPPLY_PLANNER, "sp-test-supply-planner")
+    ctx = replace(ctx, role=Role.SUPPLY_PLANNER, principal=planner)
     signed_in: list[Principal] = []
 
     def client_for(principal: Principal) -> FakeGenieClient:
@@ -128,11 +132,11 @@ def test_g_asks_genie_as_the_question_role_principal(
 
     adapter = GenieAdapter("space", client_for, sleep=lambda s: None)
     registry = build_registry(g_config, ArmDeps(_base(), adapter.handler))
-    tool_input = {"question": "TRx by region?", "role": "FIELD_SALES"}
+    tool_input = {"question": "Open POs by supplier?", "role": "SUPPLY_PLANNER"}
     out = registry.dispatch("genie_ask", tool_input, ctx)
     assert out.error is None
-    assert signed_in == [ctx.principal]
-    assert [s.principal for s in out.meta.sql] == [ctx.principal.name]
+    assert signed_in == [planner]
+    assert [s.principal for s in out.meta.sql] == ["sp-test-supply-planner"]
 
 
 @pytest.mark.parametrize(
@@ -156,8 +160,9 @@ def test_d_run_sql_refuses_the_semantic_layer(sql: str, ctx: ToolContext) -> Non
 def test_b3_plans_leave_memory_writes_off() -> None:
     """Contract S4: no B3 plan turns memory writes on, and a plan cannot."""
     assert B3_PLANS
-    for path in B3_PLANS:
-        assert "memory_writes" not in path.read_text(), path.name
+    # Only file names reach a failure message: the plans hold pool ids.
+    writing = [path.name for path in B3_PLANS if "memory_writes" in path.read_text()]
+    assert writing == []
     assert "memory_writes" not in Plan.model_fields
     assert Plan.model_config.get("extra") == "forbid"
     assert NEO4J_MEMORY_SENTENCE.strip() not in system_prompt("neo4j")
