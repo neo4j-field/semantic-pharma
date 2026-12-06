@@ -296,3 +296,11 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
 - **seq:** AGREE. seq probed M1 and S1 on the patched guard.
 - **Nit for the 5.1 patch:** The guard's module docstring still names the batch plan as open. It should say the manifest only.
 - **For the user:** Item 3. Apply the patch with `operator-followups.sh approval` when no sealed run is going.
+
+### Task 3.2, the similarity check. Builder started 2026-12-06.
+
+- **Brief:** `briefs/similarity-check.md` at `5ee8450a`. The script is `scripts/b2/similarity.py`. It compares each pool question's `question` field with B2's questions, read from the `b2` ref, with the dev set `KQ01` to `KQ60`, with the other pool questions and with `prior_decisions.json`. It prints ids and numbers only.
+- **Ratio line:** `RATIO_LINE` starts at a provisional `0.6`. The lead sets it from the dev set's numbers against B2 and logs the reason.
+- **Guard:** A probe of the live guard shows that the lead tree may run the planned command.
+- **Builder:** One headless builder run, with a $15 cap and a 3600 s timeout. It runs at the same time as the 2.4 author run and touches nothing sealed.
+- **Next:** seq checks the script before its first run.
