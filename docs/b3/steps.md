@@ -561,3 +561,12 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Ambiguities:** 29 of the 30 keys record one or more. seq's key compare weighs them.
 - **Spend:** B3-3 is at $35.01 of $60.
 - **Run 8:** `run-8.yaml` lists the 30 Databricks ids, sha256 `f7cd57ec`. All 30 entries were kept unchanged. Run 8 started with the same prompt and a $10 cap. The checker's `reads.log` starts at line 421. Per seq, run 9's cap is $60 minus B3-3's spend after run 8, written here before launch.
+
+### 3.5 Run 7 key compare (2026-12-06)
+
+- **seq's compare:** `seq-b3-3.5-run7-compare.md`, sha256 `05a5cc80`. 30 of 30 keys are equal, with 0 key fixes, 3 tolerance fixes and 0 drops. The two sides split on `w_answerable` for 14 questions, author false and checker true. This is the same rule-against-data split as rounds 1 and 2, and the author's tag stands.
+- **Tolerance fixes:** A wrong reading the checker recorded fell inside the author's tolerance on three facts. The driver's script `b3-3.5-tolfix.py` changed only the tolerance line inside each named fact:
+  - `PQ21` `hi_decile_nrx_share`: abs 0.05 to abs 0.02
+  - `PQ42` `step_reject_pct`: abs 0.05 to abs 0.01
+  - `PQ84` `not_covered_pct`: abs 0.05 to abs 0.02
+- **Checks:** Only those three files changed in the author folder. The in-place validator with `--rerun` passes all 150.
