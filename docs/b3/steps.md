@@ -457,3 +457,18 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 
 - **Push:** The user's 12-06 ruling lets the driver push `b3`, so `b3` went to origin at `3b77251a`.
 - **CI:** The rerun of the failed job on `op/b3-similarity-check` at `ebd224e1`, run 47618573664, passed every job, the scope fence in Checks included. seq gives the 3.2 merge go on this result.
+
+### Tasks 2.7 and 2.8, round 2's miss check and result. Done 2026-12-06.
+
+- **Miss check:** seq's report is `seq-b3-2-cal2-miss-check.md` in the b3 scratch folder, sha256 `a3b7944d3178bbb289d8f1d99a2a3b1908250f75e939d37aaf37f03d35a05454`. It checked the packet at sha256 `f1655cef`. All 6 misses stand, with 0 prompt fixes, 0 key fixes, 0 drops and no rescore.
+  - `KQ33`, `KQ41` and `KQ42`: W took the misreading that the author recorded. The ratified definitions settle the reading.
+  - `KQ36`: The key follows the ratified definition.
+  - `KQ37`: W broke a governance policy.
+  - `KQ56`: W lacks the knowledge the question needs.
+  - `KQ59`: W did not miss it, so no window ruling was needed.
+  - Three extraction notes, on `KQ37`, `KQ42` and `KQ56`, change no strict score.
+- **Result:** s = 6 of 30 = 0.20, under the 0.40 line, so round 2 is a second miss. Databricks 3 of 10, Graph 2 of 10 and raw-schema 1 of 10. Graph and raw-schema are weak groups.
+- **Hop cut:** Round 2 held no 3- or 4-hop question, as pre-registered in the hop mix entry above. Its s leans low, and the report discloses the cut next to this second miss.
+- **Round 1 without the two near copies:** The report gives round 1's s both ways. With all 30 it is 8 of 30 = 0.267. Without `KQ30` and `KQ18` it is 7 of 28 = 0.250, because `KQ18` was a miss and `KQ30` was not.
+- **What follows:** Under the user's 2026-12-06 ruling, the pool is written anyway. The calibration slot in `preregistration-2.md` holds round 2's row. The `run/` hash is `4725d3076f7037eeae28c158a7df7366bf7b3cd6dbdb19256e84a9881e86ec8d`, the same as in the round 2 run manifest.
+- **Spend:** Round 2 cost $1.93 in W runs. With round 1's $2.00, the two rounds used $3.93 of the user's $12 go.
