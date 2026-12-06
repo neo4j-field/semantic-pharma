@@ -113,8 +113,10 @@ ROWS = {
     ),
     "pool phrase counts": (
         dict(zip(("PQ01", "PQ02", "PQ03"), SHARED, strict=True)),
-        [_near("PQ01", "PQ02", "0.583", 2)]
-        + [_near(qid, "PQ01", "0.583", 2) for qid in ("PQ02", "PQ03")],
+        [
+            _near("PQ01", "PQ02", "0.583", 2),
+            *(_near(qid, "PQ01", "0.583", 2) for qid in ("PQ02", "PQ03")),
+        ],
         [
             f"flag {a} {b} ratio 0.583 shingles 2"
             for a, b in (("PQ01", "PQ02"), ("PQ01", "PQ03"), ("PQ02", "PQ03"))
@@ -127,16 +129,21 @@ ROWS = {
             "PQ02": f"Sum returned goods at regional warehouses, {LONGER}",
             "PQ03": f"Note pending refunds involving clinics, {PHRASE}",
         },
-        _dev(KQS, PHRASE)
-        + [_near("PQ01", "PQ02", "0.581", 2), _near("PQ02", "PQ01", "0.581", 2)]
-        + [_near("PQ03", "KQ02", "0.583", 0)],
+        [
+            *_dev(KQS, PHRASE),
+            _near("PQ01", "PQ02", "0.581", 2),
+            _near("PQ02", "PQ01", "0.581", 2),
+            _near("PQ03", "KQ02", "0.583", 0),
+        ],
         ["flag PQ01 PQ02 ratio 0.581 shingles 2"],
     ),
     "decision copy, common shingles": (
         dict.fromkeys((*KQS, "PQ01"), DECISION),
         [*_dev(KQS, DECISION), _near("PQ01", "KQ02", "1.000", 0)],
-        [f"flag PQ01 {qid} ratio 1.000 shingles 0" for qid in KQS]
-        + ["flag PQ01 prior_decisions:DEC-1 shingles 0 whole 1"],
+        [
+            *(f"flag PQ01 {qid} ratio 1.000 shingles 0" for qid in KQS),
+            "flag PQ01 prior_decisions:DEC-1 shingles 0 whole 1",
+        ],
     ),
     "decision copy": (
         {"PQ01": DECISION},
