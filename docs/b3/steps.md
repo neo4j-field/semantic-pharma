@@ -510,3 +510,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Author view:** It was rebuilt with `scripts/b2/worktree.py author`. Only `scripts/b2/check_questions.py` changed, and it now matches `b3`.
 - **Resume note:** It returns to the in-place validator check. A `<START>` line lets it lead a group's first run as well as a resume.
 - **B3-3 spend:** $16.36 of the $60 cap, all on Graph. With $24 held for the key checker, $19.64 is left for author runs.
+
+### Task 3.4, raw-schema pool author run 1. raw-schema is done at 30 of 30, 2026-12-06.
+
+- **Run:** rc 0, $6.25 of the $7 cap, about 20.4 minutes. Its prompt led with the resume note's first-run line, which seq agreed at `715bfaf4`.
+- **Denied call:** The guard blocked one Bash call, a loop that ran `duck.py` four times. The author ran each query alone after that.
+- **Gate:** `pool_gate.py after raw-schema` passed with 30 of 30 written. 108 files were added, 2 changed and 0 removed. 24 new `reads.log` lines all fall in the allowed folders.
+- **Validator in place:** With `--rerun` on the real folder, it exits 0. All 120 questions pass: KQ01 to KQ60, the 30 Graph and the 30 raw-schema questions.
+- **Driver checks:** The author spot-checked only the transpile step. The driver transpiled all 33 raw-schema ref and hop queries to their own platform: 25 to Databricks and 8 to T-SQL. All pass. The open-gap scan of 264 PQ files found no hit.
+- **Counts:** 5 policy questions, under the cap of 6. 29 questions have no hop and 1 has one hop. The author marked 2 questions as ones W can answer.
+- **Author flags for the review step:** The author read the inbox W-answer file only in part. The `w_answerable` tags of its first 8 questions were not reread after a context reset. seq has the ids.
+- **B3-3 spend:** $22.61 of the $60 cap. With $24 held for the key checker, $13.39 is left for author runs, which covers Databricks run 1 at $7 and a second run at no more than $6.39.
