@@ -2,6 +2,8 @@
 
 Branch `op/b3-arms`. Track: lane E of `docs/b3/b3-improved.md`, phase R2. The driver wrote this brief on 2026-12-06. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief. Lane E merges last, after lanes A to D.
 
+**Split, 2026-12-06:** Lane E is split into three branches, because one branch would pass the stop line. `op/b3-arms`, this brief, ships rules 3, 4, 5, 6 and 9 only, and merges as soon as it is reviewed. `op/b3-cross-layer` ships rules 1, 7 and 8, after lanes B and C, under `cross-layer.md`. `op/b3-arms-wire` ships rules 2 and 10, arm G in the records and the removal of arm T, after lanes A to D, under `arms-wire.md`. The rules below stay the single list.
+
 ## Goal
 
 Lane E owns the harness. It wires arms W, K, D, N and G to the contract, and writes the tests that hold D and N to equal tools, equal descriptions and equal prompts.

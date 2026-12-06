@@ -1,0 +1,37 @@
+# Brief: arms-wire
+
+Branch `op/b3-arms-wire`. Track: lane E, third branch, of `docs/b3/b3-improved.md`, phase R2. The driver wrote this brief on 2026-12-06, when lane E was split. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief. This branch starts after lanes A to D and `op/b3-cross-layer` merge into `b3`, and it merges last.
+
+## Goal
+
+The arms file defines W, K, D, N and G as the contract's "Arms after R3" table says, arm T is gone everywhere, and the R5 call generator exists. This branch carries rules 2 and 10 of `docs/b3/briefs/arms.md`. Read that brief's rules as written.
+
+## Acceptance rules
+
+1. **Rule 2, arms:** As `arms.md` rule 2. Arm G becomes a real arm: add `G` to `Arm` in `src/pharma_eval/records.py` and to the results schema. Then switch the G tests in `tests/pharma_eval/test_b3_arms.py` from the stand-in `K` key with `prompt: genie` to `G`.
+2. **Arm T removed:** Remove T from `Arm`, from `DATABRICKS_LAYER_ARMS`, from the results schema, from `eval/config/arms.yaml`, and from every test and plan that names it. Fix `genie.py`'s docstring, which still says "arm D's genie_ask". Change nothing else in a plan.
+3. **Rule 10, the R5 call generator:** As `arms.md` rule 10.
+4. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
+
+## Paths
+
+```paths
+eval/config/arms.yaml
+eval/plans/
+contracts/results.schema.json
+src/pharma_eval/records.py
+src/pharma_eval/agent/arm_adapters.py
+src/pharma_eval/agent/arm_tools.py
+src/pharma_eval/agent/cli.py
+src/pharma_eval/agent/config.py
+src/pharma_eval/agent/genie.py
+src/pharma_eval/agent/registry.py
+tests/pharma_eval/test_new_arms.py
+tests/pharma_eval/test_b3_arms.py
+tests/pharma_semantic_databricks/test_tools.py
+scripts/b2/r5_calls.py
+```
+
+## Stop line
+
+Stop and report if the diff passes 500 changed lines.
