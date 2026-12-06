@@ -212,3 +212,20 @@ The user asked for the rest of B3 to run autonomously, with no dialogs. Question
 - **Live steps 4.6 to 4.8:** The driver runs them after their gates, with a $10 cap.
 - **Push and tag:** The driver pushes `b3` and tags `b3-batch` after seq's READY and green CI.
 - **Scored batch:** It waits for the user's go.
+
+### Task 2.3, key checker run 4. Gate passed 2026-12-06.
+
+The run went from 05:27:55Z to 05:39:56Z, rc 0, $4.22, 2 turns.
+
+| Gate | Result |
+|---|---|
+| rc 0 | Pass |
+| Validator OK on the checker folder | Pass |
+| Files | Pass. Against `b3-2-cal2-sealed-sha256-inbox.txt`, 54 files were added and 2 changed. The 15 key files and the SQL files are all for `KQ31` to `KQ45`. Also added are 12 probe files and 1 duck log in the checker's folder, and `reads.log` and `summary.yaml` changed. The new list is `b3-2-cal2-sealed-sha256-key4.txt`, 647 files, sha256 `bc6421af9f90953f7a81c120c58f4528d6d913a894ffda6dc763d43b0d1ebf96` |
+| No forbidden read | Pass. `reads.log` gained 82 lines: 2 start comments, 29 paths in the checker's folder and 51 in the author view |
+| No inbox entry outside run 4 | Pass. The only other inbox file opened is `run-4.yaml` |
+
+- **Denied calls:** Two Bash calls were denied, a loop under `cd` and a `sed` call.
+- **Driver slip:** The driver's gate check printed the first 140 characters of each denied command. The `sed` one held a fragment of the checker's SQL: two column names and an `ORDER BY` line. No question text or key was shown. From now on the gate prints only the tool name for a denied call. seq is told, and the report discloses it.
+- **Spend:** Run 4 used $4.22 of its $5 cap. Run 5 gets a $7 cap, so that a budget stop doesn't leave it part-way.
+- **Run 5 list:** The inbox script wrote `run-5.yaml`, sha256 `3679d550e6a66a393e50748153e53f305179b1bbfe28ca0ca86cdfae844dcb45`, for `KQ46` to `KQ60`. All 15 entries were kept unchanged. The new list is `b3-2-cal2-sealed-sha256-run5.txt`, 648 files, sha256 `400129c893e7701c910f481046e562da4f00db319559813c11b094d8fc1b73ef`. It adds only `run-5.yaml`.
