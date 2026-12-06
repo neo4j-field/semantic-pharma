@@ -101,13 +101,18 @@ def test_from_equal_to_after_case_folding_is_an_error(start: str, end: str) -> N
     assert join(start, end).error == NO_JOIN_PATH
 
 
-def test_a_chain_never_uses_a_path_twice() -> None:
-    """One path X from A to B. A chain of X with itself would join A to A, which
-    from equal to to now refuses, and from A to the unknown C, which X alone
-    cannot reach."""
-    tools = NeoTools(FakeGraph({"join_paths": [path("X", "AB", "t1")]}))
-    for start, end in (("A", "A"), ("A", "C"), ("cat.s.t1", "C")):
-        assert tools.join_path({"from": start, "to": end}).error == NO_JOIN_PATH
+@pytest.mark.parametrize("name", [" Claim", "   ", "Nope"])
+def test_an_input_that_matches_nothing_gives_the_one_error_text(name: str) -> None:
+    """Contract revision 3.2, P4 input spaces and P4 input errors: a padded
+    unknown name, a name of only spaces and an unknown name, on either side."""
+    for start, end in ((name, "A"), ("A", name)):
+        out = join(start, end)
+        assert out.result is None
+        assert out.error == "no approved join path"
+
+
+def test_spaces_around_a_known_name_are_stripped() -> None:
+    assert names(" A\t", "B ") == ["AB1", "AB2"]
 
 
 def test_names_sort_by_code_point() -> None:

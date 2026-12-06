@@ -169,6 +169,15 @@ def test_shortest_bom_path_passes_both_inputs() -> None:
     assert out.result["truncated"] is True and out.meta.truncated is True
 
 
+def test_an_empty_optional_input_goes_as_none() -> None:
+    """Review recheck NIT 1: "" counts as missing, so material_id is None."""
+    runner = FakeRunner()
+    args = {"supplier_id": "SUP-1", "material_id": ""}
+    out = call("trace_supply_exposure", args, runner)
+    assert out.error is None
+    assert runner.parameters == [{"supplier_id": "SUP-1", "material_id": None}]
+
+
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
