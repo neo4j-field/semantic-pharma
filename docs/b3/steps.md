@@ -625,3 +625,12 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Run:** `scripts/b2/similarity.py` at `ebd224e1`, with the same settings as 3.4a. rc 1. The output holds ids and numbers only, sha256 `ac59f1c8`.
 - **Against 3.4a:** The same 193 pairs are flagged. There is no new pair and none gone. 19 pairs moved, all touching `PQ01` or `PQ35`, and no pair's ratio rose by 0.05 or more. The largest rise is 0.031.
 - **Over the line:** `PQ01` against `PQ35` rose from 0.726 to 0.757, which is now over the 0.75 ratio line. The pair is in the 3.4a ruling list. It goes to seq, by the 3.7 gate.
+- **seq's ruling:** PASS, `seq-b3-3.7-similarity-ruling.md`, sha256 `131e9d25`. `PQ01` against `PQ35` stays. Its rise comes from the window clause that both gained at 3.6, which is shared boilerplate, not a shared need. The 18 other moved pairs pass, and there is no new pair. 0 replacements and 0 drops.
+
+### Task 3.8, the pool freeze, 2026-12-06. Waiting on seq's READY.
+
+- **Draw check:** `pool_gate.py freeze` passed. Each group holds 30, and the id draw hash `34ea6c35` matches.
+- **Run files:** `question_set.py` exited 0. `dev.yaml` holds 60 questions, `scored.yaml` 90 and `schemas/` 150 files. Against the `run/` list from before the freeze, `scored.yaml` changed and the 90 PQ schema copies were added. `dev.yaml` and the 60 KQ schema copies are unchanged.
+- **Pool hash:** The `run/` hash is `e97d495f1b03395756f34fd60cb567be1f40b2c9e7798211ef80ba18f5724165`, and `scored.yaml` alone is `10dc44d0`. Both are in the pre-registration's pool slot, with the count, skill mix and roles.
+- **Detectable gaps:** n is 90, as planned, so the rechecked gaps are unchanged: 0.083 to 0.119 at B2's spreads and 0.165 at 0.45.
+- **Keys:** After seq's READY, no key changes.
