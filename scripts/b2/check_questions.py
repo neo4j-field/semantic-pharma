@@ -93,7 +93,9 @@ C4, C5, S1, S2 and S4 question, eval or dev, has w_answerable true. A line reads
 
 B3 mix: a KQ or PQ half replaces the column mixes above. A KQ half has 10
 questions per skill group in each round it holds, all set: dev. A PQ half
-has 30 per group, all set: eval. Dropped questions count. Every question
+tallies only the groups it holds, so one author run of one group passes. Each
+of those groups has 30 questions, on any PQ ids, all set: eval. Dropped
+questions count. Every question
 has key_status: final, because B3 plants no traps. The cross-source,
 single-source and S7 rules above still apply. The other mix rules do not.
 
@@ -687,7 +689,8 @@ def b3_mix_fails(half: str, prefix: str, questions: list[Question]) -> list[str]
     for n, members in sorted(rounds.items()):
         groups = Counter(str(q.skill_group) for q in members)
         rule = "skill_group" if n == 0 else f"skill_group round {n + 1}"
-        fails += tally(half, rule, dict.fromkeys(GROUPS, per_group), groups)
+        held = [g for g in GROUPS if prefix == "KQ" or groups[g]]
+        fails += tally(half, rule, dict.fromkeys(held, per_group), groups)
     fails += named(half, "set", set_, [q.id for q in questions if q.set_ != set_])
     fails += named(
         half,
