@@ -35,6 +35,32 @@ One driver session runs the rest of B3 from the runbook in `semantic-benchmark-r
 - **New sealed hash list:** `b3-1-sealed-sha256.txt` in scratch lists 343 files, the hold's 334 plus 9 new. 27 files changed. Its sha256 is `9987c3ffeac638d9e13ce04b0a66fe20b2b11e8ec4628eab2fb4637e8153e7cb`.
 - **Cost:** $3.09.
 
-## Next: B3-2, W calibration
+## B3-2: W calibration
 
 The user's go covers up to 2 rounds, about $12. seq does the miss check.
+
+### Role fix. Done 2026-12-06.
+
+- **Problem:** 5 of KQ01 to KQ30 had the role `COMMERCIAL_ANALYST`. That role has no service principal, so `question_set.py` refused the set. The B3 report must disclose the role counts.
+- **User's choice:** In a dialog on 2026-12-06, the user chose to re-role the 5. The author moves them to the 4 runnable roles, the checker rechecks, and seq checks both.
+- **Author runs:**
+  - **Briefs:** `docs/b3/author-briefs/kq-3.md` and `kq-3-resume.md`.
+  - **Hook breakage:** The first run stopped after 3 edits. The driver edited the guard hook during the run, and the new code did not parse on the hook's Python 3.9. The first resume run could not make any call. The second resume run finished the task. From now on, the driver never edits the hook during a sealed run, and checks it on `/usr/bin/python3` first.
+  - **Result:** KQ05 is now `MARKET_ACCESS`, KQ23 is `SUPPLY_PLANNER`, and KQ06, KQ12 and KQ30 are `FIELD_SALES`. Purposes and keys are kept, and the self-checks and validator pass.
+  - **Cost:** $1.74 over 3 runs.
+- **Checker recheck:**
+  - **Inbox:** It was written by script as run 3, and seq checked it before the run.
+  - **Run:** It used the brief `docs/b3/author-briefs/kq-rekey-2.md` and took 03:16Z to 03:18Z, at $0.77. All 5 keys are unchanged, and the validator prints OK.
+  - **Process note:** The guard refused a listing of the checker's own folder. The checker then ran the same listing with the paths typed out, and its `open_items` entry says "not retried", which is not exact. seq ruled that validity is not affected.
+- **seq's review:** It passed. The file is `seq-b3-2-rerole-review.md` in scratch, sha256 `1a2c34b571539ab624cac5ce9052ccd3911ff755bd0538ac9b67257510a92945`. No question reads `ic_goal` or `pathpt_lvl`, so no key or policy behavior changes with the role.
+- **New sealed hash list:** `b3-2-sealed-sha256.txt` in scratch lists 346 files. Its sha256 is `f473b0f98d9bcba27b44b69bb7232e70e593b120a13abf78fd4135f2fe315772`.
+- **Cost:** $2.51.
+
+### Live gate and extractor. Done 2026-12-06.
+
+- **Live gate:** The user chose "Change the guard" in the same dialog. In `9def9116`, the guard lets the lead, and no subagent, run `ready.py` and `bench.py` over the plans `b3-cal1` and `b3-cal2` and their results folders. An independent review found bypasses, such as option abbreviations, `..` paths and env assignments. They were fixed before the commit, and the user approved the `approval.md` update.
+- **Extractor:** The user chose Sonnet 5.5, with `--config-dir eval/config/sonnet`, for calibration and by default the scored batch.
+
+### Next: calibration round 1
+
+It waits for `b3-live.env`, which the user writes.
