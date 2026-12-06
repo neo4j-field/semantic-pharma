@@ -130,13 +130,13 @@ Lanes B and C built P2 and P4 with different output shapes, and neither layer ha
 - **P2:** Both sides return the keys `object`, `type`, `comment`, `warehouse_comment`, `tags`, `columns`, `constraints`, `definition`, `parameters`, `found` and `truncated`.
   - `type` is `TABLE`, `METRIC` or `CERTIFIED_QUERY`.
   - Each column has `name`, `type`, `nullable` as `YES` or `NO`, `comment`, `tags`, and lane A's `allowed_values`, `unit` and `status` when the shared knowledge declares them.
-  - `comment` is the curated description from the shared knowledge, else the warehouse comment. Columns follow the same rule. The comment carries no prose about related data products, concepts, reports or policies. That context belongs to P1.
-  - `warehouse_comment` is the table's comment in the shared warehouse metadata, given only when it differs from `comment`. Otherwise it is null.
+  - `comment` is the curated description in `table_descriptions.yaml`, else the comment in the frozen `tables.json`. Columns follow the same rule. Neither side reads a live Unity Catalog comment, which D's compile may have rewritten [seq S1]. The comment carries no prose about related data products, concepts, reports or policies. That context belongs to P1.
+  - `warehouse_comment` is the table's comment in `warehouse_metadata.yaml`, given only when it differs from `comment`. Otherwise it is null.
   - A metric's `definition` is its shared spec's expression. A certified query's `definition` is its shared SQL text, and `parameters` is a list of `{"name": <input>}`.
   - Lookup ignores case. A table wins a tie. An unknown name gives `found: false`, not an error.
-- **P4:** Both sides return `{"from", "to", "chained", "paths"}`. Each path has `name`, `from_concept`, `to_concept`, `description`, `steps`, `transform` and `max_depth`. Matching ignores case. A name holding a dot is a table, and any other name is a concept. The error text is exactly "no approved join path".
+- **P4:** Both sides return `{"from", "to", "chained", "paths"}`. Each path has `name`, `from_concept`, `to_concept`, `description`, `steps`, `transform` and `max_depth`. Matching ignores case. A name holding a dot is a table, and any other name is a concept. A test checks that no concept name holds a dot. The error text is exactly "no approved join path".
 - **P5 and P6:** Both sides return `{"certified_query", "sql", "columns", "rows", "row_count", "truncated"}`. Each row is a mapping from column name to value.
-- **P3's metrics:** The `metric` enum holds the ratified metrics only. The shared spec file may hold an unratified metric that D's compile needs, but no tool serves it and no R5 call names it.
+- **Unratified metrics:** The `metric` enum of P3 holds the ratified metrics only. The shared spec file may hold an unratified metric that D's compile needs, such as `paid_rate_rep_v1`. No tool on either side serves it, and no R5 call names it. D compiles it as a metric view in Unity Catalog, so the cross-layer test asks P2 for it on both sides and expects `found: false`, and checks that no P1 result names it [seq M2]. G's Genie space holds it only as a line under "Metrics you must not report" in its instructions, not as a data source. The compile report already lists it as "compiled but kept out".
 
 ### The 8 shared gap items
 
@@ -149,7 +149,7 @@ Neither layer served platforms, roles, standards, teams or the warehouse comment
 | `standards` | P1 output: each concept entry has `aligned_with`, a list of `{standard, name, uri, term}` |
 | The four `warehouse_metadata` comments | P2's `warehouse_comment` |
 
-The P1 key sets then include these items' keys, so the cross-layer key-set test covers them. A later change of place needs seq's check.
+The P1 key sets then include these items' keys. The key-set test cannot see the content of these blocks, so the cross-layer test also checks that `platforms`, `organization` and each concept's `aligned_with` are equal value for value on both sides, after the term map [seq M1]. The platforms' physical names pass the same ResourceNames mapping on both sides before the result returns, and the test compares after it [seq S2]. The bigger P1 results also raise each run's input tokens on both arms, and pre-registration 3's cost estimate allows for that. A later change of place needs seq's check.
 
 ## seq's answers and findings, revision 2
 
