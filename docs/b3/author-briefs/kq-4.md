@@ -39,11 +39,13 @@ Read `<YOUR_FOLDER>/inbox/cal1-w-answers.yaml`. For each round 1 question it giv
 
 It also gives the miss rate per group. Study where W found the right route and where it went wrong. It has no layer run. You never see a layer run, and you have no layer access.
 
+Three misses were not knowledge gaps, so do not study them as such. KQ19 and KQ26 missed on the form of the answer, and KQ08 missed because W read a table its role may not read.
+
 ## The aim
 
 Make each group harder for W. Make it harder only through knowledge that the raw warehouse does not show. Aim for at least 4 misses of 10 in each group.
 
-- **Graph first:** W found the route on 9 of 10 round 1 Graph questions, so the names and keys in the raw schema gave the routes away. Aim at routes that the table and column names do not reveal. Here are some ways:
+- **Graph first:** W found the route on all 10 round 1 Graph questions, so the names and keys in the raw schema gave the routes away. Aim at routes that the table and column names do not reveal. Here are some ways:
   - a key that must be translated along the way;
   - a hop through a table that looks current but is not;
   - three or four hops;
@@ -59,12 +61,12 @@ The reviewer's miss check found these faults in round 1. Each rule below applies
 
 1. **One figure per prompt:** Tie each fact prompt to the exact measure, rank count or subject that the question names. A full answer often gives several totals, extra ranked items or figures for other subjects. The prompt must pick out only the one the key holds.
 2. **The pack form in the prompt:** Every pack fact's prompt names the form its key uses.
-3. **The pack form in the question:** When a question asks for a pack, its text says which form to give it in: the pack's NDC or its product name. A main pack fact keyed by NDC fails an answer that names the pack only by its material code. Keep the key and `also` as R1a says.
+3. **The pack form in the question:** When a question asks for a pack, its text asks for the pack "by its NDC or its product name". A main pack fact keyed by NDC fails an answer that names the pack only by its material code. Keep the key and `also` as R1a says, so the scorer takes either form.
 4. **No range sets:** Do not write a set fact whose members an answer could give as a range, such as consecutive codes. The extractor needs every member word for word, so a written range fails. If the need is a run of codes, ask for a count, or for one named member.
 
 ## What you must not read
 
-Read only the author view and your own folder, as section 3 says. Never read B2's sealed folder, B2's question files or answer keys, `semantic-pharma-b3-scratch/` or anything under a `b2-records/` path.
+Read only the author view and your own folder, as section 3 says. Never read B2's sealed folder, B2's question files or answer keys, `semantic-pharma-b3-scratch/` or anything under a `b2-records/` path. In B3's sealed folder, never read `review/` or the key checker's folder.
 
 ## Self-check
 
