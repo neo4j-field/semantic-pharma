@@ -2,6 +2,34 @@
 
 On 2026-12-06 the user asked for the rest of B3 to run autonomously, with no dialogs. This file collects each item that only the user can settle, for a later follow-up. The driver logs an item here and carries on with any work that doesn't depend on it.
 
+## Commands for the user
+
+**See where every item stands.** Run this at any time:
+
+```
+~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups.sh status < /dev/null
+```
+
+**Item 1, done 2026-12-06.** Read and merge pull request #1:
+
+```
+gh pr diff 1 -R neo4j-field/semantic-pharma | less
+```
+
+```
+gh pr merge 1 -R neo4j-field/semantic-pharma --merge
+```
+
+**Item 3, step 4.4.** Apply the `approval.md` patch. Wait until the driver says no sealed run is going. The script refuses while one runs.
+
+```
+~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups.sh approval < /dev/null
+```
+
+The script checks that the patch touches only its files, applies it to the `b3` worktree, runs the guard tests and commits the result. If a test fails, it prints the undo command and stops without committing. Tell the driver when it is done. The driver then checks the 13 pins and pushes `b3`.
+
+**Not ready yet:** `operator-followups.sh hooks`, item 4, refuses until rollout item 3's hook is on main. The scored batch go, item 5, and the `b3` merge, item 6, come at the end. The driver adds their commands here when they are ready.
+
 ## Rulings from the last dialog, 2026-12-06
 
 - **Second miss:** If W's round 2 miss rate is under 0.40, the driver writes the pool anyway. The pool brief aims harder at each weak group, and the report discloses that calibration missed twice.
@@ -15,7 +43,7 @@ The script `~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups
 
 | # | Item | Blocks | Added |
 |---|---|---|---|
-| 1 | Read and merge pull request #1, `rollout/ci-deptry` at `cdb7215b`, critical tier. The user pushed it and opened the PR on 2026-12-06. Its CI passed: offline checks, CodeQL and both analyses | Rollout items 1 to 5 | 2026-12-06 |
+| 1 | Done 2026-12-06: the user merged pull request #1. Was: Read and merge pull request #1, `rollout/ci-deptry` at `cdb7215b`, critical tier. The user pushed it and opened the PR on 2026-12-06. Its CI passed: offline checks, CodeQL and both analyses | Rollout items 1 to 5 | 2026-12-06 |
 | 2 | Done 2026-12-06: the user deleted `op/b3-genie-error-sql` and `op/b3-relaxed-parse`, locally and on origin, with `operator-followups.sh delete-branches` | Nothing | 2026-12-06 |
 | 3 | Apply the `approval.md` patch, step 4.4. The driver wrote it on 2026-12-06 and fixed every finding of the independent reviewer. seq found two issues, M1 and S1. The driver fixed both and rebuilt the patch, sha256 `5c0336d6`. seq rechecked it and gave AGREE: it is ready for you. One docstring nit folds into the 5.1 patch, so the pin does not move now. With S1's fix, `pharma-bench run` over the batch plan stays refused, and the batch opens with its own small patch at your go. Apply it with `operator-followups.sh approval` when no sealed run is going. The patch opens the dry run and the batch manifest to the lead, with no `--resume`. It also closes a commit gap, item 10. Applying it does not start the batch | 4.4 | 2026-12-06 |
 | 4 | The `core.hooksPath` change for the pre-push leak-scan hook, rollout item 3 | Rollout item 3 | 2026-12-06 |
