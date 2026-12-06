@@ -1,6 +1,6 @@
 # B3 improved: Genie as its own arm, and better Databricks and Neo4j layers
 
-**Status:** Draft, 2026-12-06. The B3 driver wrote it at the user's request. The scored batch at `d55f7b87` is on hold, and nothing in this plan has started. seq reviews the design before any build starts.
+**Status:** Draft, 2026-12-06. The B3 driver wrote it at the user's request. The user answered the five open questions in a dialog on 2026-12-06, and the answers are recorded below. The scored batch at `d55f7b87` is on hold, and nothing in this plan has started. seq reviews the design before any build starts.
 
 ## Summary
 
@@ -49,22 +49,22 @@ So N gets every improvement D gets, by the parity rule below. N's join path tool
 
 - **New pool questions:** The 90 frozen questions and keys stay. Writing a new pool would repeat about $57 of sealed author and checker work.
 - **No score gain from the open gaps:** The open-gap bar kept every pool question off the four gap tables, so closing the gaps cannot move this pool's scores. It is still done, so that K, D and N hold the same knowledge. A gap question set waits for B4.
-- **Operational data in the graph:** N stays a metadata graph, as D's layer is metadata over the warehouse. This is open question 3 for the user.
+- **Operational data in either layer:** The user ruled that neither layer holds operational data. N stays a metadata graph, and D stays metadata over the warehouse. No layer gets precomputed data tables, so the tuned-layer plan's precomputed policy and lineage tables are dropped. A metric view or certified query is a definition that runs on the warehouse, so it is allowed.
 - **Databricks managed MCP servers:** They change how D's tools are served, not what the layer knows. They wait for B4.
 - **The billed platform cost table:** It stays in B4, as the user's cut 1 ruled.
 - **A B2-as-deployed D arm:** It would mix the Genie question back in. B2's own report stays the B2 baseline.
 
 ## Decisions
 
-Each decision below is the driver's proposal until seq or the user rules. The open questions are at the end.
+The user settled decisions 4, 6 and 7 and the operational data rule on 2026-12-06. seq reviews the rest.
 
 1. **Parity rule:** Every new tool capability lands on D and N together, or on neither. Each new D tool names its N mirror in `arms.yaml`, as `mirrors:` does today. The item parity test and `not_expressible.yaml` stay the check. Without this rule, a score gap could come from the tool count, not the layer.
 2. **Shared first:** Gap items, new metric definitions and new certified queries go in `semantic/shared/`. Each layer then compiles them in its own form. A fix for both layers lives in one place, so neither gets it late.
 3. **The pool stays frozen:** It is `e97d495f`, `PQ01` to `PQ90`. Layer builders never read the sealed folder, the pool, its keys or the B2 records, as today.
-4. **Design-driven changes, one smoke pass:** The improvements come from B2's structural evidence in `b2-diagnosis.md`, not from score-chasing on dev runs. One dev pass checks that every tool works. An iterative tuning loop is open question 4.
+4. **Design-driven changes, one smoke pass:** The improvements come from B2's structural evidence in `b2-diagnosis.md`, not from score-chasing on dev runs. One dev pass checks that every tool works. The user chose this over an iterative tuning loop.
 5. **One owner per shared file:** The driver alone edits `eval/config/arms.yaml`, the plan files, the pre-registration and the guard patches. This prevents merge conflicts between the parallel branches.
-6. **G's arm shape:** G is the same Claude harness with `genie_ask` as its only tool. It has no `run_sql`, so every answer comes through Genie. This keeps the answer format and scorer the same as the other arms. Open question 1 gives the other shape.
-7. **G's subset:** 30 questions, 10 from each skill group, drawn by a seeded random draw that pre-registration 3 records. W and D run on all 90, so G's rows compare on the same 30. Picking questions Genie should do well on would bias G. Open question 2.
+6. **G's arm shape:** G is the same Claude harness with `genie_ask` as its only tool. It has no `run_sql`, so every answer comes through Genie. This keeps the answer format and scorer the same as the other arms. The user chose this over sending each question straight to Genie.
+7. **G's subset:** 30 questions, 10 from each skill group, drawn by a seeded random draw that pre-registration 3 records. W and D run on all 90, so G's rows compare on the same 30. Picking questions Genie should do well on would bias G. The user chose this over the 30 Databricks-group questions and over all 90.
 
 ## Tested rows under pre-registration 3
 
@@ -98,7 +98,7 @@ The work splits into five lanes. Each lane is a builder on its own `op/b3-<name>
 
 | Phase | Outcome | Status |
 |---|---|---|
-| R0, decide | The user answers the open questions, and seq reviews this design | Pending |
+| R0, decide | The user answers the open questions, and seq reviews this design | In progress. The user answered, and seq's review is requested |
 | R1, contract | One parity contract lists each new tool on D and N with its mirror, and G's tool. seq agrees | Pending |
 | R2, build | Lanes A to D merge with tests first, each reviewed. The item parity list is empty | Pending |
 | R3, integrate | Lane E's `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots | Pending |
@@ -111,7 +111,7 @@ The work splits into five lanes. Each lane is a builder on its own `op/b3-<name>
 ### Phase checklists
 
 **R0, decide**
-- [ ] The user answers open questions 1 to 5.
+- [x] The user answers open questions 1 to 5, in a dialog on 2026-12-06.
 - [ ] seq reviews this file, and its findings are fixed.
 - [ ] `steps.md` and `future-operator-questions.md` log the hold and the redesign.
 
@@ -167,13 +167,13 @@ The work splits into five lanes. Each lane is a builder on its own `op/b3-<name>
 - **Genie limits:** A richer Genie space may pass Genie's size limits. The compile report's limit check guards that.
 - **Time:** Five lanes, three live deploys and a new pre-registration add days before the batch.
 
-## Open questions for the user
+## User answers, 2026-12-06
 
-1. **G's shape:** Should G be a Claude agent with `genie_ask` as its only tool (recommended)? The other option sends each question straight to Genie and scores Genie's own reply. That tests Genie alone, but Genie's reply may not follow the answer format.
-2. **G's subset:** Should it be a seeded random 30, 10 per skill group (recommended)? The other option is the 30 Databricks-group questions. That is simpler, but it favours G.
-3. **Graph data:** Should N stay a metadata graph (recommended)? The other option loads the supply and bill-of-materials rows into Neo4j, so graph questions run as traversals. That changes what N is, and D would have no match for it.
-4. **Tuning:** Should the changes be design-driven with one smoke pass (recommended)? The other option is an iterative dev tuning loop with an equal hours cap per layer, as in `tuned-layer-plan.md`. That costs more and risks overfitting.
-5. **Caps:** Set a cap for R4 and R5 together. The driver proposes $15. The batch cap waits for the dry run.
+1. **G's shape:** G is a Claude agent with `genie_ask` as its only data tool.
+2. **G's subset:** G runs on a seeded random 30, 10 per skill group.
+3. **Operational data:** Neither layer holds any operational data.
+4. **Tuning:** The changes are design-driven, with one smoke pass.
+5. **Cap:** R4 and R5 together have a $15 cap. The batch cap waits for the dry run.
 
 ## Done when
 
