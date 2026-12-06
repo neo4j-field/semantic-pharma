@@ -203,7 +203,8 @@ def test_cannot_run_names_only_the_path(
     folder = tmp_path / "questions"
     bad = folder
     if case != "missing folder":
-        files = {"PQ01": {"question": OTHER}} if case == "empty answer" else {}
+        pool: dict[str, dict[str, object]] = {"PQ01": {"question": OTHER}}
+        files = pool if case == "empty answer" else {}
         folder = _folder(tmp_path, files)
     if case == "bad file":
         bad = folder / "PQ01.yaml"
