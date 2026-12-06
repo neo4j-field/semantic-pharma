@@ -315,3 +315,14 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
   - S2: decision fields must not be empty.
 - **Fold-in round 1, sent:** It adds `COMMON_IN` (3) and `SHINGLE_LINE` (2), both provisional and pinned by tests. Shingles held by `COMMON_IN` or more texts of B2 plus dev are dropped before every shingle count. The common set never comes from the pool. The whole-text decision check stays as it is. It also adds `maxsh` to each line and `min_length=1` on the decision fields. The lead made the scope call on brief rule 6. seq agreed and added three test notes.
 - **Next:** the dev run on the fold-in tip after the 2.4 gates pass, then seq's review, then the line fold-in, then the pool run.
+
+### Task 2.4, the replacement author run. Gates passed 2026-12-06.
+
+- **Run:** rc 0, $5.65 of the $6 cap. One call was denied, by Bash: the author's combined grep for the four barred names.
+- **Validator:** OK on `KQ01` to `KQ60`.
+- **Gap scan:** 414 files scanned across all four kinds, and 0 ids matched. This covers the denied grep.
+- **Hash diff:** Only files under `question-author/` changed: the 13 ids' question files and 38 SQL files, eight explore files, one duck log, `reads.log` and `summary.yaml`. Nothing changed for any other id or in `key-checker/`.
+- **reads.log:** Lines 201 to 279 hold 78 path lines, all in the author view or the author's folder. There were no forbidden reads.
+- **Transpile:** The author's budget ran out before self-check 6, so the driver ran `duck.py --transpile` and recorded exit codes only. All 38 files pass Databricks, and the 6 Fabric-only files pass T-SQL.
+- **Notes:** All 13 replacements have 0 to 2 hops, so round 2 holds no 3- or 4-hop question. The old `round_2` open_items lines for the 13 ids are still in `summary.yaml`, next to the new section.
+- **Run 6 inbox:** Written for the 13 ids. `run-6.yaml` sha256 is `5a61a09b`. seq checks the inbox before checker run 6.
