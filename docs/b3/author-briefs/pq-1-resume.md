@@ -6,6 +6,10 @@ Written 2026-12-06 by the B3 driver for step B3-3. The driver puts this note bef
 
 An earlier run for `<GROUP>` stopped before all 30 questions were written. Start from what is on disk in `<YOUR_FOLDER>`. Read `summary.yaml` and any plan file that the earlier run left in `explore/` for this group, then go on from there. Do not redo work that is on disk unless a self-check fails on it.
 
+- **Drafts first:** Finish any id of your group that already has files in `author/` before you start a new one. For Graph run 2, that is `PQ09`. Never delete or rename a file under `author/`.
+- **Exact read log:** Log each path exactly as you open it. If `summary.yaml` does not show both inbox files, `inbox/cal1-w-answers.yaml` and `inbox/cal2-w-answers.yaml`, as read, read them first.
+- **Tools:** Use the Read and Grep tools for files in your folder, not Bash `cat` or `grep`.
+
 ## Write and save one question at a time
 
 - **A partial set is expected:** Never stop early to avoid handing over a partial set. The driver's gate counts the question files on disk and starts another run for the rest. Stopping early wastes the money already spent.
