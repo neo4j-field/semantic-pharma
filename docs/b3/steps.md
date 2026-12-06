@@ -532,3 +532,11 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Freeze precheck:** `pool_gate.py freeze` passes. The ids are PQ01 to PQ90, each group holds 30, and the draw hash matches. The freeze itself waits for the key checker, seq's key compare, the similarity run and the review step.
 - **Counts:** 27 questions have no hop and 3 have one hop. The author marked 9 of 30 as ones W can answer.
 - **B3-3 spend:** $28.56 of the $60 cap, all on authors. $31.44 is left, which covers the $24 checker reserve.
+
+### Task 3.4a, the similarity check's first pool run. Run 2026-12-06, waiting on seq.
+
+- **Run:** `scripts/b2/similarity.py` at `ebd224e1`, with `RATIO_LINE` 0.75, `SHINGLE_LINE` 3 and `COMMON_IN` 3, on the author's question folder. rc 1. The output holds ids and numbers only, in scratch with sha256 `b31b661c`.
+- **Flags:** There are 193 flags in all. 177 are pool against pool and 16 are pool against the dev set. None is against B2's questions or `prior_decisions.json`.
+- **By group:** Of the pool pairs, 143 are within Graph, 20 within Databricks, 7 within raw-schema and 7 across Databricks and raw-schema. 17 pool pairs reach a ratio of 0.75 or more, 14 of them within Graph. One pool question reaches 0.778 against a dev question with no shared shingle.
+- **Pattern:** The Graph flags fall into two clusters that match the author runs, one for runs 1 and 2 and one for run 3. A shared run template may cause them. The common-shingle drop draws only from B2 and the dev set, so it cannot remove pool-only stock phrases. seq judges each pair from the text.
+- **Next:** seq rules on each flagged pair by the 3.2 rule. Replacements, if any, go in at most one author run, within the $7.44 left above the $24 checker reserve. The key checker, step 3.5, waits for the ruling.
