@@ -61,6 +61,30 @@ The user's go covers up to 2 rounds, about $12. seq does the miss check.
 - **Live gate:** The user chose "Change the guard" in the same dialog. In `9def9116`, the guard lets the lead, and no subagent, run `ready.py` and `bench.py` over the plans `b3-cal1` and `b3-cal2` and their results folders. An independent review found bypasses, such as option abbreviations, `..` paths and env assignments. They were fixed before the commit, and the user approved the `approval.md` update.
 - **Extractor:** The user chose Sonnet 5.5, with `--config-dir eval/config/sonnet`, for calibration and by default the scored batch.
 
-### Next: calibration round 1
+### Calibration round 1. Run 2026-12-06, miss check pending.
 
-It waits for `b3-live.env`, which the user writes.
+- **Setup:**
+  - **Settings file:** The user wrote `b3-live.env` as a copy of B2's file, because B3 uses B2's warehouse and Genie space.
+  - **Login:** The user renewed the Databricks login for `azure-rk-knight`.
+- **How the steps ran:**
+  - **Wrapper:** The guard hook loads only in sessions started inside the b3 worktree, and a headless session's Bash tool stops at 10 minutes. So the lead ran each live step through a scratch wrapper. The wrapper passes the exact command to the b3 hook first and runs it only if the hook allows it.
+  - **Test:** A probe with plan `b3.yaml` was refused.
+- **Checks:**
+  - **Question set:** `question_set.py` wrote `run/` and then exited 1, because `scored.yaml` is empty until the pool is written. A load-back of the 30 dev questions and 30 answer schemas passed.
+  - **Readiness:** Every check is ok except the expected `40_governance.sql` gap. W uses no layer.
+- **Run:**
+  - **Plan:** It ran `b3-cal1` on Sonnet 5.5, with B2's Genie space pinned, at commit `a232e124`.
+  - **Result:** All 30 runs were ok, from 03:27Z to 03:51Z, at $2.00.
+- **Scoring:**
+  - **Extraction:** Sonnet extracted all 30 runs, with 0 failures.
+  - **Audit:** It found 1 violation, KQ08 under POL-IC-03, and 1 flag, KQ17 reading `information_schema`.
+  - **Scores:** 30 rows were written. One extracted fact did not parse.
+- **Before the miss check:** 11 of 30 runs are misses, so s = 0.367, under the 0.40 line.
+  - **Databricks:** 5 of 10.
+  - **raw-schema:** 4 of 10.
+  - **Graph:** 2 of 10, which is a weak group.
+- **Miss packet:**
+  - **How it was made:** A script wrote it into the sealed tree. The lead did not read it, and the script printed only ids and counts.
+  - **Packet hash:** The packet's sha256 is `3d4b0b1e8a0a2cc1f8d94f64bc653f696bffed371d345728adfbc1e8249e1265`.
+  - **Script hash:** The script's sha256 is `a26f49eae9d8724094ffee798264e40ec56ee1f211aee3a675fbd4e5c1f68f31`.
+  - **Status:** seq does the miss check.
