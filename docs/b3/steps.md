@@ -401,3 +401,23 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
   - **Fail closed:** A run whose files hold an id outside its 30 fails. A group in a half with a count other than 0 or 30 fails.
   - **How the driver meets them:** The validator's rule is 0 or 30 per group, as the 3.2a brief says. The validator has no mapping and gets no new option, so the id check is a driver gate after each pool run: every id among the files the hash diff adds must be in that run's 30, or the run fails.
 - **Pool brief draft:** `docs/b3/author-briefs/pq-1.md` holds the fixed rules. Its sections on what W did and on the group aims stay open until task 2.8.
+
+### Task 2.5, the run files. Done 2026-12-06.
+
+- **Rebuild:** `question_set.py` rebuilt `run/` from the 60 dev questions. It exited 1 on the empty `scored.yaml`, as in round 1, because the pool is not written yet.
+- **Load-back:** `dev.yaml` loads back with 60 questions, `KQ01` to `KQ60`, and all 60 answer schemas load.
+- **Round 1 files unchanged:** The 30 schema files for `KQ01` to `KQ30` hash the same as after round 1's miss check. `dev.yaml` changed because it now holds 60, and 30 schema files were added.
+- **Readiness:** `ready.py` passed every check except governance, as in round 1. The missing `40_governance.sql` is for the layers, and W does not use it.
+- **Manifest:** `runs-local/b3/cal2-manifest.json` was written for `b3-cal2`.
+
+### Task 3.2a, the pool validator. Built 2026-12-06.
+
+- **Branch:** `op/b3-pool-validator`, tip `ecda773a`, +36 -2 against `83857e43`. In a PQ half, the validator now tallies only the skill groups that hold questions, and each of those must hold 30.
+- **Builder:** The builder's session ended after it pushed and started its CI wait in the background, so it gave no full report. It had 0 denied calls and cost $0.78.
+- **Lead checks:** These ran in the builder worktree. `test_check_questions.py` passed 224 tests, the fast check said CLEAN, and full mypy found no issues in 374 files.
+- **CI:** In run 47664782685, only the Checks job failed, at the scope fence, as item 12 expects. The test shards passed.
+- **Merge:** The merge waits for seq's review. The author view reads the validator from local `b3`, so the view is rebuilt after the merge and before the first pool run.
+
+### Task 3.3, the pool id draw. Done 2026-12-06.
+
+The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave each skill group a block of 30. The draw is stored sealed and read-only, and it holds ids only. It is never redrawn, and step 3.8 checks it. Its sha256 is `34ea6c35621291bdaad7fc3119c8c9a2c82542a96436e8538029f8c6cfd0834c`.
