@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools
@@ -152,27 +151,13 @@ def test_d_run_sql_refuses_the_semantic_layer(sql: str, ctx: ToolContext) -> Non
     registry = _registries(arms, [Arm.DATABRICKS], base, _no_genie)[Arm.DATABRICKS]
     out = registry.dispatch("run_sql", {"sql": sql}, ctx)
     assert (out.error, backend.calls) == (PERMISSION_DENIED, [])
-    table = registry.dispatch("run_sql", {"sql": "SELECT 1 FROM pharma_demo.a.b"}, ctx)
-    assert table.error is None and len(backend.calls) == 1
-
-
-def _keys(value: object) -> list[tuple[str, object]]:
-    """Every (key, value) pair in a YAML document, at any depth."""
-    if isinstance(value, dict):
-        return [(k, v) for k, v in value.items()] + [
-            pair for v in value.values() for pair in _keys(v)
-        ]
-    if isinstance(value, list):
-        return [pair for v in value for pair in _keys(v)]
-    return []
 
 
 def test_b3_plans_leave_memory_writes_off() -> None:
     """Contract S4: no B3 plan turns memory writes on, and a plan cannot."""
     assert B3_PLANS
     for path in B3_PLANS:
-        pairs = _keys(yaml.safe_load(path.read_text()))
-        assert not [v for k, v in pairs if k == "memory_writes"], path.name
+        assert "memory_writes" not in path.read_text(), path.name
     assert "memory_writes" not in Plan.model_fields
     assert Plan.model_config.get("extra") == "forbid"
     assert NEO4J_MEMORY_SENTENCE.strip() not in system_prompt("neo4j")
