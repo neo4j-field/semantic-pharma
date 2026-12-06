@@ -26,6 +26,7 @@ Arm N gets the N side of contract pairs P1 to P6, so it has every tool D has. Th
 src/pharma_semantic/neo4j/
 semantic/neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
+tests/pharma_eval/test_supply_demo_fence.py
 ```
 
 - **Not yours:** `tool_contract.py`, `arms.yaml`, and everything under `src/pharma_eval/`, including `arm_adapters.py`. Lane E wires your new tools into `neo_tool`. Give the entry points in your report.

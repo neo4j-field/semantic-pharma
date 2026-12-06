@@ -46,6 +46,7 @@ semantic/databricks/metric_views/
 semantic/databricks/snapshot.json
 semantic/databricks/uc_metadata.json
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
+tests/pharma_eval/test_supply_demo_fence.py
 ```
 
 - **Not yours:** `genie*.py`, `semantic/databricks/genie/`, `tool_contract.py`, `arms.yaml` and everything under `src/pharma_eval/`. Ask through your report.
