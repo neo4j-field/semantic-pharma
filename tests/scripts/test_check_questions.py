@@ -1020,9 +1020,10 @@ def test_b3_ids_run_kq01_to_kq60_and_pq01_to_pq90(
 ) -> None:
     fails: list[str] = []
     paths = [tmp_path / f"{stem}.yaml"]
-    prefix = check_questions.check_ids(tmp_path, "author", paths, None, fails)
+    prefixes = check_questions.check_ids(tmp_path, "author", paths, None, fails)
     line = f"{stem}.yaml: name is not an id 01 to {last}"
-    assert (prefix, fails) == ((stem[:2], []) if last is None else (None, [line]))
+    want = ({stem[:2]}, []) if last is None else (set(), [line])
+    assert (prefixes, fails) == want
 
 
 def test_kq_and_pq_questions_have_a_skill_group_and_cq_and_gq_do_not(
@@ -1154,6 +1155,52 @@ def test_b3_key_files_take_the_author_prefix(folder: Path) -> None:
     shutil.rmtree(folder / "author")
     (folder / "keycheck" / "keys" / "GQ02.yaml").unlink()
     assert _fails(folder) == []
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (lambda f: None, []),
+        (
+            lambda f: (f / "author" / "questions" / "PQ88.yaml").unlink(),
+            [A + "skill_group Graph: needs 30, has 29"],
+        ),
+        (
+            lambda f: (f / "author" / "questions" / "KQ60.yaml").unlink(),
+            [A + "skill_group round 2 Databricks: needs 10, has 9"],
+        ),
+        (
+            lambda f: _b3q(f, "PQ01", {"set": "dev", "skill_group": "Graph"}),
+            [A + "set: needs eval, has PQ01"],
+        ),
+        (lambda f: _key(f, "KQ02"), []),
+        (
+            lambda f: _key(f, "GQ02"),
+            [
+                "keycheck/keys/: ids must have the KQ or PQ prefix",
+                "keycheck/keys/: ids mix prefixes",
+            ],
+        ),
+        (
+            lambda f: _question(f, "author", "CQ02"),
+            ["author/: ids mix prefixes"],
+        ),
+    ],
+)
+def test_one_author_half_holds_the_kq_and_pq_sets_side_by_side(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    """B3's author/ holds the 60 calibration questions and the pool together.
+    Each set meets its own rules, and only that pair of prefixes may mix."""
+    _b3(folder, "KQ")
+    for n in range(31, 61):
+        _b3q(folder, f"KQ{n}")
+    for n in range(1, 91, 3):
+        _b3q(folder, f"PQ{n:02}", {"skill_group": "Graph"})
+    _write(folder / "keycheck" / "inbox" / "run-1.yaml", ["KQ01", "PQ01"])
+    _key(folder, "PQ01")
+    build(folder)
+    assert sorted(_fails(folder)) == sorted(lines)
 
 
 def test_rerun_runs_each_author_half_and_not_keycheck(
