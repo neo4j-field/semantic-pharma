@@ -94,7 +94,9 @@ They also hold the rules a pattern cannot express:
 - Python runs only the fixed scripts under scripts/b2/ and scripts/live/ of
   the lead's worktree, a builder worktree or the author view. No `python -c`,
   `-m`, stdin or other files, because dontAsk lets some of those through.
-- Live scripts and `pharma-bench run` never run on b3, whatever markers exist.
+- Live scripts and `pharma-bench run` never run on b3, whatever markers exist,
+  except the W calibration steps the user opened to the lead on 2026-12-06:
+  ready.py, and bench.py over the plans b3-cal1 and b3-cal2 (calibration_step).
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
@@ -226,6 +228,8 @@ CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
 CLOUD_DELETE_WORDS = {"delete", "destroy", "purge", "pause", "remove", "rm"}
 LIVE_DIR = "scripts/live/"
+CAL_PLAN = re.compile(r"eval/plans/b3-cal[12]\.yaml")
+CAL_RESULTS = re.compile(r"eval/results/b3-cal[12]/?")
 FIXED_PYTHON = (("scripts", "b2"), ("scripts", "live"))
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree"}
 UV_DIR_OPTS = {"--project", "--directory", "--cwd"}
@@ -969,12 +973,82 @@ def check_python(words: list[str], cwd: Path) -> None:
         block("python runs only the fixed scripts in scripts/b2/ and scripts/live/")
 
 
-def is_live(words: list[str]) -> bool:
+SCORE_OPTS = {"--results-dir", "--schemas", "--manifest", "--max-calls", "--plan"}
+SCORE_OPTS |= {"--config-dir"}
+CAL_CONFIG = "eval/config/sonnet"
+
+
+def score_options(args: list[str]) -> dict[str, str] | None:
+    """The options of a pharma-score step, or None if any is not exact.
+
+    argparse takes abbreviations, and the last of a repeated option wins, so
+    every option must be a whole known name, given once, with a plain value.
+    """
+    if len(args) % 2:
+        return None
+    opts: dict[str, str] = {}
+    # zip(strict=) is 3.10+, and the hook runs on the system python3, 3.9.
+    for i in range(0, len(args), 2):
+        opt, value = args[i], args[i + 1]
+        if opt not in SCORE_OPTS or opt in opts or value.startswith("-"):
+            return None
+        opts[opt] = value
+    return opts
+
+
+def calibration_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
+    """A W calibration live step, which only the lead may run.
+
+    The user opened these on 2026-12-06: ready.py, and bench.py over the plans
+    b3-cal1 and b3-cal2 and their results folders, with the Sonnet extractor.
+    The segment is exactly `[timeout N] uv run python scripts/live/<script>`
+    in the lead tree: no assignment, uv option, other wrapper, --resume,
+    report or `--opt=value` form.
+    """
+    if agent is not None or cwd != LEAD_TREE:
+        return False
+    if raw[:1] == ["timeout"] and len(raw) > 1 and raw[1].isdigit():
+        raw = raw[2:]
+    if raw[:3] != ["uv", "run", "python"] or len(raw) < 4:
+        return False
+    script, args = raw[3], raw[4:]
+    if script == "scripts/live/ready.py":
+        return not args
+    return script == "scripts/live/bench.py" and calibration_bench(args)
+
+
+def calibration_bench(args: list[str]) -> bool:
+    if any("=" in a for a in args):
+        return False
+    # The hook runs on the system python3, 3.9, so no match statement here.
+    if len(args) == 4 and args[0] == "pharma-bench" and args[2] == "--plan":
+        return args[1] in ("manifest", "run") and bool(CAL_PLAN.fullmatch(args[3]))
+    steps = (["extract"], ["audit"], ["scores"])
+    if args[:1] != ["pharma-score"] or args[1:2] not in steps:
+        return False
+    opts = score_options(args[2:])
+    if opts is None or not CAL_RESULTS.fullmatch(opts.get("--results-dir", "")):
+        return False
+    plan_ok = CAL_PLAN.fullmatch(opts.get("--plan", "eval/plans/b3-cal1.yaml"))
+    return bool(plan_ok) and opts.get("--config-dir", CAL_CONFIG) == CAL_CONFIG
+
+
+def is_live(words: list[str], cwd: Path) -> bool:
+    """pharma-bench run, or any python run of a file in a scripts/live folder.
+
+    The script path is normalised, so `..`, a doubled slash or a cd into the
+    folder still counts, with case ignored as APFS ignores it.
+    """
     if words[:2] == ["pharma-bench", "run"]:
         return True
-    if words[:1] in (["python"], ["python3"]) and len(words) > 1:
+    if re.fullmatch(r"python(3(\.\d+)?)?", words[0]) and len(words) > 1:
         words = words[1:]
-    return bool(words) and LIVE_DIR in words[0]
+    if not words:
+        return False
+    named = [normal(cwd, words[0]), resolve(cwd, words[0])]
+    return LIVE_DIR in words[0] or any(
+        "/scripts/live/" in path.as_posix().casefold() for path in named
+    )
 
 
 def normal(cwd: Path, value: str) -> Path:
@@ -1328,7 +1402,9 @@ def check_uv(raw: list[str], cwd: Path) -> None:
         block("B1 runs in the main checkout, so no uv command runs there")
 
 
-def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
+def check_segment(
+    words: list[str], cwd: Path, agent: str | None, raw: list[str]
+) -> None:
     if words[0] == "find" and set(words) & FIND_ACTIONS:
         block("find runs no -delete, -exec, -execdir, -ok or -okdir")
     if words[0] in CODEX_WORDS:
@@ -1343,7 +1419,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if words[0] == "ruff":
         check_pinned(ruff_targets(words[1:], cwd), cwd)
     check_python(words, cwd)
-    if is_live(words):
+    if is_live(words, cwd) and not calibration_step(raw, cwd, agent):
         block("live scripts and pharma-bench run do not run on b3")
     if call := git_call(words, cwd):
         check_git_c(words, *call[:2])
@@ -1494,7 +1570,7 @@ def check_bash(
             check_home_segment(raw, words, cwd, home)
         if agent == "reviewer":
             check_reviewer(command_words(raw, keep_uv=True), cwd)
-        check_segment(words, cwd, agent)
+        check_segment(words, cwd, agent, raw)
 
 
 def check_paths(

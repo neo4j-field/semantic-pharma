@@ -537,6 +537,107 @@ def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
     assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
 
 
+_BENCH = "uv run python scripts/live/bench.py"
+_SCORE_ARGS = "--schemas s --manifest m"
+# The W calibration steps the user opened to the lead on 2026-12-06.
+CALIBRATION_STEPS = (
+    "uv run python scripts/live/ready.py",
+    f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
+    f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
+    " --max-calls 30 --plan eval/plans/b3-cal1.yaml --config-dir eval/config/sonnet",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3-cal1",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-cal2 {_SCORE_ARGS}",
+)
+NOT_CALIBRATION = (
+    "uv run python scripts/live/ready.py x",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
+    f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal1.yaml --resume",
+    f"{_BENCH} pharma-bench run --plan=eval/plans/b3-cal1.yaml",
+    f"{_BENCH} pharma-score report --results-dir eval/results/b3-cal1",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3 {_SCORE_ARGS}",
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1"
+    " --plan eval/plans/b3.yaml",
+    f"{_BENCH} pharma-score audit --results-dir eval/results/b3-cal1"
+    " --results-dir eval/results/b3",
+    "uv run pharma-bench run --plan eval/plans/b3-cal1.yaml",
+    "uv run python scripts/live/deploy_layers.py x",
+    # argparse takes abbreviations, and the last of a repeated option wins.
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
+    " --plan eval/plans/b3-cal1.yaml --pl eval/plans/b3.yaml",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-cal1"
+    f" --results eval/results/b3 {_SCORE_ARGS}",
+    f"{_BENCH} pharma-score scores --results-dir eval/results/b3-cal1"
+    f" --schemas s --schemas t --manifest m",
+    f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
+    " --config-dir eval/config",
+    # Only `uv run python` in the lead tree, with no assignment, uv option or
+    # other wrapper, and no `..` or doubled slash in the script path.
+    "python scripts/live/ready.py",
+    "PYTHONPATH=/x uv run python scripts/live/ready.py",
+    "uv run --env-file f python scripts/live/ready.py",
+    "env -C . uv run python scripts/live/ready.py",
+    "echo --resume | xargs uv run python scripts/live/bench.py pharma-bench run"
+    " --plan eval/plans/b3-cal1.yaml",
+    "uv run python scripts//live/ready.py",
+    "uv run python scripts/b2/../live/ready.py",
+)
+# Live runs the old is_live missed: they are refused for every caller.
+LIVE_IN_DISGUISE = (
+    "uv run python scripts/b2/../live/bench.py pharma-bench run"
+    " --plan eval/plans/b3.yaml",
+    "cd /private/tmp && uv run python scripts/live/ready.py",
+    "uv run python scripts/b2/../live/deploy_layers.py x",
+    "uv run python scripts//live/deploy_layers.py x",
+    "cd scripts/live && uv run python deploy_layers.py x",
+    "uv run python3.13 scripts/live/deploy_layers.py x",
+)
+
+
+@pytest.fixture
+def _b3_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "b1-done"
+    marker.touch()
+    monkeypatch.setattr(rules, "B1_DONE", marker)
+    monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
+    monkeypatch.setattr(rules, "git_out", lambda *_: "")
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("command", CALIBRATION_STEPS)
+def test_the_lead_may_run_the_w_calibration_steps(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _reason(_check("Bash", command, "lead"), capsys) == ""
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])
+@pytest.mark.parametrize("command", CALIBRATION_STEPS)
+def test_no_subagent_may_run_the_w_calibration_steps(
+    command: str, who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _reason(_check("Bash", command, who), capsys) != ""
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("command", NOT_CALIBRATION)
+def test_other_live_steps_stay_refused_for_the_lead(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize("who", ["lead", "builder", "reviewer"])
+@pytest.mark.parametrize("command", LIVE_IN_DISGUISE)
+def test_live_runs_in_disguise_are_refused(
+    command: str, who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _reason(_check("Bash", command, who), capsys) != ""
+
+
 CODEX_RUNS = (
     "scripts/b2/codex-readcheck.sh",
     "bash scripts/b2/codex-run.sh author x",
