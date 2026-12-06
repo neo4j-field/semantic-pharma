@@ -4,6 +4,8 @@ Branch `op/b3-dbx-layer-2`. This is the second branch of the lane in `docs/b3/br
 
 Round 2 also takes these items from the lane B review, `dbx-layer-review.md` [S5]: `snapshot.py` covers `tools.join_paths`, so a change to `join_paths.yaml` changes the layer snapshot a run records. The ARM_D_LAYER pin moves with it.
 
+Round 2 also wires lane D's `genie.dropped_items(ctx.kb, space)` into `compile_report.json` after `build_space`, so the report lists every shared item Genie's limits drop [S4, lane D merge line in `docs/b3/steps.md`].
+
 This file exists because the fast check's scope fence reads the brief named after the branch.
 
 ## Paths
