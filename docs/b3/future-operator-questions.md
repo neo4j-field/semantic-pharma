@@ -11,6 +11,8 @@ On 2026-12-06 the user asked for the rest of B3 to run autonomously, with no dia
 
 ## Open items
 
+The script `~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups.sh` handles items 1 to 4. Run it with `status` to see each item's state, then `pr`, `delete-branches`, `hooks` or `approval`. Each command checks its own preconditions first. `hooks` refuses until main has `.githooks/pre-push`, and `approval` refuses until the driver writes `b3-approval-4.4.patch` in the b3 scratch folder. Items 5 and 6 are decisions.
+
 | # | Item | Blocks | Added |
 |---|---|---|---|
 | 1 | Push `rollout/ci-deptry` at `cdb7215b` and open its pull request, critical tier. The worktree is in the driver's scratchpad, which a reboot can clear | Rollout items 1 to 5 | 2026-12-06 |
