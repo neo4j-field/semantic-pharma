@@ -50,11 +50,11 @@ ROOT = Path(__file__).resolve().parents[2]
 B2_REF = "b2"
 B2_FOLDER = "docs/b2/questions/schemas/"
 DECISIONS = "semantic/shared/knowledge/reference/prior_decisions.json"
-# Provisional: the final line comes from the dev set's numbers against B2.
-RATIO_LINE = 0.6
-# Provisional, as RATIO_LINE is.
-SHINGLE_LINE = 2
-# Provisional, as RATIO_LINE is.
+# Set from the dev set's numbers against B2, 2026-12-06.
+RATIO_LINE = 0.75
+# Set from the dev set's numbers against B2, 2026-12-06.
+SHINGLE_LINE = 3
+# Set from the dev set's numbers against B2, 2026-12-06.
 COMMON_IN = 3
 
 

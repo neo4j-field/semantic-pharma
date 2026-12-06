@@ -14,19 +14,19 @@ _ROOT = Path(__file__).resolve().parents[2]
 B2_TEXT = "Which plant shipped most late orders to northern stores during fiscal 2025?"
 B2_OTHER = "Name the top payer for patient count."
 REWORDED = "Which plant shipped most delayed orders to northern stores in fiscal 2025?"
-RUN = "Totals: which plant shipped most late orders to Ohio, ranked by quarter?"
+RUN = "Totals: which plant shipped most late orders to northern, ranked by quarter?"
 OTHER = "How many nurses joined each clinic since March?"
 DEV = "What share of revenue came from generic brands?"
 DECISION = "Which customers lose supply if vendor V-9 slips?"
 DEV_LINE = "KQ01 nearest b2:EQ01 ratio 0.000 shingles 0 maxsh 0"
-# A 7-word phrase, 2 shingles, that three texts share in some rows.
-PHRASE = "broken down by sales region and month"
+# An 8-word phrase, 3 shingles, that three texts share in some rows.
+PHRASE = "broken down by sales region and month end"
 SHARED = (
     f"List unit volume against target, {PHRASE}",
     f"Give average discount per contract, {PHRASE}",
     f"Rank open complaints across products, {PHRASE}",
 )
-LONGER = f"{PHRASE} within districts"
+LONGER = f"{PHRASE} within rural districts"
 
 
 def _load(name: str, rel: str) -> ModuleType:
@@ -108,17 +108,17 @@ ROWS = {
     "unrelated": ({"PQ01": OTHER}, [_near("PQ01", "KQ01", "0.000", 0)], []),
     "shared 6-word run": (
         {"PQ01": RUN},
-        [_near("PQ01", "b2:EQ01", "0.583", 2)],
-        ["flag PQ01 b2:EQ01 ratio 0.583 shingles 2"],
+        [_near("PQ01", "b2:EQ01", "0.667", 3)],
+        ["flag PQ01 b2:EQ01 ratio 0.667 shingles 3"],
     ),
     "pool phrase counts": (
         dict(zip(("PQ01", "PQ02", "PQ03"), SHARED, strict=True)),
         [
-            _near("PQ01", "PQ02", "0.583", 2),
-            *(_near(qid, "PQ01", "0.583", 2) for qid in ("PQ02", "PQ03")),
+            _near("PQ01", "PQ02", "0.615", 3),
+            *(_near(qid, "PQ01", "0.615", 3) for qid in ("PQ02", "PQ03")),
         ],
         [
-            f"flag {a} {b} ratio 0.583 shingles 2"
+            f"flag {a} {b} ratio 0.615 shingles 3"
             for a, b in (("PQ01", "PQ02"), ("PQ01", "PQ03"), ("PQ02", "PQ03"))
         ],
     ),
@@ -131,11 +131,11 @@ ROWS = {
         },
         [
             *_dev(KQS, PHRASE),
-            _near("PQ01", "PQ02", "0.581", 2),
-            _near("PQ02", "PQ01", "0.581", 2),
-            _near("PQ03", "KQ02", "0.583", 0),
+            _near("PQ01", "PQ02", "0.629", 3),
+            _near("PQ02", "PQ01", "0.629", 3),
+            _near("PQ03", "KQ02", "0.615", 0),
         ],
-        ["flag PQ01 PQ02 ratio 0.581 shingles 2"],
+        ["flag PQ01 PQ02 ratio 0.629 shingles 3"],
     ),
     "decision copy, common shingles": (
         dict.fromkeys((*KQS, "PQ01"), DECISION),
@@ -190,7 +190,7 @@ def test_signals_and_flags(
 
 def test_the_lines_are_pinned() -> None:
     lines = (similarity.RATIO_LINE, similarity.SHINGLE_LINE, similarity.COMMON_IN)
-    assert lines == (0.6, 2, 3)
+    assert lines == (0.75, 3, 3)
 
 
 CANNOT_RUN = ["missing folder", "no PQ or KQ file", "bad file", "empty answer"]
