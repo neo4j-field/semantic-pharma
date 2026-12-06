@@ -139,6 +139,8 @@ LONG = [
     _path(f"p{i}", e, f"t{i}", f"t{i + 1}")
     for i, e in enumerate(["AX", "XY", "YZ", "ZB"])
 ]
+CODE_POINT = [_path("a", "AB", "t1"), _path("B", "AB", "t2")]
+ONCE = [_path("b", "XB", "t2"), _path("a", "AX", "t1", "t2")]
 
 
 @pytest.mark.parametrize(
@@ -150,8 +152,15 @@ LONG = [
         (LONG[1:], "XB", (True, ["p1", "p2", "p3"])),
         (DIRECT[3:], "AA", None),
         ([_path("p", "AB", "t1")], ("c.s.t1", "A"), (False, ["p"])),
+        ([_path("p", "Aa", "t1"), *DIRECT], ("A", "a"), None),
+        (DIRECT, ("c.s.t1", "C.S.T1"), None),
+        (CODE_POINT, "AB", (False, ["B", "a"])),
+        (ONCE, "AB", (True, ["a", "b"])),
     ],
-    ids=["tie", "direct-first", "over-3", "chain-3", "concept-one-end", "table"],
+    ids=[
+        *("tie", "direct-first", "over-3", "chain-3", "concept-one-end", "table"),
+        *("same-concept", "same-table", "code-point", "chain-once"),
+    ],
 )
 def test_choose_paths_applies_each_step_of_the_rule(
     paths: list[ApprovedPath],
@@ -164,6 +173,7 @@ def test_choose_paths_applies_each_step_of_the_rule(
         return
     chained, chosen = tools.choose_paths(paths, *ends)
     assert (chained, [p.name for p in chosen]) == expected
+    assert len(set(chosen)) == len(chosen), "a chain never uses a path twice"
 
 
 CUT = "the approved join paths were truncated"
