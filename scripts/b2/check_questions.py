@@ -218,6 +218,7 @@ class Fact(Strict):
     key_source: Literal["sql", "spec", "policy"]
     prompt: str
     key: JsonValue
+    also: JsonValue = None
     sql: str | None = None
     policy_cite: str | None = None
     unit: Literal["percent", "fraction"] | None = None

@@ -373,6 +373,7 @@ def _fact(**changes: object) -> dict[str, object]:
         ),
         (_fact(tolerance="close"), "answer_schema.0.tolerance.literal['exact']: Input"),
         (_fact(unit="fraction"), None),
+        (_fact(also="Brand 10 mg 30 tablets"), None),
         (
             _fact(unit="ratio"),
             "answer_schema.0.unit: Input should be 'percent' or 'fraction'",
