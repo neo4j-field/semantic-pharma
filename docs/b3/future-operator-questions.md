@@ -21,3 +21,4 @@ The script `~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups
 | 4 | The `core.hooksPath` change for the pre-push leak-scan hook, rollout item 3 | Rollout item 3 | 2026-12-06 |
 | 5 | The scored batch go with its cap, step 5.1, and any resume | 5.1, 5.2 | 2026-12-06 |
 | 6 | The merge of `b3` into `main`, step 7.1 | 7.1 | 2026-12-06 |
+| 7 | For information: sealed key checker runs cost more than the plan's $1 to $2 estimate. Round 2's run 4 keyed 15 questions for $4.22. Run 5 has a $7 cap. The pool's 90 questions would need about 6 checker runs at about $4 each and author runs on top, so about $40 to $50 in sealed runs for B3-3. Say if that needs a cap | Nothing now | 2026-12-06 |
