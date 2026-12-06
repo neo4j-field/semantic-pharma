@@ -1,4 +1,5 @@
-// Read statements behind the three arm N tools (contracts/tools.md, C3).
+// Read statements behind the arm N tools (contracts/tools.md, C3, and the
+// B3 pairs of docs/b3/tool-contract.md).
 // src/pharma_semantic/neo4j/tools.py runs them and shapes the results.
 // Every value travels as a parameter.
 
@@ -198,7 +199,7 @@ RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
 CYPHER 25
 CALL () {
   MATCH (t:Table) WHERE toLower(t.fqName) = toLower($objectName)
-  RETURN 0 AS rank, 'table' AS kind, t.fqName AS name,
+  RETURN 0 AS rank, t.fqName AS name,
          t.description AS description, t.comment AS comment,
          COLLECT {
            MATCH (t)-[:HAS_COLUMN]->(col:Column)
@@ -211,16 +212,16 @@ CALL () {
          null AS definition, [] AS inputs
   UNION
   MATCH (m:Metric) WHERE toLower(m.name) = toLower($objectName)
-  RETURN 1 AS rank, 'metric' AS kind, m.name AS name,
+  RETURN 1 AS rank, m.name AS name,
          m.description AS description, null AS comment, [] AS columns,
          m.expression AS definition, [] AS inputs
   UNION
   MATCH (q:CertifiedQuery) WHERE toLower(q.name) = toLower($objectName)
-  RETURN 2 AS rank, 'certified_query' AS kind, q.name AS name,
+  RETURN 2 AS rank, q.name AS name,
          q.description AS description, null AS comment, [] AS columns,
          q.text AS definition, q.inputs AS inputs
 }
-RETURN kind, name, description, comment, columns, definition, inputs
+RETURN rank, name, description, comment, columns, definition, inputs
 ORDER BY rank, name
 
 // name: table_descriptions

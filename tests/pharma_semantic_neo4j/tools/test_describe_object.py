@@ -26,7 +26,7 @@ def column(name: str, **props: object) -> dict[str, object]:
 
 
 TABLE: dict[str, Any] = {
-    "kind": "table",
+    "rank": 0,
     "name": "cat.s.orders",
     "description": "Curated orders text.",
     "comment": "Warehouse comment.",
@@ -39,7 +39,7 @@ TABLE: dict[str, Any] = {
     "inputs": [],
 }
 METRIC: dict[str, Any] = {
-    "kind": "metric",
+    "rank": 1,
     "name": "on_time_rate",
     "description": "Share of orders on time.",
     "comment": None,
@@ -48,7 +48,7 @@ METRIC: dict[str, Any] = {
     "inputs": [],
 }
 QUERY: dict[str, Any] = {
-    "kind": "certified_query",
+    "rank": 2,
     "name": "shortest_bom_path",
     "description": "The shortest bill of materials path.",
     "comment": None,

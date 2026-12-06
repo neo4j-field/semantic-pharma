@@ -10,7 +10,8 @@ from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
 
-TYPES = {"table": "TABLE", "metric": "METRIC", "certified_query": "CERTIFIED_QUERY"}
+TYPES = ("TABLE", "METRIC", "CERTIFIED_QUERY")
+"""The object type for each ``rank`` the describe_object statement returns."""
 
 
 def _column(col: Row) -> dict[str, Any]:
@@ -42,7 +43,7 @@ def object_description(obj: str, row: Row | None) -> dict[str, Any]:
         return out
     return out | {
         "object": row["name"],
-        "type": TYPES[row["kind"]],
+        "type": TYPES[row["rank"]],
         "comment": row["description"] or row["comment"],
         "columns": [_column(c) for c in row["columns"]],
         "definition": row["definition"],
