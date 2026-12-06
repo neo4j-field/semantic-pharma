@@ -111,8 +111,8 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 | Phase | Outcome | Status |
 |---|---|---|
 | R0, decide | The user answers the open questions, and seq reviews this design | Complete. seq gave AGREE at `6390ae0a` |
-| R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | In progress |
-| R2, build | Lanes A to D merge with tests first, each reviewed. The item parity list is empty | Pending |
+| R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | Complete |
+| R2, build | Lanes A to E merge with tests first, each reviewed. The item parity list is empty | In progress |
 | R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | Pending |
 | R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Pending |
 | R5, smoke | One dev pass on all five arms shows every tool works. It records tool errors only, and no pool question runs | Pending |
@@ -130,11 +130,14 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [x] `steps.md` and `future-operator-questions.md` log the hold and the redesign.
 
 **R1, contract**
-- [ ] The tool contract, `docs/b3/tool-contract.md`, names every D, N and G tool, its inputs and outputs, and its mirror or the reason it has none.
-- [ ] The contract fixes the join path rule with its tie break, and lists every difference between the D and N tool descriptions and prompts.
-- [ ] Each lane's brief and each lane reviewer's brief carries the No-stall rules, the no-pool-information rule and the citation rule [S6].
-- [ ] Lane A's and lane E's briefs name their two `prompts.py` regions: lane A owns `KNOWLEDGE_OPEN_GAPS` and K's text, and lane E owns the rest [N4].
-- [ ] seq agrees with the contract.
+- [x] The tool contract, `docs/b3/tool-contract.md`, names every D, N and G tool, its inputs and outputs, and its mirror or the reason it has none.
+- [x] The contract fixes the join path rule with its tie break, and lists every difference between the D and N tool descriptions and prompts.
+- [x] Each lane's brief and each lane reviewer's brief carries the No-stall rules, the no-pool-information rule and the citation rule [S6].
+- [x] Lane A's and lane E's briefs name their two `prompts.py` regions: lane A owns `KNOWLEDGE_OPEN_GAPS` and K's text, and lane E owns the rest [N4].
+- [x] seq agrees with the contract: AGREE at `1b36dbd7`, with N2 for lane E's brief. The briefs are `redesign-common.md`, `redesign-budget.md`, `knowledge-gaps.md`, `dbx-layer.md`, `neo-layer.md`, `genie-arm.md`, `arms.md` and `lane-review.md` in `docs/b3/briefs/`.
+
+**R2, budget**
+- [ ] `op/b3-redesign-budget` raises the `semantic` source budget from 11858 to 13300, and merges before any lane. The source is exactly at its budget today, so every lane would fail the fast check without it.
 
 **R2, build**
 - [ ] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item.
