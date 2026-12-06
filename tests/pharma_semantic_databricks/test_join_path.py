@@ -91,8 +91,14 @@ def test_no_concept_name_holds_a_dot(ctx: BuildContext) -> None:
         (("Supplier", "PackagedProduct"), (True, [SUPPLIER, PACK])),
         (("SalesRep", "TherapeuticMarket"), (True, [REP, EXPOSURE, SHARE])),
         (("Claim", "Supplier"), None),
+        ((" Claim", "ClaimRejection "), (False, [CLAIM])),
+        (("  ", "Claim"), None),
+        (("Nowhere", "Claim"), None),
     ],
-    ids=["direct", "reversed", "table", "fabric", "chain-2", "chain-3", "none"],
+    ids=[
+        *("direct", "reversed", "table", "fabric", "chain-2", "chain-3", "none"),
+        *("spaces", "only-spaces", "unknown"),
+    ],
 )
 def test_join_path_follows_the_rule_over_the_compiled_layer(
     duck: DuckExecutor,
@@ -149,6 +155,7 @@ LONG = [
 ]
 CODE_POINT = [_path("a", "AB", "t1"), _path("B", "AB", "t2")]
 ONCE = [_path("b", "XB", "t2"), _path("a", "AX", "t1", "t2")]
+FOLD = [ApprovedPath("s", "Straße", "B", "", ("c.s.Maß.id",), None, None)]
 
 
 @pytest.mark.parametrize(
@@ -164,10 +171,13 @@ ONCE = [_path("b", "XB", "t2"), _path("a", "AX", "t1", "t2")]
         (DIRECT, ("c.s.t1", "C.S.T1"), None),
         (CODE_POINT, "AB", (False, ["B", "a"])),
         (ONCE, "AB", (True, ["a", "b"])),
+        (FOLD, ("STRASSE", "b"), (False, ["s"])),
+        (FOLD, ("c.s.MASS", "B"), (False, ["s"])),
     ],
     ids=[
         *("tie", "direct-first", "over-3", "chain-3", "concept-one-end", "table"),
         *("same-concept", "same-table", "code-point", "chain-once"),
+        *("casefold-concept", "casefold-table"),
     ],
 )
 def test_choose_paths_applies_each_step_of_the_rule(
@@ -209,5 +219,5 @@ def test_a_bad_input_or_read_is_an_error(
     assert (out.result, out.error, len(executor.calls)) == (
         None,
         error,
-        error in {"down", CUT},
+        1 if error in {"down", CUT} else 0,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,11 +13,16 @@ from sqlglot import exp
 from pharma_semantic.databricks import functions, joins
 from pharma_semantic.databricks.common import TOOLS_SCHEMA
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.tools import DatabricksTools
+from pharma_semantic.databricks.tools import (
+    MIRRORED,
+    DatabricksTools,
+    certified_queries,
+)
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import (
     CERTIFIED_DIR,
     CertifiedQuery,
+    CertifiedQueryError,
     load_certified,
 )
 
@@ -156,6 +162,21 @@ def test_each_input_reaches_the_executor_only_as_a_parameter(
         assert executor.calls[-1][0] == executor.calls[0][0]
         assert executor.parameters[-1] == {**tool_input, field_name: value}
         assert out.meta.sql[0].sql == executor.calls[0][0]
+
+
+def test_a_certified_tool_without_its_query_raises() -> None:
+    """Lane B review S2: a missing certified query is a failed read. It raises
+    and runs no SQL, never falling back to a statement with literals."""
+    [bom] = [t for t in MIRRORED if t.function == "shortest_bom_path"]
+    lost = replace(bom, function="lost_query")
+    executor = FakeExecutor()
+    handler = DatabricksTools(executor).mirrored(lost)
+    with pytest.raises(CertifiedQueryError, match="no certified query named lost"):
+        handler({"material_id": "RM-221", "finished_good": "FG-1001"}, Ctx())
+    assert executor.calls == []
+    certified = [t.function for t in MIRRORED if t.certified]
+    assert certified == ["trace_supply_exposure", "shortest_bom_path"]
+    assert certified_queries() is certified_queries(), "parsed once"
 
 
 def test_an_empty_optional_input_is_a_null_parameter() -> None:
