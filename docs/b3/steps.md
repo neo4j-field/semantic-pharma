@@ -236,3 +236,10 @@ The run went from 05:27:55Z to 05:39:56Z, rc 0, $4.22, 2 turns.
 
 - **Batch:** `op/b3-genie-error-sql` at `1f53672112828657a1143bd6217a226898f5db3c` and `op/b3-relaxed-parse` at `a9f629529712a7d07f3757c197e5e2d2a230edef` stay out of the batch, by the audit log's 2026-11-29 rulings. Merging either would change run or scoring code after calibration.
 - **Deletion:** The user deleted both branches, locally and on origin, with `operator-followups.sh delete-branches`. The script checked each tip SHA first. `git branch <name> <sha>` restores either one.
+
+### The user moves tasks 4.2 and 4.3 forward. Ruled 2026-12-06.
+
+- **Ruling:** The user moved task 4.2, the plan files, and task 4.3, the guard change, ahead of the pool, so that the `approval.md` patch of task 4.4 is ready sooner. The guard only needs the plan and results folder names, not the pool.
+- **When:** The guard is not edited during a sealed run. The guard change lands in a gap with no sealed run going, such as seq's key compare after run 5.
+- **Cost:** Any later change to the guard, the settings, CI or the launcher breaks the pins and needs a second patch from the user.
+- **Live steps:** Tasks 4.6 to 4.8 keep their place near the end of B3, so that the dry run checks the final code.
