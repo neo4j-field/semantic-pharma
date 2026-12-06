@@ -326,3 +326,22 @@ The run went from 05:41:43Z to 06:01:04Z, rc 0, $5.97 of its $7 cap, 2 turns.
 - **Transpile:** The author's budget ran out before self-check 6, so the driver ran `duck.py --transpile` and recorded exit codes only. All 38 files pass Databricks, and the 6 Fabric-only files pass T-SQL.
 - **Notes:** All 13 replacements have 0 to 2 hops, so round 2 holds no 3- or 4-hop question. The old `round_2` open_items lines for the 13 ids are still in `summary.yaml`, next to the new section.
 - **Run 6 inbox:** Written for the 13 ids. `run-6.yaml` sha256 is `5a61a09b`. seq checks the inbox before checker run 6.
+
+### Task 2.4, the round 2 hop mix. Pre-registered 2026-12-06, before W round 2 runs.
+
+seq ruled on the hop loss, and it does not block. This entry is written before W round 2 so that it is not a reading of `s` after the fact.
+
+- **Round 2's hop mix:** 0 to 2 hops only. In all: 16 at 0, 9 at 1, 5 at 2. By group:
+  - Graph: 5 at 1, 5 at 2.
+  - raw-schema: 8 at 0, 2 at 1.
+  - Databricks: 8 at 0, 2 at 1.
+- **Round 1, for reference:** 16 at 0, 8 at 1, 2 at 2, 3 at 3, 1 at 4. All 3- and 4-hop questions are in Graph, which splits 4 at 1, 2 at 2, 3 at 3 and 1 at 4.
+- **Reason:** The author's budget ran out during the 13 replacements, so two planned 3- and 4-hop questions were cut to 2 hops.
+- **Direction:** Fewer deep questions should mean fewer W misses, so round 2's `s` leans low.
+  - If `s` >= 0.40, the pass holds, because it was earned on easier questions.
+  - If `s` < 0.40, the hop cut is one possible cause. Under the user's 2026-12-06 ruling, the pool is written anyway, with the harder brief for weak groups.
+- **Rule:** A 3- or 4-hop pool question is calibrated by round 1 only.
+- **Pool brief:** It keeps round 1's 3- and 4-hop share for each group, and does not inherit round 2's mix.
+- **Report:** The report discloses the hop cut next to round 2's `s`. If round 2 misses, it also discloses the cut next to the second miss.
+- **summary.yaml:** The author's file stays as it is. Its `round_2` open_items lines for the 13 ids are superseded by its `open_gap_replacement` section.
+- **Run 6 inbox:** seq PASS. All 13 entries match the author files, and no entry reads or names an open-gap table. Checker run 6 started with prompt `12e5f233` and a $7 cap. The key checker's `reads.log` starts at line 329.
