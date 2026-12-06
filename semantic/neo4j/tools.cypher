@@ -224,6 +224,21 @@ OPTIONAL MATCH (t:Table)
 RETURN position, requested, t.fqName AS table, t.status AS status
 ORDER BY position
 
+// name: join_paths
+// Every approved join path with its end concepts and ordered steps. tools.py
+// applies the P4 rule of docs/b3/tool-contract.md to pick the paths.
+CYPHER 25
+MATCH (j:JoinPath)-[:FROM_CONCEPT]->(f:Concept),
+      (j)-[:TO_CONCEPT]->(t:Concept)
+RETURN j.name AS name,
+       f.name AS from_concept,
+       t.name AS to_concept,
+       j.description AS description,
+       j.steps AS steps,
+       j.transform AS transform,
+       j.maxDepth AS max_depth
+ORDER BY name
+
 // name: policy_roles
 CYPHER 25
 MATCH (r:Role)

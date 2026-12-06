@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from pharma_semantic.neo4j.tools import NO_JOIN_PATH, NeoTools
+from pharma_semantic.shared.tool_contract import ToolResult
 
 from ..conftest import FakeGraph
 from .conftest import ok
@@ -42,7 +43,7 @@ PATHS = [
 ]
 
 
-def join(start: str, end: str) -> Any:
+def join(start: str, end: str) -> ToolResult:
     tools = NeoTools(FakeGraph({"join_paths": PATHS}))
     return tools.join_path({"from": start, "to": end})
 
@@ -92,7 +93,8 @@ def test_no_approved_path(start: str, end: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "args", [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}, {"from": "", "to": "B"}]
+    "args",
+    [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}, {"from": "", "to": "B"}],
 )
 def test_bad_input_is_an_error(args: dict[str, Any]) -> None:
     out = NeoTools(FakeGraph({"join_paths": PATHS})).join_path(args)

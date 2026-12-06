@@ -45,6 +45,7 @@ from .tool_context import (
     rank_concepts,
     rank_decisions,
 )
+from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
 from .tool_policy import (
     evaluate_policies,
     normalize_table_name,
@@ -99,6 +100,7 @@ class NeoTools:
             "get_context": self.get_context,
             "get_reference": self.get_reference,
             "check_policy": self.check_policy,
+            "join_path": self.join_path,
         }
 
     # ------------------------------------------------------------ plumbing
@@ -115,7 +117,7 @@ class NeoTools:
             if not isinstance(args, Mapping):
                 raise ToolInputError("tool input must be a JSON object")
             result = body(args)
-        except (ToolInputError, Neo4jError) as exc:
+        except (ToolInputError, NoJoinPathError, Neo4jError) as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.latency_s = round(time.perf_counter() - started, 4)
@@ -269,6 +271,18 @@ class NeoTools:
             "unknown_tables": unknown,
         }
 
+    # ------------------------------------------------------------ join_path
+
+    def join_path(self, args: Mapping[str, Any]) -> ToolResult:
+        return self._run(self._join_path, args)
+
+    def _join_path(self, args: Mapping[str, Any]) -> dict[str, Any]:
+        start = _text(args, "from")
+        end = _text(args, "to")
+        assert start is not None and end is not None
+        paths, chained = choose_paths(start, end, self._read("join_paths"))
+        return {"from": start, "to": end, "chained": chained, "paths": paths}
+
     def _role(self, requested: str) -> str:
         """The Role node's name for the requested role, trimmed and matched
         without case. The Role nodes are the roles in org.yaml."""
@@ -281,6 +295,7 @@ class NeoTools:
 
 
 __all__ = [
+    "NO_JOIN_PATH",
     "NeoTools",
     "Tool",
     "context_policies",
