@@ -180,3 +180,18 @@ The run went from 04:15:25Z to 05:15:26Z and was stopped by `timeout 3600` with 
 - **seq's checks:** seq passed the timed-out run's hash diff. seq's first brief check found one MUST: the author cannot read `kq-4.md`. So the prompt now appends `kq-4.md` at `929d8872` verbatim. seq then passed the brief at `f3bafaec`, sha256 `1ae244904e9dcde58269086ea5a3c130d3d617f41f21ffc77c30d3df05f7d04b`, and the prompt, sha256 `c9b320b9af05f6bd3ca1eb1db22f4de6806a4cac1bed1f29d675403ec4cb6a8e`. seq's report is `seq-b3-2-cal2-finish-check.md` in the b3 scratch folder, sha256 `a9c4e1a0e1887aca15baaab01ad3135fd3459a6184d101eb2aafe00f43320dd6`.
 - **Before list:** The run is checked against `b3-2-cal2-sealed-sha256-after.txt`, sha256 `ff9eb00b...`.
 - **Live-step log:** From this run on, the log is `b3-live-steps.log` in the b3 scratch folder.
+
+### Task 2.1, round 2 finish run. Gate passed 2026-12-06.
+
+The run went from 05:20:58Z to 05:24:14Z, rc 0, $1.27, 2 turns.
+
+| Gate | Result |
+|---|---|
+| rc 0 | Pass |
+| Validator OK | Pass. It prints OK on KQ01 to KQ60 |
+| KQ01 to KQ30 unchanged | Pass. Against `b3-2-cal2-sealed-sha256-after.txt`, 6 files changed and none were added or removed: KQ36, KQ38, KQ42, KQ57, `reads.log` and `summary.yaml`. The new list is `b3-2-cal2-sealed-sha256-finish.txt` in the b3 scratch folder, 562 files, sha256 `c2dd97278b8715c8d3020a8e096603c0e73b13797dff296d62a4b0605dcd740d` |
+| No forbidden read | Pass. `reads.log` gained 36 lines: a run start line, 32 paths in the author's folder and 3 in the author view. None is forbidden |
+
+- **Author's report:** All 30 new questions pass the six section 9 self-checks. No fix changed a key, a fact or a fact prompt. Round 2 has 10 questions per group. `w_answerable` is true on 12 of 30: Graph 2, Databricks 6 and raw-schema 4.
+- **Denied calls:** Two Bash calls were denied, one by the allow list and one by the guard hook. Both were greps, and the author used the Read tool instead.
+- **Rule conflict:** All 4 validator failures came from one word. The validator reads the abbreviation for the national drug code as a column name, because the manifest has a column of that name. `kq-4.md`'s fact rule 3 asks for that abbreviation, so its exact wording cannot pass the validator. The author spelled the term out in full in the 4 questions. The pool brief's rule 3 asks for the term spelled out.
