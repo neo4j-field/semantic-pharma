@@ -1,0 +1,43 @@
+# Brief: arms-wire
+
+Branch `op/b3-arms-wire`. Track: lane E, third branch, of `docs/b3/b3-improved.md`, phase R2. The driver wrote this brief on 2026-12-06, when lane E was split. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief. This branch starts after lanes A to D and `op/b3-cross-layer` merge into `b3`, and it merges last.
+
+## Goal
+
+The arms file defines W, K, D, N and G as the contract's "Arms after R3" table says, arm T is gone everywhere, and the R5 call generator exists. This branch carries rules 2 and 10 of `docs/b3/briefs/arms.md`. Read that brief's rules as written.
+
+## Acceptance rules
+
+1. **Rule 2, arms:** As `arms.md` rule 2. Arm G becomes a real arm: add `G` to `Arm` in `src/pharma_eval/records.py` and to the results schema. Then switch the G tests in `tests/pharma_eval/test_b3_arms.py` from the stand-in `K` key with `prompt: genie` to `G`.
+2. **Arm T removed:** Remove T from `Arm`, from `DATABRICKS_LAYER_ARMS`, from the results schema, from `eval/config/arms.yaml`, and from every test and plan that names it. Fix `genie.py`'s docstring, which still says "arm D's genie_ask". Change nothing else in a plan.
+3. **Rule 10, the R5 call generator:** As `arms.md` rule 10.
+4. **Review follow-ups from `op/b3-arms`:** Point the G tests in `test_b3_arms.py` at the real `arms.yaml` entry, and leave G out of `test_every_other_arm_keeps_the_base_tools` [review N4]. Make `load_arms_config` refuse an unknown key, so a typo such as `base_tool:` fails [review N6]. Make the arms file refuse an arm whose `prompt: genie` and `base_tools` disagree [review N2].
+5. **Logical names in N's tool inputs:** `neo_tool` maps only `check_policy` inputs to logical names today. It must also map `join_path`'s `from` and `to` and `describe_object`'s `object` when the catalog names are not the defaults [lane C review, handoff note].
+6. **Wire `uc_join_path`:** Add it to D's `TOOL_NAMES` and `handlers()` in `databricks/tools.py`, and read its inputs from the schema lane E adds, not from the list in code. Until then `tool_handler` raises `KeyError` for it [lane B review S4].
+7. **P5 and P6 descriptions:** In `tool_contract.py`, the P5 and P6 descriptions call `sql` "the certified query text", per contract revision 3.1 [lane C recheck].
+8. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
+
+## Paths
+
+```paths
+eval/config/arms.yaml
+eval/plans/
+contracts/results.schema.json
+src/pharma_eval/records.py
+src/pharma_eval/agent/arm_adapters.py
+src/pharma_eval/agent/arm_tools.py
+src/pharma_eval/agent/cli.py
+src/pharma_eval/agent/config.py
+src/pharma_eval/agent/genie.py
+src/pharma_eval/agent/registry.py
+tests/pharma_eval/test_new_arms.py
+tests/pharma_eval/test_b3_arms.py
+tests/pharma_semantic_databricks/test_tools.py
+scripts/b2/r5_calls.py
+src/pharma_semantic/databricks/tools.py
+src/pharma_semantic/shared/tool_contract.py
+```
+
+## Stop line
+
+Stop and report if the diff passes 500 changed lines.

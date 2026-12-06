@@ -101,7 +101,11 @@ def cmd_manifest(args: argparse.Namespace) -> int:
     plan = plans.load_plan(args.plan)
     harness = load_harness_config(plan.harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
-    write_manifest(plan.manifest, harness, space, plan.holdout_dir, Path.cwd())
+    sets = cli.load_question_sets(plan.questions, plan.holdout_questions)
+    as_of, _ = cli.merge_question_sets(sets)
+    write_manifest(
+        plan.manifest, harness, space, plan.holdout_dir, Path.cwd(), as_of=as_of
+    )
     print(plan.manifest)
     return EXIT_OK
 

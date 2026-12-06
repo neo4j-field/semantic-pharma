@@ -1,12 +1,17 @@
-"""Arm D tools: ``uc_describe`` and one tool per UC function.
+"""Arm D tools: ``uc_describe``, ``uc_get_context``, ``uc_join_path`` and one
+tool per UC function.
 
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
 ``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
 ``SELECT`` for the layer's table docs. ``uc_get_context`` describes up to eight
 objects in one ``SELECT``, with their joins and the metric views of their domains.
+``uc_join_path`` (contract P4) reads the approved join paths from the compiled
+``join_paths`` function and applies the join path rule in Python.
 A UC function tool takes the input of the arm N tool of the same name, or its own
-arm D schema when there is none, and returns the function's result rows.
+arm D schema when there is none, and returns the function's result rows. The two
+certified query tools (P5 and P6) pass their inputs as native named parameters,
+never in the SQL text.
 
 The harness owns the SQL backend. This module sees it only through the
 ``SqlExecutor`` protocol, so it does not import the harness. The harness calls
@@ -16,15 +21,27 @@ The harness owns the SQL backend. This module sees it only through the
 
 from __future__ import annotations
 
+import functools
 import re
-from collections.abc import Callable, Collection, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
+from itertools import pairwise, permutations, product
 from typing import Any, Protocol
 
 from databricks.sdk.service.catalog import TableType
 
-from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
+from pharma_semantic.databricks.common import (
+    JOIN_PATHS_FUNCTION,
+    TABLE_DOCS_FUNCTION,
+    TOOLS_SCHEMA,
+    sql_str,
+)
 from pharma_semantic.databricks.pages import domain_tag
+from pharma_semantic.shared.certified import (
+    CertifiedQuery,
+    CertifiedQueryError,
+    load_certified,
+)
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
@@ -47,10 +64,18 @@ class QueryRows(Protocol):
 
 
 class SqlExecutor(Protocol):
-    """The shape of the harness ``SqlBackend`` for Databricks."""
+    """The shape of the harness ``SqlBackend`` for Databricks. ``parameters``
+    holds the values of the statement's ``:<name>`` markers, which run as
+    native named parameters."""
 
     def execute(
-        self, sql: str, principal: Any, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: Any,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> QueryRows: ...
 
 
@@ -85,6 +110,8 @@ class MirroredTool:
     tool: str
     function: str
     params: tuple[Param, ...]
+    certified: bool = False
+    """Whether the function runs the certified query of the same name."""
 
     @property
     def fq_function(self) -> str:
@@ -100,17 +127,17 @@ def _params(schema: dict[str, Any]) -> tuple[Param, ...]:
     )
 
 
-def _uc_tool(function: str) -> MirroredTool:
+def _uc_tool(function: str, *, certified: bool = False) -> MirroredTool:
     """The ``uc_<function>`` tool. Its input fields are those of the arm N tool
     named ``function``, or of its own arm D schema when arm N has no such tool."""
     tool = f"uc_{function}"
     schema = ARM_N_TOOL_SCHEMAS.get(function) or ARM_D_FIXED_TOOL_SCHEMAS[tool]
-    return MirroredTool(tool, function, _params(schema.input_schema))
+    return MirroredTool(tool, function, _params(schema.input_schema), certified)
 
 
 MIRRORED: tuple[MirroredTool, ...] = (
-    _uc_tool("trace_supply_exposure"),
-    _uc_tool("shortest_bom_path"),
+    _uc_tool("trace_supply_exposure", certified=True),
+    _uc_tool("shortest_bom_path", certified=True),
     _uc_tool("get_reference"),
     _uc_tool("check_policy"),
 )
@@ -122,6 +149,10 @@ _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema
 UC_GET_CONTEXT = "uc_get_context"
 _UC_GET_CONTEXT_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_GET_CONTEXT].input_schema)
 TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
+UC_JOIN_PATH = "uc_join_path"
+_UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
+"""Contract P4 inputs. Lane E puts the schema in tool_contract.py and arms.yaml,
+then the tool joins ``TOOL_NAMES`` and ``handlers``."""
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -165,6 +196,47 @@ def literal(value: Any) -> str:
 
 def function_sql(tool: MirroredTool, tool_input: dict[str, Any]) -> str:
     args = ", ".join(literal(tool_input.get(p.name)) for p in tool.params)
+    function = ResourceNames.from_env().physical(tool.fq_function)
+    return f"SELECT * FROM {function}({args})"
+
+
+@functools.cache
+def certified_queries() -> dict[str, CertifiedQuery]:
+    """The certified queries by name, parsed once per process."""
+    return {q.name: q for q in load_certified()}
+
+
+def certified_query(name: str) -> CertifiedQuery:
+    """The certified query ``name``. A missing one is a failed read, so it raises."""
+    if (query := certified_queries().get(name)) is None:
+        raise CertifiedQueryError(f"no certified query named {name}")
+    return query
+
+
+_SQL_TYPES = {"string": "STRING"}
+"""The SQL type of each certified query input type in the shared input schema."""
+
+
+def certified_inputs(
+    tool_input: dict[str, Any], params: Sequence[Param]
+) -> dict[str, str | None]:
+    """Contract revision 3.1, "P5 and P6 inputs": the named parameter value of
+    each input, in schema order. An empty string counts as missing. A missing
+    required input is an error, and a missing optional one is ``None``."""
+    given = {k: None if v == "" else v for k, v in tool_input.items()}
+    _check_input(given, params)
+    if any(p.json_type not in _SQL_TYPES for p in params):
+        raise ToolInputError("a certified query input is not a string")
+    return {p.name: given.get(p.name) for p in params}
+
+
+def certified_call_sql(tool: MirroredTool) -> str:
+    """Revision 3.1, "P5 and P6 binding": the call of a certified query's
+    function, each input a ``:<name>`` marker cast to its declared type, so a
+    ``None`` parameter is a typed NULL and no input is written into the text."""
+    args = ", ".join(
+        f"CAST(:{p.name} AS {_SQL_TYPES[p.json_type]})" for p in tool.params
+    )
     function = ResourceNames.from_env().physical(tool.fq_function)
     return f"SELECT * FROM {function}({args})"
 
@@ -366,6 +438,96 @@ class UcContext:
     truncated: bool
 
 
+class NoJoinPathError(LookupError):
+    """No approved join path links the two ends (contract P4, step 3)."""
+
+
+@dataclass(frozen=True)
+class ApprovedPath:
+    """One approved join path as the compiled ``join_paths`` function serves it.
+    Its fields are the keys of a P4 path in contract revision 3."""
+
+    name: str
+    from_concept: str
+    to_concept: str
+    description: str
+    steps: tuple[str, ...]
+    transform: str | None
+    max_depth: int | None
+
+    @property
+    def tables(self) -> frozenset[str]:
+        """The tables its steps read, case folded."""
+        return frozenset(s.rpartition(".")[0].casefold() for s in self.steps)
+
+    def ends(self, name: str) -> frozenset[str]:
+        """The ends ``name`` matches. A concept matches its own end. A table one
+        of the steps reads matches both ends. Both compare case folded."""
+        folded = name.casefold()
+        if "." in name:
+            return frozenset({"from", "to"} if folded in self.tables else ())
+        ends = (("from", self.from_concept), ("to", self.to_concept))
+        return frozenset(end for end, c in ends if c.casefold() == folded)
+
+
+MAX_CHAIN = 3
+
+
+def choose_paths(
+    paths: Sequence[ApprovedPath], start: str, end: str
+) -> tuple[bool, list[ApprovedPath]]:
+    """Contract P4: every direct path sorted by name, else the shortest chain of
+    up to three paths with the smallest tuple of names, else an error. The flag
+    says whether the paths form a chain. Revision 3.1: ``start`` equal to ``end``
+    after case folding is an error, a chain never uses a path twice, and names
+    sort by code point. Revision 3.2: both are stripped of surrounding spaces,
+    and one that is empty after stripping is an error."""
+    start, end = start.strip(), end.strip()
+    if not start or not end or start.casefold() == end.casefold():
+        raise NoJoinPathError("no approved join path")
+    direct = [
+        p
+        for p in paths
+        if {("from", "to"), ("to", "from")} & set(product(p.ends(start), p.ends(end)))
+    ]
+    if direct:
+        return False, sorted(direct, key=lambda p: p.name)
+    for size in range(2, MAX_CHAIN + 1):
+        chains = [
+            chain
+            for chain in permutations(paths, size)
+            if chain[0].ends(start)
+            and chain[-1].ends(end)
+            and all(a.tables & b.tables for a, b in pairwise(chain))
+        ]
+        if chains:
+            return True, list(min(chains, key=lambda c: tuple(p.name for p in c)))
+    raise NoJoinPathError("no approved join path")
+
+
+def join_paths_sql() -> str:
+    """The fixed read of every approved join path step, ordered by path and
+    ordinal. No tool input reaches it."""
+    function = ResourceNames.from_env().physical(JOIN_PATHS_FUNCTION)
+    return (
+        "SELECT path, from_concept, to_concept, description, transform, max_depth, "
+        f"ordinal, step FROM {function}() ORDER BY path, ordinal"
+    )
+
+
+def approved_paths(rows: Sequence[Sequence[Any]]) -> list[ApprovedPath]:
+    """Group ``join_paths_sql`` rows, ordered by path and ordinal, into paths."""
+    out: list[ApprovedPath] = []
+    for path, start, end, description, transform, depth, _, step in rows:
+        if out and out[-1].name == path:
+            out[-1] = replace(out[-1], steps=(*out[-1].steps, step))
+        else:
+            out.append(
+                ApprovedPath(path, start, end, description, (step,), transform, depth)
+            )
+    return out
+
+
 @dataclass
 class DatabricksTools:
     """The arm D handlers over one Databricks SQL executor."""
@@ -375,12 +537,24 @@ class DatabricksTools:
     """Exception types the executor raises for a failed statement."""
     domain_tags: frozenset[str] = frozenset()
 
-    def _execute(self, sql: str, ctx: Context, meta: ToolMeta) -> QueryRows:
+    def _execute(
+        self,
+        sql: str,
+        ctx: Context,
+        meta: ToolMeta,
+        parameters: Mapping[str, object] | None = None,
+    ) -> QueryRows:
         """Run one statement and stamp it in ``meta``. A failed statement is
-        stamped, then its error is raised again."""
+        stamped, then its error is raised again. ``parameters`` go to the
+        executor only when given, so a statement without markers runs as
+        before."""
         stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
+        args = (sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
         try:
-            out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+            if parameters is None:
+                out = self.executor.execute(*args)
+            else:
+                out = self.executor.execute(*args, parameters=parameters)
         except self.error_types as exc:
             meta.sql.append(stamp.failed(str(exc)))
             raise
@@ -394,19 +568,31 @@ class DatabricksTools:
         sql: str,
         ctx: Context,
         shape: Callable[[list[str], list[list[Any]], bool], Any],
+        parameters: Mapping[str, object] | None = None,
     ) -> ToolResult:
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            out = self._execute(sql, ctx, meta)
+            out = self._execute(sql, ctx, meta, parameters)
         except self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
         return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
 
     def mirrored(self, tool: MirroredTool) -> Handler:
+        """A certified query returns contract P5 and P6's shape, naming the query
+        and giving its certified text, and runs with its inputs as named
+        parameters. Any other mirrored tool names its function. A certified
+        tool whose query is missing raises when called and runs no SQL."""
+
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+            query = certified_query(tool.function) if tool.certified else None
+            parameters: dict[str, str | None] | None = None
             try:
-                _check_input(tool_input, tool.params)
-                sql = function_sql(tool, tool_input)
+                if query is None:
+                    _check_input(tool_input, tool.params)
+                    sql = function_sql(tool, tool_input)
+                else:
+                    parameters = certified_inputs(tool_input, tool.params)
+                    sql = certified_call_sql(tool)
             except ToolInputError as exc:
                 return ToolResult(
                     result=None,
@@ -417,15 +603,23 @@ class DatabricksTools:
             def shape(
                 columns: list[str], rows: list[list[Any]], truncated: bool
             ) -> Any:
+                head = (
+                    {"function": tool.fq_function}
+                    if query is None
+                    else {
+                        "certified_query": query.name,
+                        "sql": ResourceNames.from_env().physical(query.text),
+                    }
+                )
                 return {
-                    "function": tool.fq_function,
+                    **head,
                     "columns": columns,
                     "rows": [dict(zip(columns, r, strict=True)) for r in rows],
                     "row_count": len(rows),
                     "truncated": truncated,
                 }
 
-            return self._run(sql, ctx, shape)
+            return self._run(sql, ctx, shape, parameters)
 
         return handler
 
@@ -488,6 +682,28 @@ class DatabricksTools:
         context = UcContext(tuple(described), joins, views, meta.truncated)
         return ToolResult(result=asdict(context), meta=meta)
 
+    def uc_join_path(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Contract P4 over the approved join paths of the compiled layer only."""
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        try:
+            _check_input(tool_input, _UC_JOIN_PATH_PARAMS)
+            rows = self._execute(join_paths_sql(), ctx, meta)
+            if rows.truncated:
+                return ToolResult(
+                    None, meta, error="the approved join paths were truncated"
+                )
+            paths = approved_paths(rows.rows)
+            chained, chosen = choose_paths(paths, tool_input["from"], tool_input["to"])
+        except (ToolInputError, NoJoinPathError) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        result = {
+            "from": tool_input["from"],
+            "to": tool_input["to"],
+            "chained": chained,
+            "paths": [{**asdict(p), "steps": [*p.steps]} for p in chosen],
+        }
+        return ToolResult(result=result, meta=meta)
+
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
@@ -534,14 +750,20 @@ __all__ = [
     "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
+    "UC_JOIN_PATH",
+    "ApprovedPath",
     "Context",
     "DatabricksTools",
     "MirroredTool",
+    "NoJoinPathError",
     "SqlExecutor",
     "ToolInputError",
     "UcContext",
+    "approved_paths",
+    "choose_paths",
     "configure",
     "describe_result",
     "is_foreign_object",
+    "join_paths_sql",
     "tool_handler",
 ]

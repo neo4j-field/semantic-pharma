@@ -140,7 +140,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [ ] `op/b3-redesign-budget` raises the `semantic` source budget from 11858 to 13300, and merges before any lane. The source is exactly at its budget today, so every lane would fail the fast check without it.
 
 **R2, build**
-- [ ] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item.
+- [x] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item. Merged as `dd4a742c` after review and recheck.
 - [ ] Lane B: D has the metric tool, the join path tool, richer `uc_describe` and the certified query functions. D has no Genie.
 - [ ] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`.
 - [ ] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures.
@@ -163,6 +163,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 **R5, smoke**
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
+- [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**
@@ -170,6 +171,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] It pins by hash: the pool `e97d495f`, the scorer `61b00c95`, `extract.py` `fb50d78a`, the fact prompts `690f8ff8`, the Sonnet harness and the score columns [M6].
 - [ ] It discloses that the layers and K changed after the pool froze, by builders without pool access; that the pool was aimed using W's dev misses; that 2.3 was superseded before any pool run; and that D is not B2's D.
 - [ ] It fixes the leak rule of Decision 10 before the check runs.
+- [ ] A script checks that every pool question's as-of date equals the data manifest's date and prints only the result, so K's prompt holds one date [lane A review S1].
 - [ ] Any checked artifact that changed after R3 is checked again by the same script [M8]. Pre-registration 3 records each checked artifact's hash, and each equals its frozen snapshot.
 - [ ] The seed is committed, the driver runs the draw, and the ids and their hash are logged.
 - [ ] The plan files and the guard patch exist, and the user applies the patch.

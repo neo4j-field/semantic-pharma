@@ -9,6 +9,7 @@ to the Genie space as table and column descriptions.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -62,7 +63,15 @@ class FakeExecutor:
     docs_fail: str | None = None
     calls: list[str] = field(default_factory=list)
 
-    def execute(self, sql: str, principal: Any, max_rows: int, timeout_s: int) -> Rows:
+    def execute(
+        self,
+        sql: str,
+        principal: Any,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
         self.calls.append(sql)
         if TABLE_DOCS_FUNCTION not in sql:
             return self.result

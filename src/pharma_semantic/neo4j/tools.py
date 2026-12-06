@@ -1,16 +1,22 @@
-"""The three arm N tools over the knowledge layer, built to contract C3.
+"""The arm N tools over the knowledge layer, built to contract C3 and the B3
+tool contract, docs/b3/tool-contract.md.
 
 Each tool takes the JSON input object as a dict and returns a ``ToolResult``.
-The tools read only the graph, so ``meta.platform`` is ``None`` and ``meta.sql``
-stays empty. Bad input and graph errors come back as ``ToolResult.error``.
+Bad input and graph errors come back as ``ToolResult.error``.
 
-The graph holds metadata only. ``get_reference`` returns an imported set's rows,
-and for a warehouse set the source table, key, fields and join to query it with.
-``get_context`` returns the text of each certified query that reads a context
-table, for the agent to bind and run.
+``registry`` holds the tools that read only the graph: get_context,
+get_reference, check_policy, join_path (P4) and describe_object (P2). Their
+``meta.platform`` is ``None`` and ``meta.sql`` stays empty. The graph holds
+metadata only. ``get_reference`` returns an imported set's rows, and for a
+warehouse set the source table, key, fields and join to query it with.
 
-The Cypher lives in ``semantic/neo4j/tools.cypher``. Python only ranks concepts
-and prior decisions and applies the policy effects to the rows the graph returns.
+``warehouse_registry`` holds trace_supply_exposure (P5) and shortest_bom_path
+(P6). Each reads its certified query text from the graph and runs it on the
+warehouse with the inputs as named parameters, as the caller's principal.
+
+The Cypher lives in ``semantic/neo4j/tools.cypher``. Python ranks concepts and
+prior decisions, applies the policy effects, picks join paths and shapes the
+rows the graph returns.
 """
 
 from __future__ import annotations
@@ -33,10 +39,12 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
     ROW_LIMIT,
+    Platform,
     ToolMeta,
     ToolResult,
     trim_rows,
 )
+from pharma_settings.resources import ResourceNames
 
 from .tool_context import (
     concept_entry,
@@ -45,13 +53,18 @@ from .tool_context import (
     rank_concepts,
     rank_decisions,
 )
+from .tool_describe import object_description
+from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
 from .tool_policy import (
     evaluate_policies,
     normalize_table_name,
     purpose_categories,
 )
+from .tool_warehouse import Context, Input, Warehouse, schema_inputs
 
 Tool = Callable[[Mapping[str, Any]], ToolResult]
+WarehouseTool = Callable[[Mapping[str, Any], Context], ToolResult]
+"""A tool that runs SQL on the warehouse as the caller's principal."""
 
 
 class ToolInputError(ValueError):
@@ -87,18 +100,50 @@ def _focus(args: Mapping[str, Any]) -> list[str]:
     raise ToolInputError("input 'focus' must be a list of strings")
 
 
-class NeoTools:
-    """The arm N tools over one graph. No tool reads ``as_of``."""
+def _parameters(
+    args: Mapping[str, Any], inputs: tuple[Input, ...]
+) -> dict[str, str | None]:
+    """The named parameter of each certified query input, ``None`` for a missing
+    optional one. A missing or empty required input is an error."""
+    if not isinstance(args, Mapping):
+        raise ToolInputError("tool input must be a JSON object")
+    if extra := sorted(set(args) - {i.name for i in inputs}):
+        raise ToolInputError(f"unknown input fields: {', '.join(extra)}")
+    return {i.name: _text(args, i.name, required=i.required) for i in inputs}
 
-    def __init__(self, graph: Graph, as_of: date | None = None) -> None:
+
+class NeoTools:
+    """The arm N tools over one graph. No tool reads ``as_of``.
+
+    ``warehouse`` runs the SQL of the tools in ``warehouse_registry``. Without
+    one, those tools return an error envelope.
+    """
+
+    def __init__(
+        self,
+        graph: Graph,
+        as_of: date | None = None,
+        warehouse: Warehouse | None = None,
+    ) -> None:
         self._graph = graph
         self._as_of = as_of
+        self._warehouse = warehouse
 
     def registry(self) -> dict[str, Tool]:
         return {
             "get_context": self.get_context,
             "get_reference": self.get_reference,
             "check_policy": self.check_policy,
+            "join_path": self.join_path,
+            "describe_object": self.describe_object,
+        }
+
+    def warehouse_registry(self) -> dict[str, WarehouseTool]:
+        """The tools that run SQL on the warehouse. Each also takes the caller's
+        tool context, whose principal runs the SQL."""
+        return {
+            "trace_supply_exposure": self.trace_supply_exposure,
+            "shortest_bom_path": self.shortest_bom_path,
         }
 
     # ------------------------------------------------------------ plumbing
@@ -115,7 +160,7 @@ class NeoTools:
             if not isinstance(args, Mapping):
                 raise ToolInputError("tool input must be a JSON object")
             result = body(args)
-        except (ToolInputError, Neo4jError) as exc:
+        except (ToolInputError, NoJoinPathError, Neo4jError) as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.latency_s = round(time.perf_counter() - started, 4)
@@ -269,6 +314,85 @@ class NeoTools:
             "unknown_tables": unknown,
         }
 
+    # ------------------------------------------------------------ join_path
+
+    def join_path(self, args: Mapping[str, Any]) -> ToolResult:
+        return self._run(self._join_path, args)
+
+    def _join_path(self, args: Mapping[str, Any]) -> dict[str, Any]:
+        start = _text(args, "from")
+        end = _text(args, "to")
+        assert start is not None and end is not None
+        paths, chained = choose_paths(start, end, self._read("join_paths"))
+        return {"from": start, "to": end, "chained": chained, "paths": paths}
+
+    # ------------------------------------------------------------ describe_object
+
+    def describe_object(self, args: Mapping[str, Any]) -> ToolResult:
+        return self._run(self._describe_object, args)
+
+    def _describe_object(self, args: Mapping[str, Any]) -> dict[str, Any]:
+        obj = _text(args, "object")
+        assert obj is not None
+        if not (obj := obj.strip(INPUT_WHITESPACE)):
+            raise ToolInputError("missing required input 'object'")
+        rows = self._read("describe_object", objectName=obj)
+        return object_description(obj, rows[0] if rows else None)
+
+    # ------------------------------------------------------------ certified queries
+
+    def trace_supply_exposure(
+        self, args: Mapping[str, Any], ctx: Context
+    ) -> ToolResult:
+        return self._certified("trace_supply_exposure", args, ctx)
+
+    def shortest_bom_path(self, args: Mapping[str, Any], ctx: Context) -> ToolResult:
+        return self._certified("shortest_bom_path", args, ctx)
+
+    def _certified_node(self, name: str) -> Row:
+        rows = self._read("certified_query", queryName=name)
+        if not rows:
+            raise ToolInputError(f"no certified query named {name}")
+        return rows[0]
+
+    def _certified(
+        self, name: str, args: Mapping[str, Any], ctx: Context
+    ) -> ToolResult:
+        """Run the query's node text on the warehouse with the inputs as named
+        parameters. Physical names are mapped in the text, whose ``:name``
+        markers stay. The graph holds no supply rows, so there is no graph walk."""
+        started = time.perf_counter()
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        if self._warehouse is None:
+            error = f"{name}: no warehouse runner is configured"
+            return ToolResult(result=None, meta=meta, error=error)
+        errors: tuple[type[Exception], ...] = (
+            ToolInputError,
+            Neo4jError,
+            *self._warehouse.error_types,
+        )
+        try:
+            inputs = schema_inputs(name)
+            parameters = _parameters(args, inputs)
+            node = self._certified_node(name)
+            if set(node["inputs"]) != {i.name for i in inputs}:
+                raise ToolInputError(f"{name}: its inputs differ from its schema")
+            sql = ResourceNames.from_env().physical(node["text"])
+            out = self._warehouse.run(sql, parameters, ctx, meta)
+        except errors as exc:
+            meta.latency_s = round(time.perf_counter() - started, 4)
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        meta.latency_s = round(time.perf_counter() - started, 4)
+        result = {
+            "certified_query": name,
+            "sql": sql,
+            "columns": out.columns,
+            "rows": [dict(zip(out.columns, r, strict=True)) for r in out.rows],
+            "row_count": len(out.rows),
+            "truncated": out.truncated,
+        }
+        return ToolResult(result=result, meta=meta)
+
     def _role(self, requested: str) -> str:
         """The Role node's name for the requested role, trimmed and matched
         without case. The Role nodes are the roles in org.yaml."""
@@ -281,8 +405,11 @@ class NeoTools:
 
 
 __all__ = [
+    "NO_JOIN_PATH",
     "NeoTools",
     "Tool",
+    "Warehouse",
+    "WarehouseTool",
     "context_policies",
     "evaluate_policies",
     "normalize_table_name",

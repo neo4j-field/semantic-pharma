@@ -243,7 +243,8 @@ class Runner:
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
         snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
-        snapshot = knowledge_snapshot() if spec.arm is Arm.KNOWLEDGE else snapshot
+        if spec.arm is Arm.KNOWLEDGE:
+            snapshot = knowledge_snapshot(self.as_of)
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,

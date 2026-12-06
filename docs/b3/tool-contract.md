@@ -1,6 +1,6 @@
 # B3 tool contract, phase R1
 
-**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it. Revision 2 handles seq's review `seq-b3-r1-contract-review.md` in the b3 scratch folder, sha256 `070760d5…`, as the table at the end shows.
+**Status:** Draft for seq's review, 2026-12-06. The B3 driver wrote it for phase R1 of `docs/b3/b3-improved.md`. It binds lanes A to E. A change to this file needs seq's check before any lane builds on it. Revision 2 handles seq's review `seq-b3-r1-contract-review.md` in the b3 scratch folder, sha256 `070760d5…`, as the table at the end shows. Revision 3, on 2026-12-06 during R2, adds the output shapes, the lookups and the place of the 8 shared gap items, in the section "Revision 3" before seq's table. It needs seq's check.
 
 ## What this contract fixes
 
@@ -120,6 +120,55 @@ With equal tools, equal knowledge and a shared matcher, A4 to A6 no longer measu
 - **Citations:** Each layer change cites its `b2-diagnosis.md` item or its line in this contract. The lane reviewer checks the citation.
 - **Tests first:** Each pair's cross-layer test is written before either side is built. It fails until both sides pass it.
 - **No-stall rules:** Each brief copies the No-stall rules from `CLAUDE.md`.
+
+## Revision 3, R2 rulings
+
+Lanes B and C built P2 and P4 with different output shapes, and neither layer had a place for 8 of the shared items. These rules settle both. N's shapes came first, so D adopts them.
+
+### Output shapes
+
+- **P2:** Both sides return the keys `object`, `type`, `comment`, `warehouse_comment`, `tags`, `columns`, `constraints`, `definition`, `parameters`, `found` and `truncated`.
+  - `type` is `TABLE`, `METRIC` or `CERTIFIED_QUERY`.
+  - Each column has `name`, `type`, `nullable` as `YES` or `NO`, `comment`, `tags`, and lane A's `allowed_values`, `unit` and `status` when the shared knowledge declares them.
+  - `comment` is the curated description in `table_descriptions.yaml`, else the comment in the frozen `tables.json`. Columns follow the same rule. Neither side reads a live Unity Catalog comment, which D's compile may have rewritten [seq S1]. The comment carries no prose about related data products, concepts, reports or policies. That context belongs to P1.
+  - `warehouse_comment` is the table's comment in `warehouse_metadata.yaml`, given only when it differs from `comment`. Otherwise it is null.
+  - A metric's `definition` is its shared spec's expression. A certified query's `definition` is its shared SQL text, and `parameters` is a list of `{"name": <input>}`.
+  - Lookup ignores case. A table wins a tie. An unknown name gives `found: false`, not an error.
+- **P4:** Both sides return `{"from", "to", "chained", "paths"}`. Each path has `name`, `from_concept`, `to_concept`, `description`, `steps`, `transform` and `max_depth`. Matching ignores case. A name holding a dot is a table, and any other name is a concept. A test checks that no concept name holds a dot. The error text is exactly "no approved join path".
+- **P5 and P6:** Both sides return `{"certified_query", "sql", "columns", "rows", "row_count", "truncated"}`. Each row is a mapping from column name to value.
+- **Unratified metrics:** The `metric` enum of P3 holds the ratified metrics only. The shared spec file may hold an unratified metric that D's compile needs, such as `paid_rate_rep_v1`. No tool on either side serves it as data, and no R5 call names it. A P1 result may name it only as knowledge: its name, its unratified status, `variant_of` and the `metric_guidance` text. That entry is equal value for value on both sides, and it holds no definition, source table or expression. This keeps the "do not report" rule on D and N as it is on K and G. D compiles it as a metric view in Unity Catalog, so the cross-layer test asks P2 for it on both sides and expects `found: false`, and checks that the P1 entry is equal on both sides [seq M2, recheck]. G's Genie space holds it only as a line under "Metrics you must not report" in its instructions, not as a data source. The compile report already lists it as "compiled but kept out".
+
+### The 8 shared gap items
+
+Neither layer served platforms, roles, standards, teams or the warehouse comments of four tables. Each one goes in the same place on both sides:
+
+| Items | Place |
+|---|---|
+| `platforms` | P1 output, a `platforms` list in every result: each platform's name and description, with physical names |
+| `teams` and `roles` | P1 output, an `organization` block in every result: every team's name and description, and every role's name, team and description |
+| `standards` | P1 output: each concept entry has `aligned_with`, a list of `{standard, name, uri, term}` |
+| The four `warehouse_metadata` comments | P2's `warehouse_comment` |
+
+The P1 key sets then include these items' keys. The key-set test cannot see the content of these blocks, so the cross-layer test also checks that `platforms`, `organization` and each concept's `aligned_with` are equal value for value on both sides, after the term map [seq M1]. The platforms' physical names pass the same ResourceNames mapping on both sides before the result returns, and the test compares after it [seq S2]. The bigger P1 results also raise each run's input tokens on both arms, and pre-registration 3's cost estimate allows for that. A later change of place needs seq's check.
+
+## Revision 3.1, lane C review
+
+Lane C's review, `neo-layer-review.md`, found cases revision 3 left open. These rules settle them for both sides.
+
+- **P4 edge cases:** A `from` equal to `to`, after case folding, gives the error "no approved join path". A chain never uses the same path twice. Names sort by code point, which is Python's default string order.
+- **P5 and P6 inputs:** Each side reads which inputs are required from the shared input schema, not from a list in code. An empty string counts as missing on both sides. A missing required input gives an error and runs no SQL. A missing optional input is a NULL parameter of the input's declared type.
+- **P5 and P6 binding:** No input is ever written into SQL text, because Databricks string literals treat a backslash as an escape, so doubled quotes do not stop injection [seq 3.1 M1]. Each side maps physical names in the certified text, keeps the `:name` markers unchanged, and runs it with the inputs as native named parameters, typed from the shared input schema. The locked `databricks-sql-connector` supports these. `fetch_limited` gains an optional parameters argument. An offline backend may rename markers, but never splices a value into the text. D calls its function with the same parameters. A test sends a backslash-quote input, a plain quote and a value that looks like a `:marker`, and checks that the SQL text is unchanged and each value reaches the backend only as a parameter.
+- **P5 and P6 `sql`:** `sql` is the shared certified text after physical-name mapping, with its `:name` markers unbound. It is equal on both sides, and it never claims to be a statement one side ran. The agent supplied the inputs, so nothing is lost. D's read-back of its function body is the offline equality test. The tool descriptions call it "the certified query text" [seq 3.1 S1].
+- **P2 parameters:** Each entry is `{"name", "type", "required"}`, from the shared input schema.
+- **P2 tags and constraints:** Both sides derive them from the shared knowledge by one shared function, the rules D's compile uses today: policy tags and the certification tag, and the informational primary and foreign keys. D's P2 gives no other key, so `return_type` and `docs_unavailable` go.
+- **P2 type:** `type` is one of `TABLE`, `METRIC` or `CERTIFIED_QUERY` on both sides, as revision 3 says. D maps its information-schema and function types to these.
+
+## Revision 3.2, lane B review
+
+Lane B's review, `dbx-layer-review.md`, found one case where the two sides differ.
+
+- **P4 input spaces:** Both sides strip leading and trailing spaces from `from` and `to` before matching. A name that is empty after stripping gives the error "no approved join path". Today N strips and D does not, so `" Claim"` finds a path on N and none on D [lane B review S3].
+- **P4 input errors:** Every P4 input that matches nothing gives the one error text "no approved join path" on both sides, with no other wording.
 
 ## seq's answers and findings, revision 2
 

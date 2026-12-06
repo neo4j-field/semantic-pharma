@@ -53,8 +53,11 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # The fence lives in code, so the arm D and N layers do not change. These are
 # the committed layers. test_committed_compile and
 # test_cypher check the arm D build and the hand-written arm N statements.
+# B3 changes both layers on purpose. Per docs/b3/steps.md "Layer pins", the lane
+# that changes a layer updates its pin. ARM_N_LAYER: B3 lane C's P2, P4, P5 and
+# P6 statements in semantic/neo4j/tools.cypher.
 ARM_D_LAYER = "sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2"
-ARM_N_LAYER = "9a8b89dbb596972fe8b0d04dd88b0c9bcad81c2c692284fb2d295fc4e3996ba8"
+ARM_N_LAYER = "4b98884248468bc1be5add03be088e88081645a70299665e06e95f1639fc387c"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
