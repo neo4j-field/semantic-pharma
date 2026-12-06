@@ -14,7 +14,7 @@ _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
 SEED = 20261206
 GROUPS = ("raw-schema", "Graph", "Databricks")
 # Files the pool leaves out. Each sits in a group that has exactly 10 pool files.
-LEFT_OUT = {
+LEFT_OUT: dict[str, dict[str, object]] = {
     "ZQ90": {"set": "dev", "skill_group": "Graph"},
     "ZQ91": {"set": "eval", "skill_group": "Graph", "dropped": True},
     "ZQ92": {"set": "dev"},
@@ -83,7 +83,7 @@ def test_draws_10_ids_per_group_by_the_seeded_shuffle(
         order = sorted(
             q for q, f in files.items() if f == {"set": "eval", "skill_group": group}
         )
-        random.Random(f"{SEED}:{group}").shuffle(order)
+        random.Random(f"{SEED}:{group}").shuffle(order)  # noqa: S311
         expected += order[:10]
     assert ids == sorted(expected)
     assert len(ids) == 30
