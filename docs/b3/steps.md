@@ -773,3 +773,4 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - S5: `snapshot.py` covers `tools.join_paths` in round 2, in `dbx-layer-2.md`.
   - NITs: lane B fixes the cheap ones on this branch: one case-folding rule, the stale docstring, the int against bool test, and parameter values in `meta.sql` if that is a small change. N2 is the R5 NULL check. N9 is covered by the merge order. N10 is covered by arms-wire item 5.
 - **Lane C CI:** Run `47717142929` on `2cace7db` failed only on the waived test ratio, and all five test shards passed.
+- **Revision 3.2 closed:** seq AGREEs at `c4e55414`, file sha256 `c81836f8…`. Both sides test `" Claim"`, a name of only spaces and an unknown name, each giving exactly "no approved join path". Lane C adds its test after its recheck. Ruling on seq's note: lane B skips the `meta.sql` parameter NIT, so the meta record stays the same shape on D and N.
