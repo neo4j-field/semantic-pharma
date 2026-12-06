@@ -544,6 +544,7 @@ _SCORE_ARGS = "--schemas s --manifest m"
 # batch run itself, step 5.1, opens with its own patch at the user's go.
 LEAD_STEPS = (
     "uv run python scripts/live/ready.py",
+    "timeout 900 uv run python scripts/live/reset_aura.py",
     f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
     f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
     f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
@@ -562,6 +563,7 @@ LEAD_STEPS = (
 )
 NOT_LEAD_STEPS = (
     "uv run python scripts/live/ready.py x",
+    "uv run python scripts/live/reset_aura.py --x",
     f"{_BENCH} pharma-bench run --plan eval/plans/b2.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3x.yaml",
@@ -1200,6 +1202,23 @@ def test_a_live_step_needs_committed_plans_and_config(
     monkeypatch.setattr(rules, "git_out", dirty)
     assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
     assert ("status", "--porcelain", "--", "eval/plans", "eval/config") in seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+def test_the_aura_rebuild_needs_the_committed_layer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = "uv run python scripts/live/reset_aura.py"
+    seen: list[tuple[str, ...]] = []
+
+    def dirty(_: Path, *args: str) -> str:
+        seen.append(args)
+        return " M semantic/neo4j/x.cypher\n"
+
+    monkeypatch.setattr(rules, "git_out", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+    inputs = ("semantic/neo4j", "semantic/shared/knowledge")
+    assert ("status", "--porcelain", "--", *inputs) in seen
 
 
 @pytest.mark.parametrize("who", [who for who in AGENTS if who != "lead"])

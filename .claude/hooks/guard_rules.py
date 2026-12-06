@@ -238,6 +238,8 @@ LEAD_RESULTS = re.compile(r"eval/results/(b3-cal[12]|b3-dry|b3)/?")
 LIVE_ARG = re.compile(r"[\w./-]+")
 # A live step reads its plan and harness as committed.
 LIVE_INPUTS = ("eval/plans", "eval/config")
+# The inputs of arm N's rebuild, which must be as committed.
+RESET_INPUTS = ("semantic/neo4j", "semantic/shared/knowledge")
 # The wrapper that runs a live step after asking this guard; the lead's only.
 CAL_STEP = re.compile(r"(?<![\w.-])cal-step\.sh(?![\w.-])")
 FIXED_PYTHON = (("scripts", "b2"), ("scripts", "live"))
@@ -1045,6 +1047,8 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     `[timeout N] uv run python scripts/live/<script>` in the lead tree: no
     assignment, uv option, other wrapper, --resume, report, `--opt=value` form
     or shell expansion. eval/plans and eval/config must be as committed.
+    Pre-registration 2.3's rebuild of arm N adds reset_aura.py, with no
+    arguments, when semantic/neo4j and the knowledge folder are as committed.
     """
     if agent is not None or cwd != LEAD_TREE:
         return False
@@ -1055,6 +1059,9 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     script, args = raw[3], raw[4:]
     if script == "scripts/live/ready.py":
         return not args
+    if script == "scripts/live/reset_aura.py":
+        dirty = git_must(LEAD_TREE, "status", "--porcelain", "--", *RESET_INPUTS)
+        return not args and not dirty
     if script != "scripts/live/bench.py" or not lead_bench(args):
         return False
     return not git_must(LEAD_TREE, "status", "--porcelain", "--", *LIVE_INPUTS)
