@@ -173,3 +173,10 @@ The run went from 04:15:25Z to 05:15:26Z and was stopped by `timeout 3600` with 
 - **Written:** All 30 files, KQ31 to KQ60, exist, with their SQL and explore files.
 - **Not written:** `summary.yaml` was not updated, so the self-checks and counts are missing, and so is the final report.
 - **Next:** The user chooses how to go on.
+
+### Task 2.1, round 2 finish run. Started 2026-12-06.
+
+- **User's choice:** The user chose a short finish run in a dialog, over a split rerun or a stop. The run keeps the 30 files, rewords the 4 flagged questions, runs the self-checks and writes `summary.yaml` and `reads.log`. It has `timeout 3600` and `--max-budget-usd 5`.
+- **seq's checks:** seq passed the timed-out run's hash diff. seq's first brief check found one MUST: the author cannot read `kq-4.md`. So the prompt now appends `kq-4.md` at `929d8872` verbatim. seq then passed the brief at `f3bafaec`, sha256 `1ae244904e9dcde58269086ea5a3c130d3d617f41f21ffc77c30d3df05f7d04b`, and the prompt, sha256 `c9b320b9af05f6bd3ca1eb1db22f4de6806a4cac1bed1f29d675403ec4cb6a8e`. seq's report is `seq-b3-2-cal2-finish-check.md` in the b3 scratch folder, sha256 `a9c4e1a0e1887aca15baaab01ad3135fd3459a6184d101eb2aafe00f43320dd6`.
+- **Before list:** The run is checked against `b3-2-cal2-sealed-sha256-after.txt`, sha256 `ff9eb00b...`.
+- **Live-step log:** From this run on, the log is `b3-live-steps.log` in the b3 scratch folder.
