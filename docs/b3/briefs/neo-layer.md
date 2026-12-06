@@ -2,6 +2,8 @@
 
 Branch `op/b3-neo-layer`. Track: lane C of `docs/b3/b3-improved.md`, phase R2. The driver wrote this brief on 2026-12-06. Read `docs/b3/briefs/redesign-common.md` first. Its rules bind this brief.
 
+**Split, 2026-12-06:** Lane C is split in two, because one branch passed the stop line. `op/b3-neo-layer` ships rules 4, 5 and 8, and rule 2 without lane A's allowed values, units and status. It merges as soon as it is reviewed. `op/b3-neo-layer-2` ships rules 1 and 3, rule 2's lane A fields and rule 6, after lane A merges. It uses this brief, its paths block and a 600-line stop line of its own. Rules 7 and 9 bind both branches.
+
 ## Goal
 
 Arm N gets the N side of contract pairs P1 to P6, so it has every tool D has. The graph stays a metadata graph. It holds no warehouse rows, and no precomputed tables are added. Lane B builds the D side of the same pairs at the same time.
