@@ -421,3 +421,21 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
 ### Task 3.3, the pool id draw. Done 2026-12-06.
 
 The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave each skill group a block of 30. The draw is stored sealed and read-only, and it holds ids only. It is never redrawn, and step 3.8 checks it. Its sha256 is `34ea6c35621291bdaad7fc3119c8c9a2c82542a96436e8538029f8c6cfd0834c`.
+
+### Task 3.2a merged, and the pool gates. Done 2026-12-06.
+
+- **Merge:** seq agreed, and `op/b3-pool-validator` was merged into `b3` as `e474c670`. The author view was rebuilt, its validator matches `b3`, and it prints OK on the question author's folder.
+- **Nit for a later fold-in:** The docstring's B3 mix paragraph breaks early after "Every question". It gets re-wrapped in the next change to that file.
+- **Why the gates moved:** The validator now passes a PQ half that is missing a whole group. So seq moved two checks to the driver.
+- **The gate script:** `semantic-pharma-b3-scratch/pool_gate.py`, sha256 `7c18be7a8304d22f0b0065d74e514b071bcae4804480e53d5ee63369e0d534f1`, reads only ids, groups, hop counts and hashes. A synthetic test passed on invented files, and on the real folder it found 0 pool questions.
+- **After each pool author run:** `pool_gate.py after <group> <before list>` fails in five cases:
+  - A file outside the author's folder changed.
+  - A KQ file or `trap-notes.yaml` changed, or any question or SQL file was removed.
+  - A question or SQL file for an id outside the group's drawn 30 was added or changed.
+  - A PQ question's group differs from the draw.
+  - The Graph group holds all 30 but fewer than 12 of them have 3 or 4 hops. This is seq's SHOULD. A shortfall goes to a resume run.
+- **Freeze, step 3.8:** `pool_gate.py freeze` is seq's MUST. It checks four things:
+  - The ids are exactly `PQ01` to `PQ90`.
+  - Each group holds 30.
+  - Each id's group matches the draw.
+  - The draw still hashes to `34ea6c35...834c`.
