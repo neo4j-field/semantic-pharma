@@ -110,8 +110,8 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 
 | Phase | Outcome | Status |
 |---|---|---|
-| R0, decide | The user answers the open questions, and seq reviews this design | In progress. The user answered. seq's findings are handled in this revision, and its recheck is requested |
-| R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | Pending |
+| R0, decide | The user answers the open questions, and seq reviews this design | Complete. seq gave AGREE at `6390ae0a` |
+| R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | In progress |
 | R2, build | Lanes A to D merge with tests first, each reviewed. The item parity list is empty | Pending |
 | R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | Pending |
 | R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Pending |
@@ -126,7 +126,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [x] The user answers open questions 1 to 5, in a dialog on 2026-12-06.
 - [x] seq reviews this file. Its R0 review found 7 MUST, 5 SHOULD and 2 NIT items, handled in this revision.
 - [x] seq rechecks this revision: AGREE, plus M8, S6 and N3 to N5, which are added.
-- [ ] seq checks the M8 and S6 lines.
+- [x] seq checks the M8 and S6 lines: AGREE at `6390ae0a`, and R0 is closed.
 - [x] `steps.md` and `future-operator-questions.md` log the hold and the redesign.
 
 **R1, contract**
