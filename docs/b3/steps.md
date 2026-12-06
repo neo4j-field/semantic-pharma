@@ -587,3 +587,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **seq's compare:** `seq-b3-3.5-run8-compare.md`, sha256 `60fb8d87`. 30 of 30 keys are equal, with 0 key fixes, 0 tolerance fixes and 0 drops. Routes agree, apart from added lookup tables, and none reads an open-gap table.
 - **Tolerances:** Three recorded readings fall within the author's tolerance, on `PQ07`, `PQ14` and `PQ89`. Each of those readings reaches the keyed answer anyway, so no wrong answer can score. No edit is needed.
 - **w_answerable:** The two sides split on 18 questions, author false and checker true. This is the same split as run 7, and the author's tag stands.
+
+### 3.5 Key checker run 9, Graph (2026-12-06)
+
+- **Run:** Run 9 started 17:58Z and ended 18:45Z, rc 0. It cost $14.27 against a $20.16 cap and took 46.8 min.
+- **Denials:** One Bash call was denied. Nothing outside `key-checker/` changed.
+- **Hash diff:** 180 lines, all under `key-checker/`. The keys are exactly the 30 Graph ids, all new, each with run 9. SQL files exist only for those 30 ids. No `KQ` file and no inbox file changed.
+- **Reads:** `reads.log` gained 83 lines from line 472, all in the checker's folder or the author view. The checker opened only the 30 Graph inbox entries and `run-9.yaml`.
+- **Checks:** The validator on the checker's folder prints OK. No new SQL file names an open-gap table, and no key holds a `core.` form of one.
+- **Ambiguities:** 26 of the 30 keys record one or more.
+- **Spend:** B3-3's sealed runs end at $54.10 of $60. All 90 pool questions now have checker keys. No sealed run is planned until the freeze.
+- **Stall watch:** The re-armed watch matched its own command line, so it ran past the checker's end. The driver stopped it. A later watch matches the sealed-run pattern instead.
