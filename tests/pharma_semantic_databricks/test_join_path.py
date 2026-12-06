@@ -3,7 +3,7 @@ over the compiled ``join_paths`` function, which runs here in DuckDB."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,7 +31,15 @@ REP = "SalesRep to Prescriber"
 class DuckExecutor:
     body: str
 
-    def execute(self, sql: str, principal: object, max_rows: int, _: int) -> Rows:
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        _: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
         inlined = sql.replace(f"{JOIN_PATHS_FUNCTION}()", f"({self.body})")
         [duck] = sqlglot.transpile(inlined, read="databricks", write="duckdb")
         cur = duckdb.connect().execute(duck)

@@ -6,7 +6,7 @@ import dataclasses
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -114,9 +114,20 @@ class FakeExecutor:
     result: Rows = field(default_factory=lambda: Rows(["a"], [[1]]))
     fail: str | None = None
     calls: list[tuple[str, Any, int, int]] = field(default_factory=list)
+    parameters: list[Mapping[str, object] | None] = field(default_factory=list)
+    """The ``parameters`` of each call, beside ``calls``."""
 
-    def execute(self, sql: str, principal: Any, max_rows: int, timeout_s: int) -> Rows:
+    def execute(
+        self,
+        sql: str,
+        principal: Any,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
         self.calls.append((sql, principal, max_rows, timeout_s))
+        self.parameters.append(parameters)
         if self.fail:
             raise FakeError(self.fail)
         return self.result
@@ -138,7 +149,15 @@ class UcExecutor:
     docs: dict[str, list[list[Any]]]
     calls: list[str] = field(default_factory=list)
 
-    def execute(self, sql: str, principal: Any, max_rows: int, timeout_s: int) -> Rows:
+    def execute(
+        self,
+        sql: str,
+        principal: Any,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
         self.calls.append(sql)
         if sql in self.docs:
             return Rows(["name", "comment"], self.docs[sql])
@@ -275,10 +294,15 @@ def test_mirrored_call_records_principal_and_start_time() -> None:
 
 
 def test_optional_inputs_become_null() -> None:
+    """Revision 3.1, "P5 and P6 inputs": a typed NULL parameter."""
     executor = FakeExecutor()
     handlers = tools.DatabricksTools(executor).handlers()
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
-    assert executor.calls[0][0].endswith("trace_supply_exposure('SUP-014', NULL)")
+    assert executor.calls[0][0].endswith(
+        "trace_supply_exposure("
+        "CAST(:supplier_id AS STRING), CAST(:material_id AS STRING))"
+    )
+    assert executor.parameters == [{"supplier_id": "SUP-014", "material_id": None}]
 
 
 def test_quotes_are_escaped() -> None:
@@ -309,6 +333,8 @@ def test_failed_statement_is_recorded() -> None:
     ("name", "tool_input", "match"),
     [
         ("uc_shortest_bom_path", {"material_id": "RM-221"}, ""),
+        ("uc_shortest_bom_path", {"material_id": "", "finished_good": "F"}, "required"),
+        ("uc_trace_supply_exposure", {"supplier_id": ""}, "supplier_id is required"),
         ("uc_get_reference", {"set_name": 3}, ""),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),

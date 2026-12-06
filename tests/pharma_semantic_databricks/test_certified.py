@@ -50,20 +50,31 @@ def _squash(sql: str) -> str:
     return " ".join(sql.split())
 
 
-@pytest.mark.parametrize("name", ["trace_supply_exposure", "shortest_bom_path"])
-def test_function_body_is_the_shared_sql_once_whitespace_is_normalized(
-    name: str, compiled: Path
+@pytest.mark.parametrize(
+    ("name", "tool_input"),
+    [
+        ("trace_supply_exposure", {"supplier_id": "SUP-014"}),
+        ("shortest_bom_path", {"material_id": "RM-221", "finished_good": "FG-1001"}),
+    ],
+)
+def test_function_body_read_back_is_the_sql_d_gives(
+    name: str, tool_input: dict[str, str], compiled: Path
 ) -> None:
-    """Contract P5 and P6 [M2]. A UC SQL function body cannot hold a ``:<input>``
-    marker, so each marker reads as ``<function>.<input>``, and nothing else
-    changes."""
+    """Revision 3.1, "P5 and P6 `sql`". A UC SQL function body cannot hold a
+    ``:<input>`` marker, so each marker reads as ``<function>.<input>``. Read
+    back, the body is the shared text with its markers unbound, and that is the
+    ``sql`` D gives, whitespace aside."""
     lines = (CERTIFIED_DIR / f"{name}.sql").read_text(encoding="utf-8").splitlines()
     shared = "\n".join(line for line in lines if not line.startswith("--"))
-    bound = re.sub(r"(?<![:\w]):(\w+)", rf"{name}.\1", shared)
     deployed = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
     head = f"CREATE OR REPLACE FUNCTION {TOOLS_SCHEMA}.{name}("
     [create] = [s for s in deployed.split(";\n") if head in s]
-    assert _squash(create.split("\nRETURN\n", 1)[1]).rstrip(";") == _squash(bound)
+    body = create.split("\nRETURN\n", 1)[1].rstrip(";")
+    read_back = re.sub(rf"(?<![.\w]){name}\.(\w+)", r":\1", body)
+    out = DatabricksTools(FakeExecutor()).handlers()[f"uc_{name}"](tool_input, Ctx())
+    assert out.error is None
+    assert _squash(read_back) == _squash(shared) == _squash(out.result["sql"])
+    assert ":" in out.result["sql"]
 
 
 @pytest.mark.parametrize(
@@ -97,14 +108,60 @@ def test_get_context_returns_the_certified_queries_that_read_its_tables(
 def test_p5_and_p6_return_the_contract_shape(
     name: str, tool_input: dict[str, str]
 ) -> None:
-    """Revision 3 of ``docs/b3/tool-contract.md``, "P5 and P6"."""
+    """Revision 3 of ``docs/b3/tool-contract.md``, "P5 and P6", with 3.1's
+    `sql`: the shared text after physical-name mapping, markers unbound."""
     executor = FakeExecutor(Rows(["a", "b"], [[1, "x"]]))
     out = DatabricksTools(executor).handlers()[f"uc_{name}"](tool_input, Ctx())
     assert out.result == {
         "certified_query": name,
-        "sql": executor.calls[0][0],
+        "sql": QUERIES[name].text,
         "columns": ["a", "b"],
         "rows": [{"a": 1, "b": "x"}],
         "row_count": 1,
         "truncated": False,
     }
+
+
+def test_certified_sql_maps_physical_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Revision 3.1, "P5 and P6 binding": physical names in the certified text."""
+    monkeypatch.setenv("PHARMA_DBX_FOREIGN_CATALOG", "acme_supply")
+    out = DatabricksTools(FakeExecutor()).handlers()["uc_trace_supply_exposure"](
+        {"supplier_id": "SUP-014"}, Ctx()
+    )
+    text = QUERIES["trace_supply_exposure"].text
+    assert "supply_demo." in text
+    assert out.result["sql"] == text.replace("supply_demo.", "acme_supply.")
+
+
+TRICKY = ["x\\' OR 1=1 --", "O'Brien", ":material_id"]
+
+
+@pytest.mark.parametrize("value", TRICKY)
+@pytest.mark.parametrize(
+    ("name", "tool_input"),
+    [
+        ("trace_supply_exposure", {"supplier_id": "S", "material_id": "M"}),
+        ("shortest_bom_path", {"material_id": "M", "finished_good": "F"}),
+    ],
+)
+def test_each_input_reaches_the_executor_only_as_a_parameter(
+    name: str, tool_input: dict[str, str], value: str
+) -> None:
+    """Revision 3.1, "P5 and P6 binding": no input is written into SQL text."""
+    handler = DatabricksTools(executor := FakeExecutor()).handlers()[f"uc_{name}"]
+    handler(tool_input, Ctx())
+    for field_name in tool_input:
+        out = handler({**tool_input, field_name: value}, Ctx())
+        assert out.error is None and out.result["sql"] == QUERIES[name].text
+        assert executor.calls[-1][0] == executor.calls[0][0]
+        assert executor.parameters[-1] == {**tool_input, field_name: value}
+        assert out.meta.sql[0].sql == executor.calls[0][0]
+
+
+def test_an_empty_optional_input_is_a_null_parameter() -> None:
+    """Revision 3.1, "P5 and P6 inputs": "" counts as missing."""
+    executor = FakeExecutor()
+    DatabricksTools(executor).handlers()["uc_trace_supply_exposure"](
+        {"supplier_id": "SUP-014", "material_id": ""}, Ctx()
+    )
+    assert executor.parameters == [{"supplier_id": "SUP-014", "material_id": None}]
