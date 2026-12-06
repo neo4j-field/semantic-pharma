@@ -345,3 +345,23 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
 - **Report:** The report discloses the hop cut next to round 2's `s`. If round 2 misses, it also discloses the cut next to the second miss.
 - **summary.yaml:** The author's file stays as it is. Its `round_2` open_items lines for the 13 ids are superseded by its `open_gap_replacement` section.
 - **Run 6 inbox:** seq PASS. All 13 entries match the author files, and no entry reads or names an open-gap table. Checker run 6 started with prompt `12e5f233` and a $7 cap. The key checker's `reads.log` starts at line 329.
+
+### Task 3.2, the dev run and the final lines. 2026-12-06.
+
+- **Fold-in round 1:** tip `1d590ecc`, 18 tests. The fast check is CLEAN and mypy is clean. All 5 CI test shards pass, and Checks fails only at the scope fence. The diff is 455 lines, over 400 because of the fold-in, and both the lead and seq accept it.
+- **Dev run:** The lead ran it from the builder worktree on the author folder. rc 0, 60 lines, ids and numbers only. The output in scratch has sha256 `111a716b`, and seq checked it. Against B2's 48 questions:
+  - The ratio has min 0.148, median 0.359, p95 0.690 and max 1.000.
+  - After the common drop, 49 questions have maxsh 0, 5 have 1, 3 have 2, 1 has 3, 1 has 5 and 1 has 6.
+- **F1, seq's ruling: keep both, with a note.**
+  - `KQ30` matches the B2 dev question `CQ08` word for word, apart from a hyphen. It is a domain stock phrase for a ratified segment, not a leak. B2's scored headline never held `CQ08`.
+  - `KQ18` is a product-swap sibling of the B2 scored question `CQ20`, with a different answer.
+  - No layer holds either B2 question as a worked example.
+  - Replacing them now would change round 1's `s` after it was judged.
+  - The report gives round 1's `s` with and without `KQ30` and `KQ18`.
+- **Final lines, seq AGREE:**
+  - `RATIO_LINE` 0.75 sits above every honest dev pair and below both copies.
+  - `SHINGLE_LINE` 3 means at least 8 rare words in a row. At this line seq expects about 6 false flags over a 90-question pool.
+  - `COMMON_IN` 3 is kept.
+  - Fold-in round 2 sets all three values and logs the reasons.
+- **seq's rule for a flagged pool pair:** If only the product, period or entity is swapped, it is a template sibling and stays, with a note. The same question with the same entities is replaced.
+- **Merge:** The branch merges only after a green CI run with the brief on `origin/b3`, which waits on item 12. Until then the lead runs the script from the builder worktree.
