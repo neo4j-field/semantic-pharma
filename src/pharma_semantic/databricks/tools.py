@@ -416,7 +416,11 @@ def choose_paths(
 ) -> tuple[bool, list[ApprovedPath]]:
     """Contract P4: every direct path sorted by name, else the shortest chain of
     up to three paths with the smallest tuple of names, else an error. The flag
-    says whether the paths form a chain."""
+    says whether the paths form a chain. Revision 3.1: ``start`` equal to ``end``
+    after case folding is an error, a chain never uses a path twice, and names
+    sort by code point."""
+    if start.casefold() == end.casefold():
+        raise NoJoinPathError("no approved join path")
     direct = [
         p
         for p in paths
