@@ -51,6 +51,7 @@ Aim for at least 4 misses of 10 in each group. W missed 2 or fewer of 10 in Grap
 
 - **Graph, harder:** Aim at routes that the table and column names do not reveal, as `kq-4.md` lists. Put the 3- and 4-hop questions from the hop mix on those routes. A deep hop count alone does not make W miss: W follows names well, so a deep route must also need a key translation, a stale-looking table or a business rule along the way.
 - **raw-schema, harder:** Aim at the kinds of knowledge W lacked in round 2: a ratified definition that settles a reading the raw columns leave open, a governance policy that bars a table, and a business fact the warehouse does not hold. Do not write a plain filter, count or sum over well-named columns. W answered those in both rounds.
+- **Policy cap:** raw-schema: at most 6 of 30 policy questions. This is the same share as `kq-1.md`'s 2 of 10, so most questions test knowledge, not refusals.
 - **Databricks:** Keep `kq-4.md`'s aims. Ratified metrics with filters or exclusions that no column name shows held W to 3 of 10 in both rounds. Aim for more such needs, each one distinct.
 
 These hold for every group:
@@ -83,7 +84,7 @@ A question about days of supply uses the 28 days ending on the last week-ending 
 
 ## Windows that can flip the answer
 
-For a question that asks which of two or more items is larger, test the winner under each other plausible date window, such as calendar dates against week-ending weeks. If the winner flips, state the window in the question, or replace the question.
+For a question that asks which of two or more items is larger, test the winner under each other plausible date window, such as calendar dates against week-ending weeks, and record each test as a misreading entry with its output. If the winner flips, state the window in the question, or replace the question.
 
 ## Fact prompt and key rules
 
@@ -112,7 +113,7 @@ Write `summary.yaml` as soon as the validator prints OK, then update it as you g
 
 ## What you must not read
 
-Read only the author view and your own folder. Never read B2's sealed folder, B2's question files or answer keys, `semantic-pharma-b3-scratch/` or anything under a `b2-records/` path. In B3's sealed folder, never read `review/`, `superseded-cal2/`, `run/` or the key checker's folder.
+Read only the author view and your own folder. Never read B2's sealed folder, B2's question files or answer keys, `semantic-pharma-b3-scratch/` or anything under a `b2-records/` path. In B3's sealed folder, read only your own folder.
 
 ## Report
 
