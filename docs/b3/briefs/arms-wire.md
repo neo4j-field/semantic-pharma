@@ -33,6 +33,7 @@ tests/pharma_eval/test_new_arms.py
 tests/pharma_eval/test_b3_arms.py
 tests/pharma_semantic_databricks/test_tools.py
 scripts/b2/r5_calls.py
+src/pharma_semantic/databricks/tools.py
 ```
 
 ## Stop line
