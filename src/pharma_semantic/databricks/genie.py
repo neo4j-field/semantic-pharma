@@ -460,9 +460,9 @@ def _items(kb: KnowledgeBase) -> dict[str, list[str]]:
             names = [a for a in ITEM_KEYS if hasattr(item, a)][:1] or RELATIONSHIP_KEY
             key = [getattr(item, a) for a in names]
             values = (*key, getattr(item, MAIN_TEXT[kind]))
-            out[f"{kind}:{' '.join(key)}"] = [
-                _uc_or_text(" ".join(v.split())) for v in values if v
-            ]
+            if (name := f"{kind}:{' '.join(key)}") in out:
+                raise CompileError(f"knowledge item key repeated: {name}")
+            out[name] = [_uc_or_text(" ".join(v.split())) for v in values if v]
     return out
 
 
@@ -474,13 +474,18 @@ def _strings(value: object) -> Iterator[str]:
         yield str(value)
 
 
-def dropped_items(kb: KnowledgeBase, space: dict[str, Any]) -> list[str]:
+def dropped_items(kb: KnowledgeBase, build: GenieBuild) -> list[str]:
     """The shared items the space leaves out, by ``<kind>:<key>``, sorted [S4].
 
-    An item is in the space when its key and main text appear in it, the item
-    parity test's rule for arm D. A concept relationship needs them on one line.
+    It reads ``build.space``, the logical space with the frozen catalog names,
+    never the physical serialized space, so the catalog names a compile uses
+    do not change the list [genie-arm review SHOULD 1]. An item is in the space
+    when its key and main text appear in it, the item parity test's rule for
+    arm D. A concept relationship needs them on one line.
     """
-    lines = [" ".join(ln.split()) for s in _strings(space) for ln in s.splitlines()]
+    lines = [
+        " ".join(ln.split()) for s in _strings(build.space) for ln in s.splitlines()
+    ]
     text = " ".join(lines)
     dropped = []
     for item, needles in _items(kb).items():
