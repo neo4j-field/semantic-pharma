@@ -598,3 +598,12 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Ambiguities:** 26 of the 30 keys record one or more.
 - **Spend:** B3-3's sealed runs end at $54.10 of $60. All 90 pool questions now have checker keys. No sealed run is planned until the freeze.
 - **Stall watch:** The re-armed watch matched its own command line, so it ran past the checker's end. The driver stopped it. A later watch matches the sealed-run pattern instead.
+
+### Task 4.4 applied, and the run 9 key compare (2026-12-06)
+
+- **4.4:** The user applied the `approval.md` patch with `operator-followups.sh approval` in the gap after run 9. Its 276 guard tests passed. The commit is `9d49079e`, by the user. It touches only `.claude/hooks/guard_rules.py`, `docs/b3/approval.md` and `tests/scripts/test_b3_bootstrap.py`. All 13 pins match on disk, and the guard parses on `/usr/bin/python3` 3.9.6. `b3` is pushed.
+- **seq's compare:** `seq-b3-3.5-run9-compare.md`, sha256 `ef7ce42e`. 30 of 30 keys are equal, with 0 key fixes, 0 tolerance fixes, 2 MUST fixes and 0 drops. On `PQ60` and `PQ88`, one side keys the center by code and the other by name, and the scorer's alias reads them as the same. `w_answerable` is true on both sides for all 30.
+- **F2, applied:** The driver's script `b3-3.5-f2fix.py` set the fact `lowest_dos_days` in `PQ60` and `PQ88` to `weight: main` and `tolerance: {abs: 0.05}`. Only those two files changed. The in-place validator with `--rerun` passes all 150.
+- **F1, for 3.6:** `PQ01` and `PQ35` do not state the days-of-supply window. They go on the 3.6 author fix list under pq-1.md's "Days of supply" rule: state the window and keep the reading, key and tolerance. At 3.7, seq checks the two reworded questions under the 3.4a ratio rule.
+- **Report:** A disclosure line is added to the plan: on some G3 questions, one wrong step still reaches the keyed answer.
+- **Pool keys:** The checker compares for all 90 pool questions are done.
