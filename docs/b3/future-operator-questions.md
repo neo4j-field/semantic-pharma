@@ -15,7 +15,7 @@ The script `~/projects/neo4j-field/semantic-pharma-b3-scratch/operator-followups
 
 | # | Item | Blocks | Added |
 |---|---|---|---|
-| 1 | Push `rollout/ci-deptry` at `cdb7215b` and open its pull request, critical tier. The worktree is in the driver's scratchpad, which a reboot can clear | Rollout items 1 to 5 | 2026-12-06 |
+| 1 | Read and merge pull request #1, `rollout/ci-deptry` at `cdb7215b`, critical tier. The user pushed it and opened the PR on 2026-12-06 | Rollout items 1 to 5 | 2026-12-06 |
 | 2 | Whether to delete the unmerged branches `op/b3-genie-error-sql` and `op/b3-relaxed-parse` | Nothing | 2026-12-06 |
 | 3 | Apply the `approval.md` patch, step 4.4, once the driver writes it | 4.4 | 2026-12-06 |
 | 4 | The `core.hooksPath` change for the pre-push leak-scan hook, rollout item 3 | Rollout item 3 | 2026-12-06 |
