@@ -18,4 +18,5 @@ tests/pharma_eval/test_loop_runner.py
 src/pharma_eval/agent/cli.py
 src/pharma_eval/bench.py
 tests/pharma_eval/test_manifest.py
+src/pharma_semantic/databricks/metric_views.py
 ```
