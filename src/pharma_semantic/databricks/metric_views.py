@@ -10,7 +10,6 @@ compile report lists each one.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +21,7 @@ from pharma_semantic.databricks.common import (
     Statement,
 )
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.shared.metric_specs import translate
 
 from .metric_specs import (
     COUNT,
@@ -33,27 +33,6 @@ from .metric_specs import (
 )
 
 MV_VERSION = "1.1"
-
-
-_COMMENT = re.compile(r"--(.*)$", re.MULTILINE)
-_WHERE = re.compile(r"^\s*WHERE\s+(.+?)\s*$", re.IGNORECASE)
-
-
-def translate(expression: str, datasets: set[str]) -> tuple[str, str | None]:
-    """Strip dataset prefixes from a knowledge expression.
-
-    Returns the measure and, when the trailing comment is a plain ``WHERE``
-    condition, that condition as a view filter.
-    """
-    comments = [m.group(1).strip() for m in _COMMENT.finditer(expression)]
-    measure = " ".join(_COMMENT.sub("", expression).split())
-    prefix = re.compile(r"\b(?:" + "|".join(sorted(datasets)) + r")\.")
-    measure = prefix.sub("", measure)
-    condition = None
-    for text in comments:
-        if (m := _WHERE.match(text)) and "<" not in text:
-            condition = prefix.sub("", m.group(1))
-    return measure, condition
 
 
 @dataclass(frozen=True)
