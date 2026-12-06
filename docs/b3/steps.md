@@ -540,3 +540,12 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **By group:** Of the pool pairs, 143 are within Graph, 20 within Databricks, 7 within raw-schema and 7 across Databricks and raw-schema. 17 pool pairs reach a ratio of 0.75 or more, 14 of them within Graph. One pool question reaches 0.778 against a dev question with no shared shingle.
 - **Pattern:** The Graph flags fall into two clusters that match the author runs, one for runs 1 and 2 and one for run 3. A shared run template may cause them. The common-shingle drop draws only from B2 and the dev set, so it cannot remove pool-only stock phrases. seq judges each pair from the text.
 - **Next:** seq rules on each flagged pair by the 3.2 rule. Replacements, if any, go in at most one author run, within the $7.44 left above the $24 checker reserve. The key checker, step 3.5, waits for the ruling.
+
+### Task 3.4a, seq's ruling. 0 replacements, 2026-12-06.
+
+- **Ruling:** All 193 flagged pairs stay, each with a note. No pair asks the same question about the same entities. Every flag swaps a supplier, product, measure, center or period. The ruling file in scratch holds ids, template labels and rule refs only, sha256 `d8032f1f`.
+- **Cause:** The Graph author wrote from four templates. The common-shingle drop never draws from the pool, so their shared phrases stay in the count. The script is not changed.
+- **Author flags settled:** `PQ69` and `PQ71` both stay. `PQ21` stays, and the report names it as the one pool question on a need W already met.
+- **Report:** Two disclosures are added to the plan: Graph per template with an effective count below 30, and `PQ21`.
+- **Step 3.7:** seq sees only pairs missing from the ruling list, and listed pairs where a question was reworded and the ratio rose by 0.05 or more.
+- **Spend:** No replacement run. The $7.44 spare stays as checker headroom. The key checker, step 3.5, may start.
