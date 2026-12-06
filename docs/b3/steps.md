@@ -87,4 +87,27 @@ The user's go covers up to 2 rounds, about $12. seq does the miss check.
   - **How it was made:** A script wrote it into the sealed tree. The lead did not read it, and the script printed only ids and counts.
   - **Packet hash:** The packet's sha256 is `3d4b0b1e8a0a2cc1f8d94f64bc653f696bffed371d345728adfbc1e8249e1265`.
   - **Script hash:** The script's sha256 is `a26f49eae9d8724094ffee798264e40ec56ee1f211aee3a675fbd4e5c1f68f31`.
-  - **Status:** seq does the miss check.
+  - **Status:** seq did the miss check, below.
+
+### Miss check and rescore. Done 2026-12-06.
+
+- **seq's ruling:** seq's report is `seq-b3-2-miss-check.md` in the b3 scratch folder. Its sha256, with the addendum, is `c4ee0275299cb9f5f3d80099776b44db91d51140c9c27969e41ac716e8d16c6a`.
+  - **Result:** 4 fact prompts were fixed and 1 fix was withdrawn. No key was fixed and no question was dropped.
+  - **Fixed prompts:** KQ12, KQ19, KQ21 and KQ25 got new fact prompts.
+  - **Withdrawn fix:** seq withdrew the KQ26 fix. The extractor needs every set member word for word, so a range written out fails under either prompt.
+- **How the fixes went in:** A scratch script applied seq's sealed fix file to `run/schemas` and to the author's question files.
+  - **Checks:** The script changes only the named prompt and checks that every other value is unchanged. It prints ids, fact names and hashes.
+  - **KQ26 revert:** The same script put back the KQ26 prompt. A load check found the restored file equal to the round 1 packet in every fact field. The file's bytes differ because the script writes its own YAML layout.
+  - **Holdout hash:** The `run/` hash went from `6cd9e226...8358` at the run to `13af94c8...a679` at the rescore. It is `6438868b...0a0e` after the revert.
+  - **Rescore manifest:** The rescore used `runs-local/b3/cal1-rescore-manifest.json`, which is the run manifest with only the holdout hash changed. The run manifest is unchanged.
+- **Blocked step:** A Homebrew upgrade to openssl@4 4.1.1 put back the OpenSSL 4 links, so the first re-extraction stopped at the OpenSSL check before any call. The user re-linked the 4.1.1 files to OpenSSL 3.
+- **Re-extraction:** Sonnet re-extracted the 5 fixed runs only, with 0 failures. The other 25 extractions were kept.
+- **Rescore:** All 30 runs were rescored with no new run. KQ12, KQ21 and KQ25 now pass. seq ruled that KQ19 and KQ26 stand as real misses.
+- **Result:** W misses 8 of 30, so s = 0.267. This is a first miss under pre-registration 2.
+  - **Databricks:** 3 of 10.
+  - **raw-schema:** 4 of 10.
+  - **Graph:** 1 of 10, which is a weak group.
+- **Scorer items for the user:** seq raised two items before the pool freeze. They are outside the miss check, but they bear on arm fairness.
+  - **Pack codes:** A pack fact keyed by NDC fails an answer that names the pack only by its material code. Supply-side answers may do this more often.
+  - **Ranges:** A set fact fails an answer that gives its members as a range.
+- **Next:** Round 2 uses a harder author brief, aimed first at the Graph group, under the user's go for up to 2 rounds.
