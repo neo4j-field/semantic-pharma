@@ -1,18 +1,20 @@
 """Arm N trace_supply_exposure and shortest_bom_path: contract pairs P5 and P6.
 
-Each tool reads its certified query text from the graph node, binds the inputs
-and runs the text on the warehouse with the runner it was given.
+Each tool reads its certified query text from the graph node and runs it on the
+warehouse with the runner it was given. The inputs go only as named parameters,
+never into the text (contract revision 3.1, P5 and P6 binding).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 
 from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.neo4j.tool_warehouse import Warehouse
+from pharma_semantic.neo4j.tool_warehouse import TypedNull, Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import CERTIFIED_DIR, load_certified
 from pharma_semantic.shared.tool_contract import (
@@ -52,11 +54,19 @@ class Rows:
 class FakeRunner:
     out: Rows | Exception = field(default_factory=lambda: Rows(["a"], [[1], [2]]))
     calls: list[tuple[str, object, int, int]] = field(default_factory=list)
+    parameters: list[Mapping[str, object] | None] = field(default_factory=list)
 
     def execute(
-        self, sql: str, principal: object, max_rows: int, timeout_s: int
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
     ) -> Rows:
         self.calls.append((sql, principal, max_rows, timeout_s))
+        self.parameters.append(parameters)
         if isinstance(self.out, Exception):
             raise self.out
         return self.out
@@ -94,12 +104,15 @@ def test_node_text_equals_the_shared_sql(plan: LoadPlan) -> None:
         assert _words(nodes[path.stem]) == _words("\n".join(body)), path.name
 
 
-def test_trace_supply_exposure_runs_the_bound_text() -> None:
+def test_trace_supply_exposure_runs_the_text_with_named_parameters() -> None:
+    """A missing optional input is a NULL parameter of its declared type."""
     runner = FakeRunner()
     out = call("trace_supply_exposure", {"supplier_id": "SUP-1"}, runner)
-    sql = TEXT["trace_supply_exposure"]
-    want = sql.replace(":supplier_id", "'SUP-1'").replace(":material_id", "NULL")
+    want = TEXT["trace_supply_exposure"]
     assert runner.calls == [(want, Principal(), ROW_LIMIT, TIMEOUT_S)]
+    assert runner.parameters == [
+        {"supplier_id": "SUP-1", "material_id": TypedNull("STRING")}
+    ]
     assert out.error is None
     assert out.result == {
         "certified_query": "trace_supply_exposure",
@@ -119,16 +132,42 @@ def test_trace_supply_exposure_runs_the_bound_text() -> None:
     )
 
 
-def test_shortest_bom_path_binds_both_inputs_with_quotes_escaped() -> None:
+INJECTIONS = ["\\' OR 1=1 --", "O'Brien", ":material_id", ":finished_good"]
+
+
+@pytest.mark.parametrize("value", INJECTIONS)
+def test_no_input_ever_reaches_the_sql_text(value: str) -> None:
+    """Seq 3.1 M1 and review M1: a backslash-quote, a plain quote and a value
+    that looks like a marker each reach the runner only as a parameter."""
+    for tool, args in (
+        ("trace_supply_exposure", {"supplier_id": value, "material_id": value}),
+        ("shortest_bom_path", {"material_id": value, "finished_good": value}),
+    ):
+        runner = FakeRunner()
+        out = call(tool, args, runner)
+        assert [c[0] for c in runner.calls] == [TEXT[tool]]
+        assert runner.parameters == [args]
+        assert out.result["sql"] == TEXT[tool]
+
+
+def test_physical_names_map_in_the_text_never_in_a_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "pilot_data")
+    runner = FakeRunner()
+    args = {"supplier_id": "pharma_demo.core.product"}
+    out = call("trace_supply_exposure", args, runner)
+    want = TEXT["trace_supply_exposure"].replace("pharma_demo.", "pilot_data.")
+    assert "pilot_data.core.product" in want
+    assert [c[0] for c in runner.calls] == [want] and out.result["sql"] == want
+    assert runner.parameters[0] == args | {"material_id": TypedNull("STRING")}
+
+
+def test_shortest_bom_path_passes_both_inputs() -> None:
     runner = FakeRunner(Rows(["step"], [[0]], truncated=True))
-    args = {"material_id": "M'1", "finished_good": "FG-9"}
+    args = {"material_id": "M1", "finished_good": "FG-9"}
     out = call("shortest_bom_path", args, runner)
-    want = (
-        TEXT["shortest_bom_path"]
-        .replace(":material_id", "'M\\'1'")
-        .replace(":finished_good", "'FG-9'")
-    )
-    assert [c[0] for c in runner.calls] == [want]
+    assert runner.parameters == [args]
     assert out.result["truncated"] is True and out.meta.truncated is True
 
 
@@ -136,7 +175,9 @@ def test_shortest_bom_path_binds_both_inputs_with_quotes_escaped() -> None:
     ("tool", "args"),
     [
         ("shortest_bom_path", {"material_id": "M1"}),
+        ("shortest_bom_path", {"material_id": "M1", "finished_good": ""}),
         ("trace_supply_exposure", {"material_id": "M1"}),
+        ("trace_supply_exposure", {"supplier_id": "", "material_id": "M1"}),
         ("trace_supply_exposure", {"supplier_id": "S", "extra": "x"}),
         ("trace_supply_exposure", {"supplier_id": 7}),
     ],

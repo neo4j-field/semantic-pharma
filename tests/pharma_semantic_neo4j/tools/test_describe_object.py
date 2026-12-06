@@ -146,7 +146,14 @@ def test_an_unknown_object_is_not_found() -> None:
     }
 
 
-@pytest.mark.parametrize("args", [{}, {"object": ""}, {"object": 3}])
+def test_the_input_is_trimmed() -> None:
+    """Review N4: the lookup and an unknown object's name use the trimmed input."""
+    out, graph = describe([], " \tcat.s.orders\n")
+    assert graph.calls == [("describe_object", {"objectName": "cat.s.orders"})]
+    assert ok(out)["object"] == "cat.s.orders"
+
+
+@pytest.mark.parametrize("args", [{}, {"object": ""}, {"object": " \t"}, {"object": 3}])
 def test_bad_input_is_an_error(args: dict[str, Any]) -> None:
     graph = FakeGraph({"describe_object": [TABLE]})
     out = NeoTools(graph).describe_object(args)

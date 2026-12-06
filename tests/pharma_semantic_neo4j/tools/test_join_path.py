@@ -93,6 +93,31 @@ def test_no_approved_path(start: str, end: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("start", "end"), [("A", "a "), ("cat.s.t1", "CAT.S.T1"), ("B", "b")]
+)
+def test_from_equal_to_after_case_folding_is_an_error(start: str, end: str) -> None:
+    """Revision 3.1: before, ("A", "a") gave the chain AB1, AB2 and the table
+    pair gave the direct paths that read it."""
+    assert join(start, end).error == NO_JOIN_PATH
+
+
+def test_a_chain_never_uses_a_path_twice() -> None:
+    """One path X from A to B. A chain of X with itself would join A to A, which
+    from equal to to now refuses, and from A to the unknown C, which X alone
+    cannot reach."""
+    tools = NeoTools(FakeGraph({"join_paths": [path("X", "AB", "t1")]}))
+    for start, end in (("A", "A"), ("A", "C"), ("cat.s.t1", "C")):
+        assert tools.join_path({"from": start, "to": end}).error == NO_JOIN_PATH
+
+
+def test_names_sort_by_code_point() -> None:
+    """Upper case sorts before lower case, unlike a case-folded sort."""
+    rows = [path(n, "AB", "t1") for n in ("b", "a", "B")]
+    out = NeoTools(FakeGraph({"join_paths": rows})).join_path({"from": "A", "to": "B"})
+    assert [p["name"] for p in ok(out)["paths"]] == ["B", "a", "b"]
+
+
+@pytest.mark.parametrize(
     "args",
     [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}, {"from": "", "to": "B"}],
 )
