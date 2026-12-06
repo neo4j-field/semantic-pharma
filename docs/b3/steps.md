@@ -379,3 +379,9 @@ seq ruled on the hop loss, and it does not block. This entry is written before W
 
 - **First brief stopped:** The brief at `eaa8e0ef` gave each skill group a fixed block of 30 pool ids. That breaks the `kq-4.md` rule that an id must not show the group. The lead stopped the builder after about 5 minutes, with no commit made, and removed its clean worktree and branch.
 - **New rule:** In a pool half, each skill group that holds any question must hold 30. The driver draws one random order of `PQ01` to `PQ90` and gives each author run its 30 ids, so the ids stay random. The freeze at 3.8 still checks all 90.
+
+### Tasks 2.5 and 2.5b, prepared 2026-12-06.
+
+- **Round 2 plan:** `eval/plans/b3-cal2.yaml` runs W on `KQ31` to `KQ60` with the same harness, route and Genie pin as `b3-cal1`. Its seed is 231461209, drawn with `secrets`. Its cap is $7, inside the about $10 left of the user's $12 go. Committed in `2d392674`.
+- **The rest of 2.5 waits:** `question_set.py` rebuilds `run/` only after seq's replacement key compare passes, so the 13 new keys are final.
+- **Task 2.5b:** Round 1's calibration slot in `preregistration-2.md` is filled. No batch run manifest file exists yet, so the batch manifest copies the slot when it is written.

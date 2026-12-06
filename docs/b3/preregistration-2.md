@@ -119,7 +119,7 @@ Each slot is filled by its rule and written here and in the run manifest file.
 
 | Slot | When | State |
 |---|---|---|
-| Calibration result: set hash, misses per group and pooled, miss check fix and drop counts, brief changes | Each calibration round | Open |
+| Calibration result: set hash, misses per group and pooled, miss check fix and drop counts, brief changes | Each calibration round | Round 1, `KQ01` to `KQ30`, filled 2026-12-06: the `run/` hash after the miss check is `6438868b...0a0e`. W missed 8 of 30, so s = 0.267, a first miss: raw-schema 4 of 10, Databricks 3 of 10 and Graph 1 of 10, a weak group. The miss check fixed 4 fact prompts and withdrew 1 fix, with 0 key fixes and 0 drops. The round 2 brief, `kq-4.md`, aims harder with Graph first and adds the pack and range fact rules. Round 2 is open |
 | Pool hash, count and skill mix, the hash covering the groups | Pool freeze | Open |
 | Rechecked detectable gaps at the frozen n | Pool freeze | Open |
 | Knowledge commit and the hidden keys check | Batch tag | Pre-checked at 2026-11-30T16:43Z: the diff from `7171d031` touches only `auditor_flags`, a hidden key. Repeated at the tag |
