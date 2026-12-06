@@ -692,3 +692,13 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **The export check:** The export hash is `7a1434a6…ec6a`, the same as B2's C-3 export. N holds B2's content, and option (c) does not apply.
 - **The server version:** After the check, one read of `dbms.components()` gave Neo4j Kernel `5.27-aura`, enterprise, with Cypher 5 and 25. Pre-registration 2.3's version slot records it, with the tier and config for N3.
 - **The default language, seq's N5:** seq confirmed the rebuild, ruling sha256 `949976bf`, and asked for the database's default Cypher language. One read-only `SHOW DATABASES` gave `CYPHER 5`, recorded in the version slot.
+
+### Task 4.8, the dry run, 2026-12-06T20:31Z
+
+- **Command:** `cal-step.sh dry-run` ran `pharma-bench run --plan eval/plans/b3-dry.yaml` from 20:31:42Z to 20:35:38Z, with exit code 0. The manifest step ran first, at 20:31:27Z, with exit code 0.
+- **Runs:** All four arms ran on `KQ01` on `claude-sonnet-5-5`. Each run ended with `end_turn`, no infra error and no SQL error.
+- **Cost:** The four runs cost $0.4634, inside the $5 plan cap and the $10 live go. Per run, W cost $0.0899, K $0.1391, D $0.1186 and N $0.1158.
+- **Snapshots:** D recorded `sha256:3e1b802b…`, the local compile's snapshot. K recorded its knowledge text hash, `sha256:06e8cea6…`. W and N recorded `none`, as pre-registration 2.3's C2 says.
+- **Batch cost:** At these rates, 360 runs cost about $41.71 before extraction. The plan's cap of $78 is about 1.9 times that. This goes to the user with the batch go.
+- **Output:** The records are in the git-ignored `eval/results/b3-dry/`. No answer text was printed.
+
