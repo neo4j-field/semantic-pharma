@@ -38,6 +38,7 @@ MANIFEST = {
     "knowledge_chars": 1,
 }
 HARNESS = HarnessConfig(**SETUP)
+AS_OF = "2026-09-30"
 
 
 def _files(folder: Path, files: dict[str, str]) -> Path:
@@ -88,7 +89,7 @@ def test_manifest_file_is_validated(
     path.write_text(json.dumps(data), encoding="utf-8")
     if field is not None:
         with pytest.raises(ConfigError, match=field):
-            check_manifest(path, HARNESS, SPACE, tmp_path, tmp_path)
+            check_manifest(path, HARNESS, SPACE, tmp_path, tmp_path, as_of=AS_OF)
         return
     assert json.loads(Manifest.model_validate(data).model_dump_json()) == MANIFEST
 
@@ -137,15 +138,15 @@ def test_run_start_stops_on_the_first_manifest_difference(
 ) -> None:
     """The check compares the tree with the manifest's commit, not HEAD."""
     path, holdout = repo.parent / "m.json", repo.parent / "holdout"
-    write_manifest(path, HARNESS, SPACE, holdout, repo)
+    write_manifest(path, HARNESS, SPACE, holdout, repo, as_of=AS_OF)
     _files(repo.parent, files)
     _git(repo, "commit", "-qam", "edit", "--allow-empty")
     if stop is None:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        assert check_manifest(path, setup, space, holdout, repo) == digest
+        assert check_manifest(path, setup, space, holdout, repo, as_of=AS_OF) == digest
         return
     with pytest.raises(ConfigError, match=stop) as exc:
-        check_manifest(path, setup, space, holdout, repo)
+        check_manifest(path, setup, space, holdout, repo, as_of=AS_OF)
     assert "\n" not in str(exc.value)
 
 
@@ -159,12 +160,26 @@ def test_manifest_command_writes_the_plans_manifest(
     monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SPACE)
     assert bench.main(["manifest", "--plan", str(plan)]) == 0
     assert capsys.readouterr().out == f"{path}\n"
-    check_manifest(path, HARNESS, SPACE, holdout, repo)
+    check_manifest(path, HARNESS, SPACE, holdout, repo, as_of=AS_OF)
 
 
 def test_manifest_is_written_only_for_a_clean_tree(repo: Path) -> None:
     path = repo.parent / "m.json"
     (repo / "src/a.py").write_text("b", encoding="utf-8")
     with pytest.raises(ConfigError, match=r"src/a\.py differs from commit"):
-        write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo)
+        write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo, as_of=AS_OF)
     assert not path.exists()
+
+
+def test_the_manifest_pins_k_at_the_runs_as_of_date(repo: Path) -> None:
+    """K's text fills ${AS_OF} with the run's date, so the manifest hashes that text
+    and a check at another date stops."""
+    (repo.parent / "knowledge/k.yaml").write_text("k: ${AS_OF}", encoding="utf-8")
+    path, holdout, day = repo.parent / "m.json", repo.parent / "holdout", "2025-12-31"
+    write_manifest(path, HARNESS, SPACE, holdout, repo, as_of=day)
+    recorded = Manifest.model_validate_json(path.read_text()).knowledge_snapshot
+    assert recorded == prompts.knowledge_snapshot(day) != prompts.knowledge_snapshot()
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert check_manifest(path, HARNESS, SPACE, holdout, repo, as_of=day) == digest
+    with pytest.raises(ConfigError, match="knowledge_snapshot differs"):
+        check_manifest(path, HARNESS, SPACE, holdout, repo, as_of=AS_OF)

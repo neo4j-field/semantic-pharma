@@ -194,7 +194,7 @@ def open_runner(
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
     manifest_hash = check_manifest(
-        plan.manifest, harness, space, plan.holdout_dir, Path.cwd()
+        plan.manifest, harness, space, plan.holdout_dir, Path.cwd(), as_of=as_of
     )
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset())
     dbx_roles |= needs.get(Service.GENIE, frozenset())
