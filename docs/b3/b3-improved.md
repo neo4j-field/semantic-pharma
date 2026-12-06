@@ -1,6 +1,6 @@
 # B3 improved: Genie as its own arm, and better Databricks and Neo4j layers
 
-**Status:** Draft, 2026-12-06. The B3 driver wrote it at the user's request. The user answered the five open questions in a dialog on 2026-12-06, and the answers are recorded below. seq's R0 review, `seq-b3-r0-redesign-review.md` in the b3 scratch folder at sha256 `fbc890ba…`, found 7 MUST, 5 SHOULD and 2 NIT items. This revision handles each one, as the table under "seq's R0 findings" shows. The scored batch at `d55f7b87` is on hold, and nothing in this plan has started. seq reviews the design before any build starts.
+**Status:** Draft, 2026-12-06. The B3 driver wrote it at the user's request. The user answered the five open questions in a dialog on 2026-12-06, and the answers are recorded below. seq's R0 review, `seq-b3-r0-redesign-review.md` in the b3 scratch folder at sha256 `fbc890ba…`, found 7 MUST, 5 SHOULD and 2 NIT items. seq's recheck, `seq-b3-r0-recheck.md` at sha256 `3bde4a94…`, agreed and added M8, S6 and N3 to N5. This revision handles each one, as the table under "seq's R0 findings" shows. The scored batch at `d55f7b87` is on hold, and nothing in this plan has started. seq reviews the design before any build starts.
 
 ## Summary
 
@@ -62,7 +62,7 @@ The user settled decisions 4, 6 and 7 and the operational data rule on 2026-12-0
 
 1. **Parity rule:** Parity covers every tool, old and new [M1]. The R1 contract lists every D, N and G tool. Each D tool names its N mirror in `arms.yaml`, as `mirrors:` does today. A D tool with no possible mirror is dropped, or the user rules to keep it and the report discloses it beside A4 to A6. The item parity test, `not_expressible.yaml` and the cross-layer tests are the checks. The D and N tool descriptions and prompts differ only in platform names, or the contract lists each difference [M7]. Without this rule, a score gap could come from the tool count, not the layer.
 2. **Shared first:** Gap items, new metric definitions and new certified queries go in `semantic/shared/`. Each layer then compiles them in its own form. A fix for both layers lives in one place, so neither gets it late.
-3. **The pool stays frozen, and builders see nothing of it:** The pool is `e97d495f`, `PQ01` to `PQ90`. seq ruled that it may be reused. Builders never read the sealed folder, the pool, its keys, the B2 records, the pre-registration pool slot, its tag and role mix, or `eval/results/b3-cal*` [M3]. Each layer change cites its `b2-diagnosis.md` item or its contract line, and the lane reviewer checks the citation.
+3. **The pool stays frozen, and builders see nothing of it:** The pool is `e97d495f`, `PQ01` to `PQ90`. seq ruled that it may be reused. Builders never read the sealed folder, the pool, its keys, the B2 records, the pre-registration pool slot, its tag and role mix, or `eval/results/b3-cal*` [M3]. Lane reviewers work under the same no-read list, because their comments reach builders [S6]. Each layer change cites its `b2-diagnosis.md` item or its contract line, and the lane reviewer checks the citation.
 4. **Design-driven changes, one smoke pass:** The improvements come from B2's structural evidence in `b2-diagnosis.md`, not from score-chasing on dev runs. One dev pass checks that every tool works. The user chose this over an iterative tuning loop.
 5. **One owner per file:** Each file has one lane, as the lane table shows [S1]. The harness files, `arms.yaml` and the agent wiring belong to lane E's builder, because a driver commit may hold only `docs/` and `eval/questions/`. Other lanes ask for wiring through contract lines, not diffs. The driver alone edits the plan, the pre-registration and the guard patches. This prevents merge conflicts between the parallel branches.
 6. **G's arm shape:** G is the same Claude harness with `genie_ask` as its only tool. It has no `run_sql`, so every answer comes through Genie. This keeps the answer format and scorer the same as the other arms. The user chose this over sending each question straight to Genie.
@@ -70,8 +70,9 @@ The user settled decisions 4, 6 and 7 and the operational data rule on 2026-12-0
 8. **G's identity:** G runs as each question's role principal, with CAN_RUN only on the fresh space. The Genie learning check repeats for that space [S3].
 9. **The smoke pass checks tools only:** It records tool errors, not scores, and builders never see its answers. After R5, the only changes allowed are fixes for logged tool errors [M5].
 10. **The leak check runs once, at R3:** seq writes and hashes the script. It runs on the compiled D layer, N's export, K's text and the full Genie space content, never per merge, because naming a hit to a builder would tell them a pool topic [M4]. Pre-registration 3 fixes the rule in advance:
-    - **A key value or shingle text in an artifact is a leak:** The driver removes it and traces its source, and seq rules.
+    - **A key value or shingle text in an artifact is a leak:** The driver traces its source, and seq rules. The owning lane removes it on a contract line that gives no reason [N3].
     - **Same-computation overlap is not a leak:** No layer changes and the question stays. A sensitivity row runs without the flagged questions. Builders see only the count.
+    - **The check covers what runs [M8]:** If a checked artifact changes after R3, through an R4 deploy or an R5 tool-error fix, the same script reruns on it before R6, under the same rule. Pre-registration 3 records each checked artifact's hash. Each hash must equal its frozen snapshot: D's snapshot, N's export, K's text and the Genie content hash.
 11. **2.3 stays as it is:** Pre-registration 2.3 and seq's READY files are never changed. Pre-registration 3 cites them [S5].
 
 ## Tested rows under pre-registration 3
@@ -124,13 +125,15 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 **R0, decide**
 - [x] The user answers open questions 1 to 5, in a dialog on 2026-12-06.
 - [x] seq reviews this file. Its R0 review found 7 MUST, 5 SHOULD and 2 NIT items, handled in this revision.
-- [ ] seq rechecks this revision.
+- [x] seq rechecks this revision: AGREE, plus M8, S6 and N3 to N5, which are added.
+- [ ] seq checks the M8 and S6 lines.
 - [x] `steps.md` and `future-operator-questions.md` log the hold and the redesign.
 
 **R1, contract**
 - [ ] The tool contract, `docs/b3/tool-contract.md`, names every D, N and G tool, its inputs and outputs, and its mirror or the reason it has none.
 - [ ] The contract fixes the join path rule with its tie break, and lists every difference between the D and N tool descriptions and prompts.
-- [ ] Each lane's brief carries the No-stall rules, the no-pool-information rule and the citation rule.
+- [ ] Each lane's brief and each lane reviewer's brief carries the No-stall rules, the no-pool-information rule and the citation rule [S6].
+- [ ] Lane A's and lane E's briefs name their two `prompts.py` regions: lane A owns `KNOWLEDGE_OPEN_GAPS` and K's text, and lane E owns the rest [N4].
 - [ ] seq agrees with the contract.
 
 **R2, build**
@@ -164,6 +167,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] It pins by hash: the pool `e97d495f`, the scorer `61b00c95`, `extract.py` `fb50d78a`, the fact prompts `690f8ff8`, the Sonnet harness and the score columns [M6].
 - [ ] It discloses that the layers and K changed after the pool froze, by builders without pool access; that the pool was aimed using W's dev misses; that 2.3 was superseded before any pool run; and that D is not B2's D.
 - [ ] It fixes the leak rule of Decision 10 before the check runs.
+- [ ] Any checked artifact that changed after R3 is checked again by the same script [M8]. Pre-registration 3 records each checked artifact's hash, and each equals its frozen snapshot.
 - [ ] The seed is committed, the driver runs the draw, and the ids and their hash are logged.
 - [ ] The plan files and the guard patch exist, and the user applies the patch.
 - [ ] The dry run passes, seq gives READY, CI is green, and `b3-batch` is tagged. The pre-registration hash is logged.
@@ -175,6 +179,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] The report gives family A, then family G apart with its n, and the redesign beside every row.
 - [ ] The list of shared items that Genie's limits dropped sits beside G1 and G2.
 - [ ] Any sensitivity row from the leak check sits beside its family.
+- [ ] The report says that N's mirrors of the two certified query tools run warehouse SQL, not graph walks [N5].
 
 ## Cost estimate
 
@@ -207,8 +212,13 @@ Each live step has its own guard patch, which the user applies, and its own go [
 | S3, G's principals and the Genie learning check | Decision 8 and R4 |
 | S4, the list of items Genie drops | Lane D and R8 |
 | S5, 2.3 and the READY files stay unchanged | Decision 11 and R6 |
+| M8, the leak check covers what runs | Decision 10 and R6 |
+| S6, lane reviewers are under the no-read list | Decision 3 and R1 |
 | N1, the G cost is a guess | Cost estimate |
 | N2, each live step names its guard patch and go | R4 |
+| N3, who makes a leak removal | Decision 10 |
+| N4, the two `prompts.py` regions | R1 |
+| N5, N's certified query mirrors run warehouse SQL | R8 |
 
 ## User answers, 2026-12-06
 
