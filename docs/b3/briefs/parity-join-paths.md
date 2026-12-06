@@ -10,6 +10,7 @@ CI on b3 `ccf951f0` fails five `test_item_parity.py` cases, one per join path, w
 
 1. Delete the `join_paths:*` databricks pair from `open_gaps` in `item_parity.yaml`, and drop `join_paths` from the comment that lists the pairs opened in B3.
 2. The five `join_paths:*` cases of `test_every_item_reaches_both_arms_or_is_listed` pass, run by node id. No other pair changes.
+3. **Ruling, 2026-12-06:** The wildcard also covered two join paths D still does not serve, `Prescription to TherapeuticMarket` and `Supplier to finished goods (multi-level BOM)`. Replace the wildcard with one exact pair for each of those two. The comment keeps `join_paths` and says only those two remain open. The whole `test_item_parity.py` passes. Lane B round 2 serves both paths and deletes both pairs.
 
 ## Paths
 

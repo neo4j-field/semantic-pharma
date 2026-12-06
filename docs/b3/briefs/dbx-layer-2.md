@@ -6,6 +6,8 @@ Round 2 also takes these items from the lane B review, `dbx-layer-review.md` [S5
 
 Round 2 also wires lane D's `genie.dropped_items(ctx.kb, space)` into `compile_report.json` after `build_space`, so the report lists every shared item Genie's limits drop [S4, lane D merge line in `docs/b3/steps.md`].
 
+Round 2 also serves the join paths `Prescription to TherapeuticMarket` and `Supplier to finished goods (multi-level BOM)` to D, and deletes their two exact pairs from `item_parity.yaml` [parity-join-paths.md rule 3].
+
 This file exists because the fast check's scope fence reads the brief named after the branch.
 
 ## Paths
