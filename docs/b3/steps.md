@@ -472,3 +472,11 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Round 1 without the two near copies:** The report gives round 1's s both ways. With all 30 it is 8 of 30 = 0.267. Without `KQ30` and `KQ18` it is 7 of 28 = 0.250, because `KQ18` was a miss and `KQ30` was not.
 - **What follows:** Under the user's 2026-12-06 ruling, the pool is written anyway. The calibration slot in `preregistration-2.md` holds round 2's row. The `run/` hash is `4725d3076f7037eeae28c158a7df7366bf7b3cd6dbdb19256e84a9881e86ec8d`, the same as in the round 2 run manifest.
 - **Spend:** Round 2 cost $1.93 in W runs. With round 1's $2.00, the two rounds used $3.93 of the user's $12 go.
+
+### Task 3.4, Graph pool author run 1. Gate passed with 30 open, 2026-12-06.
+
+- **Run:** rc 0, $4.08 of the $7 cap, about 14 minutes. It had 2 denied calls, both Bash, for reads in the author's own folder.
+- **Result:** The run wrote no question file. The author stopped after planning and exploring, because it judged that the money left could not cover 30 keyed questions. It left a plan file in its `explore/` folder, three draft SQL files for one id and a `pool_Graph` section in `summary.yaml`.
+- **Gate:** `pool_gate.py after Graph` passed: 15 files added, 2 changed, 0 removed. All are author-free files or the drafts of one of the group's own ids. 16 new `reads.log` lines all fall in the allowed folders. 30 Graph ids are still open.
+- **Resume note:** `pq-1-resume.md` at `70e7724a` goes before `pq-1.md` in each later run of a group. It tells the author to save one question at a time and never to stop early to avoid a partial set. It also says the validator's count line fails until the group holds 30.
+- **B3-3 spend:** $4.08 of the $60 cap. About $24 is held for the key checker, so $31.92 is left for author runs.
