@@ -702,3 +702,4 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **Batch cost:** At these rates, 360 runs cost about $41.71 before extraction. The plan's cap of $78 is about 1.9 times that. This goes to the user with the batch go.
 - **Output:** The records are in the git-ignored `eval/results/b3-dry/`. No answer text was printed.
 
+- **seq's check:** seq confirmed the dry run. The ruling is `seq-b3-4.8-dryrun-check.md` in scratch, sha256 `d1160fa2ddb1d67b70a4eaf48e1b0ce38dbae2a43c0601469bb036d445aa5f6b`. N called its tools on the new instance with no error. D never called `genie_ask` on `KQ01`, so Genie was not tested live here, and 4.7's content check covers it. seq's six fixes to the `b3.md` summary, S1 to S6, are in `a05a79b3`.
