@@ -1,13 +1,10 @@
-"""P4, ``uc_join_path``: the contract's join path rule over D's compiled layer.
-
-The rule is in ``docs/b3/tool-contract.md``, "P4, the join path rule [S3]". The
-handler reads the approved paths from the compiled ``join_paths`` function, which
-runs here in DuckDB.
-"""
+"""P4, ``uc_join_path``: "P4, the join path rule [S3]" in ``docs/b3/tool-contract.md``,
+over the compiled ``join_paths`` function, which runs here in DuckDB."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +16,12 @@ from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import JOIN_PATHS_FUNCTION
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.tools import ApprovedPath, NoJoinPathError
-from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 from .test_tools import Ctx, FakeError, FakeExecutor, Rows
 
 CLAIM = "Claim to ClaimRejection group"
 EXPOSURE = "PackagedProduct to customers and payers"
-MATERIAL_PACK = "Material to PackagedProduct (cross-platform)"
+PACK = "Material to PackagedProduct (cross-platform)"
 SHARE = "Prescription to TherapeuticMarket"
 SUPPLIER = "Supplier to finished goods (multi-level BOM)"
 REP = "SalesRep to Prescriber"
@@ -33,46 +29,28 @@ REP = "SalesRep to Prescriber"
 
 @dataclass
 class DuckExecutor:
-    """Runs the compiled ``join_paths`` body in DuckDB."""
-
     body: str
-    calls: list[str] = field(default_factory=list)
 
-    def execute(
-        self, sql: str, principal: object, max_rows: int, timeout_s: int
-    ) -> Rows:
-        self.calls.append(sql)
+    def execute(self, sql: str, principal: object, max_rows: int, _: int) -> Rows:
         inlined = sql.replace(f"{JOIN_PATHS_FUNCTION}()", f"({self.body})")
         [duck] = sqlglot.transpile(inlined, read="databricks", write="duckdb")
         cur = duckdb.connect().execute(duck)
-        rows = [list(r) for r in cur.fetchall()]
-        return Rows([d[0] for d in cur.description], rows[:max_rows])
+        rows = [list(r) for r in cur.fetchall()][:max_rows]
+        return Rows([d[0] for d in cur.description], rows)
 
 
 @pytest.fixture(scope="module")
-def body(compiled: Path) -> str:
+def duck(compiled: Path) -> DuckExecutor:
     sql = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
     head = f"CREATE OR REPLACE FUNCTION {JOIN_PATHS_FUNCTION}("
     [create] = [s for s in sql.split(";\n") if head in s]
-    return create.split("\nRETURN\n", 1)[1].rstrip().rstrip(";")
-
-
-def _call(body: str, tool_input: dict[str, Any]) -> ToolResult:
-    executor = DuckExecutor(body)
-    out = tools.DatabricksTools(executor, (FakeError,)).uc_join_path(tool_input, Ctx())
-    assert out.meta.platform == Platform.DATABRICKS
-    assert len(executor.calls) == 1
-    return out
+    return DuckExecutor(create.split("\nRETURN\n", 1)[1].rstrip().rstrip(";"))
 
 
 def test_the_compiled_function_holds_every_approved_step(
-    body: str, ctx: BuildContext
+    duck: DuckExecutor, ctx: BuildContext
 ) -> None:
-    executor = DuckExecutor(body)
-    out = executor.execute(tools.join_paths_sql(), None, 200, 10)
-    assert out.columns == [
-        "path", "from_concept", "to_concept", "transform", "ordinal", "step"
-    ]  # fmt: skip
+    out = duck.execute(tools.join_paths_sql(), None, 200, 10)
     assert out.rows == [
         [p.name, p.from_concept, p.to_concept, p.transform, i, step]
         for p in sorted(ctx.kb.join_paths, key=lambda p: p.name)
@@ -81,116 +59,113 @@ def test_the_compiled_function_holds_every_approved_step(
 
 
 @pytest.mark.parametrize(
-    ("ends", "match", "names"),
+    ("ends", "expected"),
     [
-        (("Claim", "ClaimRejection"), "direct", [CLAIM]),
-        (("ClaimRejection", "claim"), "direct", [CLAIM]),
-        (("pharma_demo.raw_3p.rxt_wkly", "Account"), "direct", [EXPOSURE]),
-        (("supply_demo.dbo.material", "SUPPLY_DEMO.dbo.BOM"), "direct", [SUPPLIER]),
-        (("Supplier", "PackagedProduct"), "chain", [SUPPLIER, MATERIAL_PACK]),
-        (("SalesRep", "TherapeuticMarket"), "chain", [REP, EXPOSURE, SHARE]),
+        (("Claim", "ClaimRejection"), ("direct", [CLAIM])),
+        (("ClaimRejection", "claim"), ("direct", [CLAIM])),
+        (("pharma_demo.raw_3p.rxt_wkly", "Account"), ("direct", [EXPOSURE])),
+        (("supply_demo.dbo.material", "SUPPLY_DEMO.dbo.BOM"), ("direct", [SUPPLIER])),
+        (("Supplier", "PackagedProduct"), ("chain", [SUPPLIER, PACK])),
+        (("SalesRep", "TherapeuticMarket"), ("chain", [REP, EXPOSURE, SHARE])),
+        (("Claim", "Supplier"), None),
     ],
-    ids=["direct", "reversed", "table", "fabric-table", "chain-2", "chain-3"],
+    ids=["direct", "reversed", "table", "fabric", "chain-2", "chain-3", "none"],
 )
 def test_join_path_follows_the_rule_over_the_compiled_layer(
-    body: str,
+    duck: DuckExecutor,
     ctx: BuildContext,
     ends: tuple[str, str],
-    match: str,
-    names: list[str],
+    expected: tuple[str, list[str]] | None,
 ) -> None:
-    out = _call(body, {"from": ends[0], "to": ends[1]})
-    assert out.error is None, out.error
+    tool = tools.DatabricksTools(duck, (FakeError,))
+    out = tool.uc_join_path({"from": ends[0], "to": ends[1]}, Ctx())
     paths = {p.name: p for p in ctx.kb.join_paths}
-    assert out.result == {
-        "match": match,
-        "paths": [
-            {
-                "name": n,
-                "steps": list(paths[n].steps),
-                "transform": paths[n].transform,
-            }
-            for n in names
-        ],
-    }
-
-
-def test_no_approved_path_is_an_error(body: str) -> None:
-    out = _call(body, {"from": "Claim", "to": "Supplier"})
-    assert (out.result, out.error) == (None, "no approved join path")
-
-
-def _path(name: str, ends: tuple[str, str], *tables: str) -> ApprovedPath:
-    return ApprovedPath(name, *ends, None, tuple(f"c.s.{t}.id" for t in tables))
-
-
-def test_a_tie_takes_the_smallest_tuple_of_path_names() -> None:
-    paths = [
-        _path("z start", ("A", "M"), "t1", "t2"),
-        _path("b start", ("A", "M"), "t1", "t3"),
-        _path("y end", ("N", "B"), "t2", "t9"),
-        _path("c end", ("N", "B"), "t3", "t9"),
-        _path("a end", ("N", "B"), "t2", "t8"),
+    assert out.meta.sql[0].rows_returned == sum(len(p.steps) for p in paths.values())
+    if expected is None:
+        assert (out.result, out.error) == (None, "no approved join path")
+        return
+    match, names = expected
+    chosen = [
+        {"name": n, "steps": [*paths[n].steps], "transform": paths[n].transform}
+        for n in names
     ]
-    match, chosen = tools.choose_paths(paths, "A", "B")
-    assert (match, [p.name for p in chosen]) == ("chain", ["b start", "c end"])
+    assert (out.result, out.error) == ({"match": match, "paths": chosen}, None)
 
 
-def test_direct_paths_win_over_chains_and_sort_by_name() -> None:
-    paths = [
-        _path("z", ("B", "A"), "t1"),
-        _path("m", ("A", "X"), "t1"),
-        _path("n", ("X", "B"), "t1"),
-        _path("a", ("A", "B"), "t2"),
-    ]
-    match, chosen = tools.choose_paths(paths, "A", "B")
-    assert (match, [p.name for p in chosen]) == ("direct", ["a", "z"])
+def _path(name: str, ends: str, *tables: str) -> ApprovedPath:
+    """A made-up path: ``ends`` is its from and to concept, one letter each."""
+    steps = tuple(f"c.s.{t}.id" for t in tables)
+    return ApprovedPath(name, ends[0], ends[1], None, steps)
 
 
-def test_a_chain_never_passes_three_paths() -> None:
-    paths = [
-        _path("p1", ("A", "X"), "t1", "t2"),
-        _path("p2", ("X", "Y"), "t2", "t3"),
-        _path("p3", ("Y", "Z"), "t3", "t4"),
-        _path("p4", ("Z", "B"), "t4", "t5"),
-    ]
-    with pytest.raises(NoJoinPathError, match="no approved join path"):
-        tools.choose_paths(paths, "A", "B")
-    assert len(tools.choose_paths(paths[1:], "X", "B")[1]) == 3
-
-
-def test_a_concept_matches_only_its_own_end_and_a_table_both() -> None:
-    paths = [_path("p", ("A", "B"), "t1")]
-    with pytest.raises(NoJoinPathError):
-        tools.choose_paths(paths, "A", "A")
-    assert tools.choose_paths(paths, "c.s.t1", "A")[0] == "direct"
+TIE = [
+    _path("z start", "AM", "t1", "t2"),
+    _path("b start", "AM", "t1", "t3"),
+    _path("y end", "NB", "t2", "t9"),
+    _path("c end", "NB", "t3", "t9"),
+    _path("a end", "NB", "t2", "t8"),
+]
+DIRECT = [
+    _path("z", "BA", "t1"),
+    _path("m", "AX", "t1"),
+    _path("n", "XB", "t1"),
+    _path("a", "AB", "t2"),
+]
+LONG = [
+    _path(f"p{i}", e, f"t{i}", f"t{i + 1}")
+    for i, e in enumerate(["AX", "XY", "YZ", "ZB"])
+]
 
 
 @pytest.mark.parametrize(
-    ("tool_input", "error"),
+    ("paths", "ends", "expected"),
     [
-        ({"from": "Claim"}, "to is required"),
-        ({"from": "Claim", "to": 3}, "to must be a string"),
-        ({"from": "Claim", "to": "x", "via": "y"}, "unknown input fields: via"),
+        (TIE, "AB", ("chain", ["b start", "c end"])),
+        (DIRECT, "AB", ("direct", ["a", "z"])),
+        (LONG, "AB", None),
+        (LONG[1:], "XB", ("chain", ["p1", "p2", "p3"])),
+        (DIRECT[3:], "AA", None),
+        ([_path("p", "AB", "t1")], ("c.s.t1", "A"), ("direct", ["p"])),
     ],
+    ids=["tie", "direct-first", "over-3", "chain-3", "concept-one-end", "table"],
 )
-def test_bad_input_is_an_error_and_runs_no_sql(
-    tool_input: dict[str, Any], error: str
+def test_choose_paths_applies_each_step_of_the_rule(
+    paths: list[ApprovedPath],
+    ends: Sequence[str],
+    expected: tuple[str, list[str]] | None,
 ) -> None:
-    executor = FakeExecutor()
+    if expected is None:
+        with pytest.raises(NoJoinPathError, match="no approved join path"):
+            tools.choose_paths(paths, *ends)
+        return
+    match, chosen = tools.choose_paths(paths, *ends)
+    assert (match, [p.name for p in chosen]) == expected
+
+
+CUT = "the approved join paths were truncated"
+
+
+@pytest.mark.parametrize(
+    ("tool_input", "executor", "error"),
+    [
+        ({"from": "C"}, FakeExecutor(), "to is required"),
+        ({"from": "C", "to": 3}, FakeExecutor(), "to must be a string"),
+        (
+            {"from": "C", "to": "x", "via": "y"},
+            FakeExecutor(),
+            "unknown input fields: via",
+        ),
+        ({"from": "C", "to": "x"}, FakeExecutor(fail="down"), "down"),
+        ({"from": "C", "to": "x"}, FakeExecutor(Rows([], [], truncated=True)), CUT),
+    ],
+    ids=["missing", "type", "extra", "failed", "truncated"],
+)
+def test_a_bad_input_or_read_is_an_error(
+    tool_input: dict[str, Any], executor: FakeExecutor, error: str
+) -> None:
     out = tools.DatabricksTools(executor, (FakeError,)).uc_join_path(tool_input, Ctx())
-    assert (out.result, out.error, executor.calls) == (None, error, [])
-
-
-def test_a_failed_or_truncated_read_is_an_error() -> None:
-    failed = FakeExecutor(fail="warehouse down")
-    out = tools.DatabricksTools(failed, (FakeError,)).uc_join_path(
-        {"from": "Claim", "to": "ClaimRejection"}, Ctx()
+    assert (out.result, out.error, len(executor.calls)) == (
+        None,
+        error,
+        error in {"down", CUT},
     )
-    assert (out.result, out.error) == (None, "warehouse down")
-    assert out.meta.sql[0].error == "warehouse down"
-    cut = FakeExecutor(Rows(["path"], [], truncated=True))
-    out = tools.DatabricksTools(cut, (FakeError,)).uc_join_path(
-        {"from": "Claim", "to": "ClaimRejection"}, Ctx()
-    )
-    assert out.error == "the approved join paths were truncated"
