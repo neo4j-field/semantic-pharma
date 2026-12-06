@@ -636,8 +636,15 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Keys:** After seq's READY, no key changes.
 - **seq's READY:** seq checked `run/` itself: `scored.yaml` hash, 90 unique ids, `holdout_sha256`, the draw groups, the 90 schema copies against the author files, and every fix. The ruling is `seq-b3-3.8-freeze-ready.md` in scratch, sha256 `4ec557e2d277bb68b8f05c8545f064c77941af61eae45e9e535c42c32f9ccea9`. B3-3 is done.
 
-### Task 4.1, pre-registration version 2.2. Sent to seq 2026-12-06.
+### Task 4.1, pre-registration version 2.2. seq READY 2026-12-06.
 
 - **What it adds:** A section "Decisions since the hold" with the one driver, the "pooled" reading, one go for both rounds, W's SQL, toq's two calls, the Sonnet extractor, the roles, the second miss, the open-gap bar, the Genie learning rule and the $60 cap. A subsection carries seq's four report rules: the Graph templates, the 7 G3 ids, the 4 repeated dev needs and the `w_answerable` prior. The Genie learning slot is filled with task 4.6's "no".
 - **Reasons:** The audit log entry of 2026-12-06T19:10Z gives each reason.
 - **Gate:** seq's review. 2.1 governs until seq finds 2.2 READY, which is also task 4.9.
+- **seq's READY:** seq found 2.2 READY at `5bd62582`, file sha256 `679eef6f`. That closes tasks 4.1 and 4.9. The review is `seq-b3-4.1-prereg-2.2-review.md` in scratch, sha256 `660fa05f356e721188f79e9b023758f57c5afb1b945a5c9fed3275c5ef7f327f`. seq checked the four report rules id for id, and found that all 6 days-of-supply pool questions state the window.
+- **seq's N1, a nit:** The pool slot should say the `run/` hash also covers `dev.yaml`. The value is right. The wording fix goes in with the hash commit, task A1c.
+
+### Plan review before the dry run. Sent to seq 2026-12-06.
+
+- **Plans:** `eval/plans/b3.yaml` at sha256 `2c48fcb0` and `eval/plans/b3-dry.yaml` at sha256 `3a620d69`, both unchanged since `e411c4f3`, as the user ruled.
+- **Load check:** A scratch script loads each plan as `pharma-bench run` does and prints counts only. `b3.yaml` names 90 unique ids, all in the frozen `scored.yaml`, equal to the set. `b3-dry.yaml` names `KQ01`, found in `dev.yaml`. Both run W, K, D and N, with caps of $78 and $5.
