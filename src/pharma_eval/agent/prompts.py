@@ -20,7 +20,7 @@ date in the metric specs.
 
 from __future__ import annotations
 
-from fnmatch import fnmatchcase
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
@@ -79,44 +79,33 @@ NEO4J_MEMORY_SENTENCE = (
 )
 
 KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
-# The knowledge items K leaves out, as <section>:<key> patterns. In B3 both layers
-# serve every item, so K leaves none out.
-KNOWLEDGE_OPEN_GAPS: frozenset[str] = frozenset()
 _HIDDEN_KEYS = ("implementation_note", "auditor_flags")
 
 
-def _open_gap(sections: tuple[str, ...], item: object, key: object = None) -> bool:
-    """An item's key is its first id, name or table field, or its key in a mapping."""
-    if isinstance(item, dict) and key is None:
-        key = next((item[k] for k in ("id", "name", "table") if k in item), None)
-    ids = [f"{s}:{key}" for s in sections if key is not None]
-    return any(fnmatchcase(i, p) for i in ids for p in KNOWLEDGE_OPEN_GAPS)
-
-
-def _served(value: object, sections: tuple[str, ...] = ()) -> object:
-    """The value less its hidden keys and the open-gap items of its sections."""
+def _served(value: object) -> object:
+    """The value less its hidden keys."""
     if isinstance(value, dict):
-        kept = {k: v for k, v in value.items() if not _open_gap(sections, v, k)}
-        return {k: _served(v) for k, v in kept.items() if k not in _HIDDEN_KEYS}
+        return {k: _served(v) for k, v in value.items() if k not in _HIDDEN_KEYS}
     if isinstance(value, list):
-        return [_served(v) for v in value if not _open_gap(sections, v)]
+        return [_served(v) for v in value]
     return value
 
 
 def _served_file(path: Path) -> str:
-    """The file as K sees it. An item's section is its top key or the file stem."""
+    """The file as K sees it."""
     data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
-    if isinstance(data, list):
-        served: object = _served(data, (path.stem,))
-    else:
-        served = {top: _served(v, (top, path.stem)) for top, v in data.items()}
+    served = _served(data)
     body = yaml.safe_dump(served, sort_keys=False, width=1 << 30, allow_unicode=True)
     return f"# {path.name}\n{body.rstrip()}"
 
 
 def knowledge_text(as_of: str = DEFAULT_AS_OF) -> str:
     """Every shared knowledge file, then every reference file, as K's prompt has it,
-    with the run's as-of date in the metric specs."""
+    with the run's as-of date in the metric specs.
+
+    Raises ``ValueError`` when ``as_of`` is not an ISO date.
+    """
+    date.fromisoformat(as_of)
     yaml_files = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
     reference = sorted(REPO_KNOWLEDGE_DIR.glob("reference/*.json"))
     text = "\n\n".join(map(_served_file, yaml_files + reference))

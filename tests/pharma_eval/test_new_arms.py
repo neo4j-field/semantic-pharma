@@ -23,7 +23,6 @@ from pharma_eval.agent.config import (
 from pharma_eval.agent.fakes import DryRunLLM, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.prompts import (
     FINAL_ANSWER,
-    KNOWLEDGE_OPEN_GAPS,
     knowledge_snapshot,
     knowledge_text,
     system_prompt,
@@ -67,7 +66,6 @@ def test_k_prompt_holds_only_the_served_knowledge() -> None:
     assert prompt.startswith(w_head) and prompt.endswith(FINAL_ANSWER)
     [note] = [p.implementation_note for p in kb.policies if p.implementation_note]
     assert all(s not in prompt for s in (note, "implementation_note", "auditor_flags"))
-    assert not KNOWLEDGE_OPEN_GAPS
     files = knowledge_text().split("\n\n# ")
     hay = "\n".join(_scalars([yaml.safe_load(f.partition("\n")[2]) for f in files]))
     assert knowledge_text() in prompt
