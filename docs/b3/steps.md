@@ -570,3 +570,14 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
   - `PQ42` `step_reject_pct`: abs 0.05 to abs 0.01
   - `PQ84` `not_covered_pct`: abs 0.05 to abs 0.02
 - **Checks:** Only those three files changed in the author folder. The in-place validator with `--rerun` passes all 150.
+
+### 3.5 Key checker run 8, Databricks, and run 9's cap (2026-12-06)
+
+- **Run:** Run 8 started 17:42Z and ended 17:57Z, rc 0, with no denials. It cost $4.82 against a $10 cap and took 14.9 min.
+- **Hash diff:** All of the checker's changes are under `key-checker/`. The keys are exactly the 30 Databricks ids, all new, each with run 8. SQL files exist only for those 30 ids. No `KQ` file and no inbox file changed. The only other changes are the three author files from the run 7 tolerance fixes, whose hashes match the fix's after hashes.
+- **Reads:** `reads.log` gained 51 lines from line 421, all in the checker's folder or the author view. The checker opened only the 30 Databricks inbox entries and `run-8.yaml`.
+- **Checks:** The validator on the checker's folder prints OK. No new SQL file names an open-gap table, and no key holds a `core.` form of one.
+- **Ambiguities:** 27 of the 30 keys record one or more.
+- **Spend:** B3-3 is at $39.83 of $60.
+- **Run 9 cap:** Per seq, the cap is $60 minus B3-3's spend, rounded down: $20.16.
+- **Run 9:** `run-9.yaml` lists the 30 Graph ids, sha256 `1df80e49`. All 30 entries were kept unchanged. Run 9 has the same prompt. The checker's `reads.log` starts at line 472.
