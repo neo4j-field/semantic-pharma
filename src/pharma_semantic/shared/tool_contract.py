@@ -22,6 +22,23 @@ INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
 
+D_TOOL_PREFIX = "uc_"
+PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
+    (D_TOOL_PREFIX, ""),
+    ("Unity Catalog object", "knowledge graph node"),
+    ("Unity Catalog function", "certified query"),
+    ("metric view", "metric"),
+)
+"""The contract's platform-term map, D term to N term. A mirrored pair's text must be
+equal once the D side's terms are swapped for these. A new row needs seq's check."""
+
+
+def to_n_terms(text: str) -> str:
+    """D side text with each platform term swapped for the N side's term."""
+    for d_term, n_term in PLATFORM_TERMS:
+        text = text.replace(d_term, n_term)
+    return text
+
 
 class Platform(StrEnum):
     DATABRICKS = "databricks"
