@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 B2_TEXT = "Which plant shipped most late orders to northern stores during fiscal 2025?"
 B2_OTHER = "Name the top payer for patient count."
 REWORDED ="Which plant shipped most delayed orders to northern stores in fiscal 2025?"
-RUN = "Region totals: which plant shipped most late orders, ranked by quarter and family?"
+RUN = "Totals: which plant shipped most late orders, ranked by quarter and family?"
 OTHER = "How many nurses joined each clinic since March?"
 DEV = "What share of revenue came from generic brands?"
 DECISION = "Which customers lose supply if vendor V-9 slips?"
@@ -90,8 +90,8 @@ ROWS = {
     "unrelated": ({"PQ01": OTHER}, [_near("PQ01", "KQ01", "0.000", 0)], []),
     "shared 6-word run": (
         {"PQ01": RUN},
-        [_near("PQ01", "b2:EQ01", "0.480", 1)],
-        ["flag PQ01 b2:EQ01 ratio 0.480 shingles 1"],
+        [_near("PQ01", "b2:EQ01", "0.500", 1)],
+        ["flag PQ01 b2:EQ01 ratio 0.500 shingles 1"],
     ),
     "decision copy": (
         {"PQ01": DECISION},
@@ -132,8 +132,8 @@ def test_signals_and_flags(
 
     got = similarity.main(["--questions", str(folder)])
 
-    out = capsys.readouterr().out
-    assert (got, out) == (int(bool(flags)), "\n".join([DEV_LINE, *lines, *flags]) + "\n")
+    out = "\n".join([DEV_LINE, *lines, *flags]) + "\n"
+    assert (got, capsys.readouterr().out) == (int(bool(flags)), out)
 
 
 def test_the_ratio_line_is_pinned() -> None:
