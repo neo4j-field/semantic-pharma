@@ -549,3 +549,15 @@ The driver drew one random order of `PQ01` to `PQ90` with `secrets` and gave eac
 - **Report:** Two disclosures are added to the plan: Graph per template with an effective count below 30, and `PQ21`.
 - **Step 3.7:** seq sees only pairs missing from the ruling list, and listed pairs where a question was reworded and the ratio rose by 0.05 or more.
 - **Spend:** No replacement run. The $7.44 spare stays as checker headroom. The key checker, step 3.5, may start.
+
+### 3.5 Key checker run 7, raw-schema (2026-12-06)
+
+- **Brief and inbox:** seq AGREE on `kq-key-7.md` at `d2ea5f51`, prompt `caa8beb2` and the blind inbox for all 90. The sealed hash list after the inbox write is `2cebad98`.
+- **Run:** Run 7 started 17:25Z and ended 17:41Z, rc 0. It cost $6.45 against a $10 cap and took 15.9 min.
+- **Denials:** There were two, Write and Bash. The Write was a placeholder file at the sealed folder's root, outside the checker's folder, so the guard denied it. Nothing outside `key-checker/` changed.
+- **Hash diff:** 98 lines, all under `key-checker/`. The keys are exactly the 30 raw-schema ids, all new, each with run 7. SQL files exist only for those 30 ids. No `KQ` key or SQL file and no inbox file changed.
+- **Reads:** `reads.log` gained 48 lines from line 373, all in the checker's folder or the author view. The checker opened only the 30 raw-schema inbox entries and `run-7.yaml`.
+- **Checks:** The validator on the checker's folder prints OK. No new SQL file names an open-gap table, and no key holds a `core.` form of one.
+- **Ambiguities:** 29 of the 30 keys record one or more. seq's key compare weighs them.
+- **Spend:** B3-3 is at $35.01 of $60.
+- **Run 8:** `run-8.yaml` lists the 30 Databricks ids, sha256 `f7cd57ec`. All 30 entries were kept unchanged. Run 8 started with the same prompt and a $10 cap. The checker's `reads.log` starts at line 421. Per seq, run 9's cap is $60 minus B3-3's spend after run 8, written here before launch.
