@@ -22,19 +22,17 @@ main_text:
 
 # Items a layer does not carry yet but could: an fnmatch pattern and a platform.
 # A pair that matches no missing item fails, so a fix removes its pairs.
-# Arm D's gaps come first. Lane B deletes this block when D serves them. The
-# join_paths pairs opened when arm D stopped holding Genie in B3. Of the join
-# paths, only the two listed below remain open.
+# dbx-layer-8 closed the two join_paths gaps: ref.join_paths holds every path.
 open_gaps:
-  # D's join_paths function holds both paths, but each description has an
-  # apostrophe. The function SQL escapes it as \', and d_hay decodes the
-  # literals of the 50_ load files only, so the raw 60_ text does not match.
-  - {pattern: "join_paths:Prescription to TherapeuticMarket", platform: databricks}
-  - {pattern: "join_paths:Supplier to finished goods (multi-level BOM)", platform: databricks}
-  # Each table has a curated description, which D's table doc uses in place
-  # of the warehouse comment, so the comment is not in D's store. N serves it
-  # through describe_object's warehouse_comment (P2), not through P1.
+  # Each table below has a curated description, so P1's shaping drops its
+  # warehouse comment on both arms. N serves the comment through P2's
+  # warehouse_comment. D's P2 has none yet (dbx-layer-10), and d_hay leaves out
+  # ref.catalog_tables, which D's agent reads only through P1.
+  # account: curated description; D's P2 has no warehouse_comment yet.
   - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}
+  # call_act: curated description; D's P2 has no warehouse_comment yet.
   - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: databricks}
+  # call_plan: curated description; D's P2 has no warehouse_comment yet.
   - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: databricks}
+  # territory: curated description; D's P2 has no warehouse_comment yet.
   - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: databricks}
