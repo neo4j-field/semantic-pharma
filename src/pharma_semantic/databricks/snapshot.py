@@ -64,18 +64,20 @@ def _recorded_sql(out: Path) -> dict[str, str]:
     ``deploy_plan.json``, which is git-ignored, so its SQL is not on disk."""
     recorded = json.loads((out / "snapshot.json").read_text(encoding="utf-8"))
     if missing := [p for p in SQL_PARTS if p not in recorded.get("parts", {})]:
-        raise ConfigError(
-            f"{out}: no deploy_plan.json, and snapshot.json records no {missing}"
-        )
+        raise ConfigError(f"{out}/snapshot.json records no SQL parts {missing}")
     return {part: recorded["parts"][part] for part in SQL_PARTS}
 
 
 def snapshot_dir(out: Path, serialized_space: Path | None = None) -> dict[str, Any]:
-    """Recompute the snapshot from a compiled directory.
+    """The snapshot of a compiled directory.
 
-    With ``serialized_space`` the Genie part is hashed from that file instead,
-    for example a ``serialized_space`` exported from a live space. The SQL
-    parts come from ``deploy_plan.json``, or without it from ``snapshot.json``.
+    The Genie, UC metadata and metric view parts are hashed from the compiled
+    files. With ``serialized_space`` the Genie part is hashed from that file
+    instead, for example a ``serialized_space`` exported from a live space.
+    The SQL parts are hashed from ``deploy_plan.json``. Without a plan they are
+    copied from ``snapshot.json``, not recomputed. With both, a plan whose SQL
+    parts differ from the record is stale and raises [dbx-layer-10 review
+    SHOULD 1].
     """
     space_path = serialized_space or out / "genie" / "serialized_space.json"
     text = space_path.read_text(encoding="utf-8")
@@ -91,6 +93,10 @@ def snapshot_dir(out: Path, serialized_space: Path | None = None) -> dict[str, A
     if plan.is_file():
         steps = json.loads(plan.read_text(encoding="utf-8"))["steps"]
         sql = sql_parts((s["section"], s["sql"]) for s in steps if s["kind"] == "sql")
+        if (out / "snapshot.json").is_file() and sql != _recorded_sql(out):
+            raise ConfigError(
+                f"{plan} is stale: its SQL parts differ from snapshot.json"
+            )
     else:
         sql = _recorded_sql(out)
     return layer_snapshot(space, uc, views, sql)
