@@ -1407,3 +1407,14 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The R4 --databricks-only step:** Its log line records the snapshot the deploy prints. If that is not 571d233f, the run stops before R5. The grants have already run by then, and they are idempotent and touch the semantic catalog only.
   - **Before R5 and the batch:** data/semantic/databricks/snapshot.json must read 571d233f.
   - **What R3 still waits on:** the arm-runtime-inputs merge and the full gates on the final tip.
+- **arm-runtime-inputs merged, 2026-12-07:** b3 0c899fc0 from tip 00dffd35, CI 47786776744 green. The touched tests ran: 21 passed. mypy (423 files), ruff and the format check are clean.
+  - **Review:** lane E READY, 0 MUST, 0 SHOULD, 1 NIT. The review file sha256 is ab188d12…. seq agrees and recomputed the value from git objects.
+  - **RUNTIME_LAYER:** fd023b1b…5996 over 37 files. It is provisional until the R6 plan files are frozen, G's plan included.
+  - **Pins:** eval/config/*.yaml, eval/config/*/harness.yaml and eval/plans/b3.yaml for every arm. D adds certified/*.sql and databricks/governance/*.sql. N adds certified/*.sql and neo4j/*.cypher. eval/config/batches/ stays out, because it is kit config.
+  - **Mutants:** 11 of 11 killed by the builder and 13 of 14 by the reviewer. A one-byte change to eval/config/sonnet/harness.yaml, the harness b3.yaml names, fails the RUNTIME_LAYER pin [seq]. Switching the trace back to the default harness fails all 5 arm traces.
+  - **Parked NIT-2:** No assert checks that D's trace reads 40_governance.sql. The glob still pins the file.
+  - **D inputs:** unchanged since 399ab784. Only tests changed, so the 571d233f condition and the R3 group hashes hold.
+  - **R6 checks [seq]:**
+    - The trace runs against the final plan files, G's included.
+    - G's draw: the steps line names the draw script's sha256, the script reads ids and skill groups only, and the seed is fixed before the draw. seq rechecks the 30 ids, 10 per group.
+    - Pre-registration 3 records the plan files' sha256 values and G's seed beside RUNTIME_LAYER. The batch cap comes from the user's go after the dry run, not from the old $78.
