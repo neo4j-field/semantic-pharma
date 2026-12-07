@@ -117,6 +117,28 @@ def configure_neo(
     _neo_tools = plain | tools.warehouse_registry()
 
 
+_NAME_INPUTS: dict[str, tuple[str, ...]] = {
+    "check_policy": ("tables",),
+    "join_path": ("from", "to"),
+    "describe_object": ("object",),
+}
+"""The N inputs that hold a catalog name, which the graph knows by its logical
+name [arms-wire rule 5]."""
+
+
+def _logical_input(
+    name: str, tool_input: dict[str, Any], names: ResourceNames
+) -> dict[str, Any]:
+    out = dict(tool_input)
+    for key in _NAME_INPUTS.get(name, ()):
+        value = out.get(key)
+        if isinstance(value, str):
+            out[key] = names.logical(value)
+        elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+            out[key] = [names.logical(v) for v in value]
+    return out
+
+
 def neo_tool(name: str) -> ToolHandler:
     """The py: factory for an arm N tool in eval/config/arms.yaml."""
 
@@ -128,13 +150,7 @@ def neo_tool(name: str) -> ToolHandler:
         if name not in _neo_tools:
             return ToolResult(result=None, error=f"{name}: no arm N tool by that name")
         names = ResourceNames.from_env()
-        tables = tool_input.get("tables")
-        if (
-            name == "check_policy"
-            and isinstance(tables, list)
-            and all(isinstance(table, str) for table in tables)
-        ):
-            tool_input = {**tool_input, "tables": [names.logical(t) for t in tables]}
+        tool_input = _logical_input(name, tool_input, names)
         try:
             result = _neo_tools[name](tool_input, ctx)
             if names.catalog_settings() != DEFAULT_NAMES.catalog_settings():

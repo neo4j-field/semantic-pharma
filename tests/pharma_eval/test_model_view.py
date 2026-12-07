@@ -7,33 +7,40 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from neo4j.exceptions import Neo4jError
 
-from pharma_eval.agent import arm_adapters, loop
+from pharma_eval.agent import arm_adapters, cli, loop
+from pharma_eval.agent.arm_tools import STUB_ERROR
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import Principal, load_arms_config
+from pharma_eval.agent.config import HarnessConfig, Principal, load_arms_config
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
+from pharma_eval.agent.plan import Plan
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Arm, Role
 from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
 
 ARMS = load_arms_config(Path(__file__).resolve().parents[2] / "eval/config/arms.yaml")
 PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
 CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
 SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
-UNREACHED = ("no arm N tool by that name", "no warehouse runner is configured")
-"""Errors of an N call that never reached its handler or the warehouse [S1]."""
+# Rule 4 [arms-wire S1, arms-wire-2 N1]: a tool did not reach its handler when its
+# error is neo_tool's "no arm N tool by that name", a "no ... is configured" seam,
+# the registry's "unknown tool", or an impl: stub tool's STUB_ERROR.
+UNREACHED = ("tool by that name", "is configured", "unknown tool", STUB_ERROR)
 
 
 class NoGraph:
@@ -83,6 +90,45 @@ def _no_shown(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _unreached(registries: dict[Arm, ToolRegistry]) -> list[str]:
+    """Each offered tool whose call never reached a working handler."""
+    out = []
+    for arm, registry in registries.items():
+        for d in registry.definitions():
+            name = str(d["name"])
+            sample = _sample(d["input_schema"])
+            tool_input = {"sql": "SELECT 1"} if name == "run_sql" else sample
+            error = registry.dispatch(name, tool_input, CTX).error or ""
+            if any(text in error for text in UNREACHED):
+                out.append(f"{arm.value} {name}: {error}")
+    return out
+
+
+def test_every_offered_tool_reaches_its_handler(backend: FakeSqlBackend) -> None:
+    """arms-wire-2 rule 4 [seq M1]: every arm's model-facing tools run on a fake
+    runner; N and D offer the contract's columns, P1 to P8; G offers genie_ask."""
+    registries = _registry(backend, list(ARMS))
+    assert set(registries) == set(Arm)
+    assert _unreached(registries) == []
+    names = {arm: set(registry.specs) for arm, registry in registries.items()}
+    base = names[Arm.WAREHOUSE]
+    assert sorted(TOOL_PAIRS) == [f"P{i}" for i in range(1, 9)]
+    assert names[Arm.NEO4J] == base | {p.n_tool for p in TOOL_PAIRS.values()}
+    assert names[Arm.DATABRICKS] == base | {p.d_tool for p in TOOL_PAIRS.values()}
+    assert names[Arm.GENIE] == {"genie_ask"}
+
+
+def test_a_removed_handler_is_caught(
+    backend: FakeSqlBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 4's check fails when one offered tool has no handler."""
+    tools = dict(arm_adapters._neo_tools or {})
+    del tools["query_metric"]
+    monkeypatch.setattr(arm_adapters, "_neo_tools", tools)
+    unreached = _unreached(_registry(backend, [Arm.NEO4J]))
+    assert unreached == ["N query_metric: query_metric: no arm N tool by that name"]
+
+
 def test_n_reference_on_a_warehouse_set_reaches_the_runner(
     backend: FakeSqlBackend,
 ) -> None:
@@ -93,6 +139,51 @@ def test_n_reference_on_a_warehouse_set_reaches_the_runner(
     assert out.error is None
     assert [name for name, _ in backend.calls] == [PRINCIPAL.name]
     assert [s.principal for s in out.meta.sql] == [PRINCIPAL.name]
+
+
+def test_open_runner_gives_n_the_run_warehouse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 4 (d) [seq M1]: the real open_runner hands neo_graph a warehouse on its
+    own dbx backend, and N's get_reference reaches it as the principal. Each
+    databricks_backend call makes a new backend, so a second one fails [review S1]."""
+    made: list[FakeSqlBackend] = []
+
+    def new_backend(endpoint: object) -> FakeSqlBackend:
+        made.append(FakeSqlBackend(Platform.DATABRICKS, lambda _: QueryResult([], [])))
+        return made[-1]
+
+    seen: list[Warehouse | None] = []
+
+    @contextmanager
+    def graph(
+        _: object, as_of: date | None, wh: Warehouse | None = None
+    ) -> Iterator[None]:
+        seen.append(wh)
+        arm_adapters.configure_neo(NoGraph(), as_of, wh)
+        yield
+        arm_adapters.configure_neo(None)
+
+    stubs: dict[str, Any] = {
+        "require_environment": lambda *a: None,
+        "require_env": lambda name: "space",
+        "check_manifest": lambda *a, **k: "hash",
+        "resolve_application_ids": lambda p, roles: p,
+        "databricks_backend": new_backend,
+        "model_client": lambda *a, **k: None,
+        "neo4j_settings": lambda: None,
+        "neo_graph": graph,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(cli, name, stub)
+    monkeypatch.setattr(HarnessConfig, "databricks_endpoint", lambda self: None)
+    plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
+    with cli.open_runner(plan, [Arm.NEO4J], [], "") as runner:
+        assert len(seen) == 1 and seen[0] is not None
+        n = runner.registries[Arm.NEO4J]
+        out = n.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
+    assert out.error is None
+    assert [name for name, _ in made[0].calls] == [PRINCIPAL.name]
 
 
 def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:
