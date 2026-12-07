@@ -943,3 +943,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Ruling:** The cap is 730, and lane B pushes `e8f14883` as it is. Denser code would be harder to review, and a split would move the tests away from the code they check. The reviewer gets a longer round. 177 of the lines are removals.
   - **Refused commands:** The guard refused one heredoc as too complex. Lane B wrote the scratch script with the Write tool instead. That is a change of form, not a way around a content rule.
 - **dbx-layer-9 scope fence:** The fast check failed the scope fence, because `dbx-layer-9.md` named its paths in prose and had no `paths` block. The driver added the block: `dbx-layer-8.md`'s list plus `test_arm_neutral_text.py`. Lane B's own check of the fence against that list found 0 failures.
+- **Lane B dbx-layer-9 review:** The verdict was DISAGREE, with 3 MUST, 1 SHOULD and 6 NITs, review sha256 `d9ca2e9e`. The offline equality with N holds: 40 of 49 mutants fail the tests, and 4 of the 9 survivors change nothing on today's data.
+  - **MUST 1:** `context_store` throws `UnboundLocalError` on a truncated result, because the walrus binding is skipped. No test covers either error branch.
+  - **MUST 2:** Spark's `to_json` drops null fields by default, and DuckDB keeps them. Live, every P1 call would raise `KeyError` on a field such as `federated_namespace`.
+  - **MUST 3:** The role principals have no SELECT on `ref` or `memory`, so a live P1 call would fail with a permission error.
+  - **SHOULD 1:** No test question reaches a column that only a policy restricts.
+  - **Ruling, on this branch:** Fix MUST 1, MUST 2, SHOULD 1 and NIT 3, the dead code. MUST 2 fills each row from its column list in code, with a test that drops nulls as Spark does and still equals N. The cap goes to 850, because these are fixes to the code under review.
+  - **Ruling, MUST 3:** It goes to `dbx-layer-9b`. P1 reads the store through one compiled `tools` table function with its owner's rights, as `uc_join_path` reads `join_paths`. There is no grant change, because grants are a governance change that needs the user. `run_sql` must refuse the function. Until `9b` merges, D's P1 cannot run live, so R4 and R5 wait for it.
+  - **The rest:** NIT 6 is noted: arm T's text still names `objects`, and arm T leaves in `arms-wire`. NITs 1, 2, 4 and 5 are Later.

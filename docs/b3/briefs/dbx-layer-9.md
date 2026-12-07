@@ -55,4 +55,4 @@ tests/pharma_semantic_shared/
 tests/pharma_semantic_databricks/test_arm_neutral_text.py
 ```
 
-The paths are those of `dbx-layer-8.md`, plus the arm-neutral test. Stop and report if the diff passes 730 changed lines (raised from 400, then 600, by the driver's rulings in `docs/b3/steps.md`, "dbx-layer-9 stop" and "dbx-layer-9 second stop"), or if any knowledge item P1 must serve has no row in D's store.
+The paths are those of `dbx-layer-8.md`, plus the arm-neutral test. Stop and report if the diff passes 850 changed lines (raised from 400, then 600, then 730, by the driver's rulings in `docs/b3/steps.md`, "dbx-layer-9 stop", "dbx-layer-9 second stop" and "dbx-layer-9 review"), or if any knowledge item P1 must serve has no row in D's store.
