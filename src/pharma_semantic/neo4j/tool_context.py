@@ -7,6 +7,7 @@ from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
 from pharma_semantic.shared.concept_match import ConceptTerms
+from pharma_semantic.shared.decision_match import PriorDecision, related_decisions
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
     metric_guidance,
@@ -15,7 +16,6 @@ from pharma_semantic.shared.knowledge import (
 from pharma_settings.resources import ResourceNames
 
 CONTEXT_LIMIT = 8
-DECISION_LIMIT = 3
 NAME_SCORE = 3.0
 MIN_OVERLAP = 0.5
 
@@ -204,11 +204,19 @@ def keyed(item: Row, field: str, name: str = "name") -> dict[str, Any]:
     return {**item, "key": f"{field}:{item[name]}"}
 
 
+UNRATIFIED_FIELDS = ("name", "description", "status", "ratified_by", "variant_of")
+"""All an unratified metric's P1 entry holds besides its guidance and key: no
+expression, measure, source table, filter or SQL (revision 3.5)."""
+
+
 def guided(metric: Row) -> dict[str, Any]:
     """The metric row with its guidance: None when it is ratified, else the
-    instruction to refuse it and use the metric it is a variant of."""
+    instruction to refuse it and use the metric it is a variant of. An
+    unratified metric keeps only ``UNRATIFIED_FIELDS``."""
     variant_of = ", ".join(metric["variant_of"]) or None
     guidance = metric_guidance(metric["status"], variant_of)
+    if metric["status"] != RATIFIED:
+        metric = {k: metric[k] for k in UNRATIFIED_FIELDS}
     return keyed({**metric, "guidance": guidance}, "metrics")
 
 
@@ -235,12 +243,15 @@ def platform_entry(row: Row) -> dict[str, Any]:
 
 def context_table(row: Row) -> dict[str, Any]:
     """The described table with its keys: ``table_descriptions`` when it has
-    a curated description, ``table_status`` when its status is not ratified."""
+    a curated description, ``table_status`` when the status knowledge has an
+    entry for it, whatever the status says (round 3 review NIT 2)."""
     table = row["table"]
     keys = [f"table_descriptions:{table}"] if row.get("description") else []
-    if row.get("status") not in (None, RATIFIED):
+    if row.get("status_listed"):
         keys.append(f"table_status:{table}")
-    return described(row) | {"keys": keys}
+    out = described(row)
+    out.pop("status_listed", None)
+    return out | {"keys": keys}
 
 
 def knowledge_keys(result: dict[str, Any]) -> list[str]:
@@ -310,56 +321,33 @@ def context_policies(
     return out
 
 
-def _decision_terms(text: str, prefixes: set[str]) -> set[str]:
-    """Content words, plus whole ids such as ``s-104`` whose prefix is known."""
-    ids = {
-        m.group(0).lower()
-        for m in ID_PATTERN.finditer(text)
-        if m.group(1).upper() in prefixes
-    }
-    return _content(_words(text)) | ids
-
-
-def rank_decisions(
+def prior_decisions(
     text: str, prefixes: set[str], artifacts: set[str], decisions: list[Row]
 ) -> list[dict[str, Any]]:
-    """The prior decisions related to a question, best first, at most
-    ``DECISION_LIMIT``.
-
-    A decision is related when its question shares two terms with this one, or
-    one term and an artifact it used with the context. Shared artifacts and
-    shared terms each count one toward the rank.
-    """
-    asked = _decision_terms(text, prefixes)
-    known = {p.upper() for p in prefixes}
-    ranked = []
-    for d in decisions:
-        shared_terms = asked & _decision_terms(d["question"], known)
-        shared_artifacts = sorted(artifacts & set(d["used"]))
-        if len(shared_terms) < 2 and not (shared_terms and shared_artifacts):
-            continue
-        score = len(shared_terms) + len(shared_artifacts)
-        ranked.append(
-            (
-                -score,
-                d["id"],
-                {
-                    "key": f"prior_decisions:{d['id']}",
-                    "id": d["id"],
-                    "question": d["question"],
-                    "answer": d["answer"],
-                    "role": d["role"],
-                    # Neo4j and Python dates print as ISO text.
-                    "when": None if d["when"] is None else str(d["when"]),
-                    "artifacts_used": d["used"],
-                    "shared_artifacts": shared_artifacts,
-                    "sql": d["sql"],
-                },
-            )
-        )
-    return [entry for _, _, entry in sorted(ranked, key=lambda r: r[:2])][
-        :DECISION_LIMIT
+    """The prior decisions the shared rule relates to a question, best first,
+    each from its graph row (brief p1-decisions)."""
+    rows = {d["id"]: d for d in decisions}
+    shared = [
+        PriorDecision(d["id"], d["question"], tuple(d["used"])) for d in decisions
     ]
+    out = []
+    for r in related_decisions(text, prefixes, artifacts, shared):
+        d = rows[r.id]
+        out.append(
+            {
+                "key": f"prior_decisions:{r.id}",
+                "id": r.id,
+                "question": d["question"],
+                "answer": d["answer"],
+                "role": d["role"],
+                # Neo4j and Python dates print as ISO text.
+                "when": None if d["when"] is None else str(d["when"]),
+                "artifacts_used": d["used"],
+                "shared_artifacts": list(r.shared_artifacts),
+                "sql": d["sql"],
+            }
+        )
+    return out
 
 
 def described(row: Row) -> dict[str, Any]:

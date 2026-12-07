@@ -8,6 +8,7 @@ as a named parameter, never into the SQL text.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -140,10 +141,56 @@ def test_a_value_never_enters_the_sql_text() -> None:
     assert runner.parameters == [{"f0": values[0], "f1": values[1], "f2": values[2]}]
 
 
-def test_a_number_value_goes_as_text() -> None:
+@pytest.mark.parametrize("value", [7, -3, 10**20, 1.5, 1e16, -0.0, float("inf")])
+def test_a_number_value_goes_as_its_json_text(value: float) -> None:
+    """Revision 3.4: every value binds as a STRING parameter, and a number's
+    text is ``json.dumps``, so both sides send the same text."""
     runner = FakeRunner()
-    call(args(filters=[{"column": "supplier", "op": "!=", "value": 7}]), runner)
-    assert runner.parameters == [{"f0": "7"}]
+    out, _ = call(
+        args(filters=[{"column": "supplier", "op": "!=", "value": value}]), runner
+    )
+    assert out.error is None
+    assert runner.parameters == [{"f0": json.dumps(value)}]
+
+
+def test_an_empty_filter_column_runs_no_sql_and_says_so() -> None:
+    """Round 2 review NIT 1: an empty column is not declared, and the error
+    names it as empty."""
+    runner = FakeRunner()
+    out, _ = call(args(filters=[{"column": "", "op": "=", "value": "S1"}]), runner)
+    assert runner.calls == []
+    assert out.error == (
+        "late_ship_rate does not declare an empty name; its dimensions are: "
+        "supplier, order_month"
+    )
+
+
+def test_a_dimension_named_twice_groups_once() -> None:
+    """Round 2 review NIT 1, revision 3.3: a repeat counts once."""
+    runner = FakeRunner()
+    call(args(dimensions=["supplier", "supplier"]), runner, SPEC | {"filter": None})
+    sql = runner.calls[0][0]
+    assert sql.split("\n", 1)[0] == (
+        "SELECT supplier_nm AS `supplier`, AVG(late) AS `late_ship_rate`"
+    )
+    assert sql.endswith("\nGROUP BY supplier_nm\nORDER BY `supplier`")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"metric": "LATE_SHIP_RATE"},
+        {"dimensions": ["Supplier"]},
+        {"filters": [{"column": "SUPPLIER", "op": "=", "value": "S1"}]},
+    ],
+)
+def test_metric_and_dimension_names_match_with_case(extra: dict[str, Any]) -> None:
+    """Revision 3.4: P3 names match with case, so a case-only difference is an
+    error and runs no SQL. The metric name reaches the graph as given."""
+    runner = FakeRunner()
+    out, graph = call(args(**extra), runner)
+    assert out.result is None and out.error and runner.calls == []
+    assert graph.calls[-1][1]["metricName"] == args(**extra)["metric"]
 
 
 @pytest.mark.parametrize(

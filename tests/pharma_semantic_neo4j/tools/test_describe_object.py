@@ -8,11 +8,23 @@ parameters from the shared input schema (revision 3.1).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.tags_constraints import (
+    CERTIFICATION_TAG,
+    CERTIFIED,
+    ColumnTag,
+    ForeignKey,
+    Tag,
+    TagsAndConstraints,
+    UnknownNameError,
+    tags_and_constraints,
+)
 from pharma_semantic.shared.tool_contract import ToolResult
 
 from ..conftest import FakeGraph
@@ -75,11 +87,17 @@ def want(
     } | facts
 
 
+NO_FACTS = TagsAndConstraints((), (), (), ())
+
+
 def describe(
-    rows: list[dict[str, Any]], obj: object = "x"
+    rows: list[dict[str, Any]],
+    obj: object = "x",
+    tags_of: Callable[[str], TagsAndConstraints] | None = lambda _: NO_FACTS,
 ) -> tuple[ToolResult, FakeGraph]:
+    """``tags_of`` None reads the shared knowledge, as a run does."""
     graph = FakeGraph({"describe_object": rows})
-    return NeoTools(graph).describe_object({"object": obj}), graph
+    return NeoTools(graph, tags_of=tags_of).describe_object({"object": obj}), graph
 
 
 def test_a_table_gives_its_comment_and_columns_in_order() -> None:
@@ -201,6 +219,90 @@ def test_bad_input_is_an_error(args: dict[str, Any]) -> None:
     out = NeoTools(graph).describe_object(args)
     assert out.result is None and out.error
     assert graph.calls == []
+
+
+POLICY = "pharma_policy_pol_phi_02"
+FACTS = TagsAndConstraints(
+    tags=(Tag(POLICY, "mask"), Tag(CERTIFICATION_TAG, CERTIFIED)),
+    column_tags=(ColumnTag("site", POLICY, "mask"),),
+    primary_key=("id",),
+    foreign_keys=(ForeignKey("site", "cat.s.sites"),),
+)
+
+
+def recorder(
+    facts: TagsAndConstraints,
+) -> tuple[list[str], Callable[[str], TagsAndConstraints]]:
+    """A ``tags_of`` that gives ``facts`` and records each name it is asked."""
+    asked: list[str] = []
+
+    def tags_of(name: str) -> TagsAndConstraints:
+        asked.append(name)
+        return facts
+
+    return asked, tags_of
+
+
+def test_a_table_gives_the_shared_tags_and_constraints_of_its_exact_name() -> None:
+    """Contract 3.1, "P2 tags and constraints": the case-free lookup finds the
+    knowledge name, and the shared function gets that exact name."""
+    asked, tags_of = recorder(FACTS)
+    out, _ = describe([TABLE], "CAT.S.ORDERS", tags_of)
+    result = ok(out)
+    assert asked == ["cat.s.orders"]
+    assert result["tags"] == {POLICY: "mask", CERTIFICATION_TAG: CERTIFIED}
+    assert [c["tags"] for c in result["columns"]] == [{}, {POLICY: "mask"}, {}, {}]
+    assert result["constraints"] == [
+        {"type": "PRIMARY KEY", "columns": ["id"], "references": None},
+        {"type": "FOREIGN KEY", "columns": ["site"], "references": "cat.s.sites"},
+    ]
+
+
+def test_a_metric_gives_its_shared_tags_and_a_certified_query_none() -> None:
+    tag = Tag(CERTIFICATION_TAG, CERTIFIED)
+    asked, tags_of = recorder(TagsAndConstraints((tag,), (), (), ()))
+    out, _ = describe([METRIC], "On_Time_Rate", tags_of)
+    assert (ok(out)["tags"], ok(out)["constraints"]) == ({tag.key: tag.value}, [])
+    out, _ = describe([QUERY], "shortest_bom_path", tags_of)
+    assert (ok(out)["tags"], ok(out)["constraints"]) == ({}, [])
+    assert asked == ["on_time_rate"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "pharma_demo.core.prescriber",
+        "pharma_demo.raw_3p.pathpt_lvl",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+    ],
+)
+def test_a_run_reads_the_shared_function_over_the_shared_knowledge(name: str) -> None:
+    """Without ``tags_of``, N calls ``tags_and_constraints`` over the shared
+    knowledge. Under D's rule only Databricks tables have keys, so a SAP table
+    has no primary key."""
+    row = TABLE | {"name": name, "columns": [column("pat_key")]}
+    result = ok(describe([row], name.upper(), None)[0])
+    want_facts = tags_and_constraints(load_knowledge(), name)
+    assert result["tags"] == {t.key: t.value for t in want_facts.tags}
+    assert result["columns"][0]["tags"] == {
+        c.key: c.value for c in want_facts.column_tags if c.column == "pat_key"
+    }
+    pk = list(want_facts.primary_key)
+    assert result["constraints"] == [
+        *([{"type": "PRIMARY KEY", "columns": pk, "references": None}] if pk else []),
+        *(
+            {"type": "FOREIGN KEY", "columns": [f.column], "references": f.references}
+            for f in want_facts.foreign_keys
+        ),
+    ]
+    assert bool(pk) == (name == "pharma_demo.core.prescriber")
+
+
+def test_a_graph_name_that_is_no_knowledge_name_raises() -> None:
+    """A failed read raises: a table the shared knowledge does not hold is an
+    error, never empty tags."""
+    with pytest.raises(UnknownNameError, match=r"'cat\.s\.orders'"):
+        describe([TABLE], "cat.s.orders", None)
 
 
 def test_registered() -> None:

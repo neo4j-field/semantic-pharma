@@ -845,3 +845,17 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Scratchpad disclosure:** The lane B reviewer listed the driver's session scratchpad while cleaning up. It opened no file and repeated no name. `redesign-common.md` now forbids listing that folder.
 - **Lane B round 3 stop:** `op/b3-dbx-layer-3` is pushed at `cbc8e31d`, with 540 changed lines, most of them deletions. It builds item 1: D's metric views compile from the shared `metric_specs.yaml`, D's spec copy is deleted, and the committed compile matches a fresh compile. CI passed all test shards and failed only the waived test ratio. Items 2, 4 and 5 move to `dbx-layer-4`. Item 3, the table status key, is a P1 knowledge key, so it moves to the branch that builds P1. The lane B reviewer reviews round 3.
 - **Later list:** `ci_wait.py`'s merge check flags a `git merge b3` that a brief orders.
+- **Lane C round 4 and p1-decisions merged:** b3 `61f6f2a2` merges `op/b3-neo-layer-4` at `a460b7ae`, and `832dc510` merges `op/b3-p1-decisions` at `1a57e37c`. Both reviews found no MUST and no SHOULD. The neo-layer-4 review, with its recheck, is at `e84e0553…`, and the p1-decisions review is at `76612400…`. A probe ran the old and new decision rule on 20,000 random cases and got the same output on all of them. 454 related tests pass, and full mypy is clean on 399 files. On CI, neo-layer-4 failed only the line budget and the test ratio, and p1-decisions failed only the line budget, all waived. Rulings:
+  - **Recheck NIT 4 and NIT 5:** Both go to `neo-layer-5` as rules 5 and 6. The graph must be reloaded so it serves `table_status` keys. That happens at R4, which is already on the Later list.
+  - **p1-decisions NIT 1, the prefix case:** All 11 knowledge prefixes are upper case today, so this has no effect yet. It goes on the Later list.
+  - **p1-decisions NIT 2, the private `_words` import, and NIT 3, the lowercase-id test:** Both go on the Later list.
+  - lane C builds `neo-layer-5` next. lane B's P1 branch calls `related_decisions` from b3.
+- **Lane B round 3 merged:** b3 `eae2178b` merges `op/b3-dbx-layer-3` at `cbc8e31d`. The review at `7a2dfd65…` says AGREE, with 3 NIT. D compiles only from the shared specs, the committed compile is unchanged, and tests come first. 357 related tests pass, and full mypy is clean on 399 files. Rulings:
+  - **NIT 1, stale ignores:** The ignores in `pyproject.toml` for D's `metric_specs.py` and `metric_views.py` go on the Later list.
+  - **NIT 2 and NIT 3:** Both go to `dbx-layer-4` as items 4 and 5.
+- **D's P3 description:** The addendum to the `dbx-layer-2` review is at `6e544c19…`. Its check:
+  - **N has no `query_metric` description:** N does not have one yet, so lane E writes the pair in `tool_contract.py` from the addendum's mapped text.
+  - **D1:** Lane E drops "from its metric view".
+  - **D2:** Lane E adds "Each value is a string or a number, and is passed as a string parameter."
+  - **D3:** Lane E adds that the metric is the last column and that a repeated dimension counts once.
+  - **Pass:** The term map and the banned words pass.

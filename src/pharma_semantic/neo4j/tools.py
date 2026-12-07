@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from typing import Any
 
 from neo4j.exceptions import Neo4jError
@@ -37,7 +38,13 @@ from pharma_semantic.neo4j.graph import Graph, Row
 from pharma_semantic.shared.concept_match import match_concepts
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
+    KnowledgeBase,
+    load_knowledge,
     unknown_role_error,
+)
+from pharma_semantic.shared.tags_constraints import (
+    TagsAndConstraints,
+    tags_and_constraints,
 )
 from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
@@ -58,7 +65,7 @@ from .tool_context import (
     keyed,
     knowledge_keys,
     platform_entry,
-    rank_decisions,
+    prior_decisions,
 )
 from .tool_describe import TYPES, object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
@@ -81,6 +88,17 @@ ENDS = ("from", "to")
 
 class ToolInputError(ValueError):
     """The tool input is missing a field or has the wrong type."""
+
+
+@cache
+def _shared_knowledge() -> KnowledgeBase:
+    return load_knowledge()
+
+
+def shared_tags(name: str) -> TagsAndConstraints:
+    """P2's tags and constraints of ``name`` over the shared knowledge. A name
+    the knowledge does not hold raises ``UnknownNameError``."""
+    return tags_and_constraints(_shared_knowledge(), name)
 
 
 @dataclass(frozen=True)
@@ -136,10 +154,12 @@ class NeoTools:
         graph: Graph,
         as_of: date | None = None,
         warehouse: Warehouse | None = None,
+        tags_of: Callable[[str], TagsAndConstraints] | None = None,
     ) -> None:
         self._graph = graph
         self._as_of = as_of
         self._warehouse = warehouse
+        self._tags_of = tags_of or shared_tags
 
     def registry(self) -> dict[str, Tool]:
         return {
@@ -244,7 +264,7 @@ class NeoTools:
             "data_products": products,
             "tables": tables,
             "policies": context_policies(self._read("policy_rules"), tables, role),
-            "prior_decisions": rank_decisions(
+            "prior_decisions": prior_decisions(
                 text, prefixes, artifacts, self._read("context_decisions")
             ),
             "certified_queries": [keyed(q, "certified_queries") for q in certified],
@@ -359,11 +379,14 @@ class NeoTools:
         if not (obj := obj.strip(INPUT_WHITESPACE)):
             raise ToolInputError("missing required input 'object'")
         rows = self._read("describe_object", objectName=obj, ratified=RATIFIED)
-        row = rows[0] if rows else None
-        inputs: tuple[Input, ...] = ()
-        if row is not None and TYPES[row["rank"]] == "CERTIFIED_QUERY":
-            inputs = schema_inputs(row["name"])
-        return object_description(obj, row, inputs)
+        if not rows:
+            return object_description(obj, None)
+        row = rows[0]
+        if TYPES[row["rank"]] == "CERTIFIED_QUERY":
+            return object_description(obj, row, schema_inputs(row["name"]))
+        # Contract 3.1: the shared tags and constraints of the exact knowledge
+        # name the case-free lookup found.
+        return object_description(obj, row, facts=self._tags_of(row["name"]))
 
     # ------------------------------------------------------------ certified queries
 

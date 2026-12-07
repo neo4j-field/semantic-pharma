@@ -7,12 +7,15 @@ asked dimensions and the measure over the source, keeps the rows that the
 spec's filter and the caller's filters keep, and groups and orders by the asked
 dimensions. A caller may group or filter by declared dimensions only.
 
-Each filter value goes to the runner as a named parameter, as text, and never
-into the SQL text, the binding rule of contract revision 3.1 for P5 and P6.
+Each filter value goes to the runner as a named STRING parameter, a number as
+its ``json.dumps`` text (revision 3.4), and never into the SQL text, the binding
+rule of contract revision 3.1 for P5 and P6. Metric and dimension names match
+with case.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -66,8 +69,9 @@ def metric_sql(spec: Row, args: MetricArgs) -> tuple[str, dict[str, str | None]]
     asked = list(dict.fromkeys(args.dimensions or ()))
     filters = args.filters or []
     if bad := [n for n in [*asked, *(f.column for f in filters)] if n not in declared]:
+        named = (n or "an empty name" for n in dict.fromkeys(bad))
         raise MetricInputError(
-            f"{spec['name']} does not declare {', '.join(dict.fromkeys(bad))}; "
+            f"{spec['name']} does not declare {', '.join(named)}; "
             f"its dimensions are: {', '.join(declared)}"
         )
     select = [f"{declared[n]} AS `{n}`" for n in asked]
@@ -80,4 +84,10 @@ def metric_sql(spec: Row, args: MetricArgs) -> tuple[str, dict[str, str | None]]
     if asked:
         lines.append("GROUP BY " + ", ".join(declared[n] for n in asked))
         lines.append("ORDER BY " + ", ".join(f"`{n}`" for n in asked))
-    return "\n".join(lines), {f"f{i}": str(f.value) for i, f in enumerate(filters)}
+    return "\n".join(lines), {f"f{i}": _text(f.value) for i, f in enumerate(filters)}
+
+
+def _text(value: str | int | float) -> str:
+    """A filter value as its STRING parameter: a number's text is ``json.dumps``,
+    so both sides send the same text (revision 3.4)."""
+    return value if isinstance(value, str) else json.dumps(value)
