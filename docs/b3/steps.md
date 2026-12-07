@@ -1029,3 +1029,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Decision 4:** The harness does not yet wire N's `warehouse_registry`. That is now arms-wire rule 12.
   - **Decision 6:** N writes `row_json` with `ensure_ascii=False`. R4's Aura load must reload the reference sets, so that no row written before this stays.
 - **`dbx-layer-11` CI:** Run `47748108446` passed.
+- **seq on `neo-layer-9` `20b08e3b`:** AGREE, with two MUSTs.
+  - **M1:** N's `warehouse_registry` must be wired before R5. It is arms-wire rule 12, tested through the real `cli._registries`.
+  - **M2:** The row_json test must cover all six imported sets. That is neo-layer-9 rule 19.
+  - Rule 12's text now names `CAST(:key AS STRING)`.
+  - Decision 6 needs no separate reload. R4's live reset reloads the whole graph, and the M8 rerun covers it.
+  - seq agrees that the five warehouse-set xfails stay. The seeding branch is not a gate for R3 or R5.
