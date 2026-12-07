@@ -42,10 +42,6 @@ PAIR_TOOLS = {
     "P7": ("uc_get_reference", "get_reference"),
     "P8": ("uc_check_policy", "check_policy"),
 }
-P1_SCHEMA = pytest.mark.xfail(
-    strict=True, reason="arms-wire rule 8 writes uc_get_context's P1 schema"
-)
-PAIRS = [pytest.param(p, marks=P1_SCHEMA) if p == "P1" else p for p in PAIR_TOOLS]
 
 
 def _registries() -> dict[Arm, list[dict[str, object]]]:
@@ -83,11 +79,19 @@ def test_each_pair_points_at_the_schemas_the_arms_serve() -> None:
             assert pair.n is ARM_N_TOOL_SCHEMAS[pair.n_tool], key
 
 
-@pytest.mark.parametrize("pair", PAIRS)
+@pytest.mark.parametrize("pair", PAIR_TOOLS)
 def test_pair_descriptions_are_equal_after_the_term_map(pair: str) -> None:
     d, n = TOOL_PAIRS[pair].d, TOOL_PAIRS[pair].n
     assert to_n_terms(d.description) == n.description
     assert d.input_schema == n.input_schema
+
+
+def test_p1_d_text_is_lane_b_text() -> None:
+    """arms-wire rule 8: D's P1 text maps to N's under 3.7's plural row."""
+    expected = "Get the business context for a question: the entities, metrics, "
+    expected += "tables, business rules and policies that apply, any related prior "
+    expected += "decisions, and the Unity Catalog functions that read those tables."
+    assert TOOL_PAIRS["P1"].d.description == expected
 
 
 def test_p2_text_is_contract_revision_3_8() -> None:

@@ -186,13 +186,8 @@ queries. ``uc_get_reference`` has its own handler."""
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 UC_GET_CONTEXT = "uc_get_context"
-_UC_GET_CONTEXT_PARAMS = (
-    Param("question", "string", True),
-    Param("role", "string", True),
-    Param("focus", "array", False),
-)
-"""Contract P1 inputs, N's ``get_context`` inputs. The handler checks them, as
-tool_contract.py still holds the old schema (dbx-layer-9)."""
+_UC_GET_CONTEXT_PARAMS = _params(TOOL_PAIRS["P1"].d.input_schema)
+"""Contract P1 inputs, N's ``get_context`` inputs (arms-wire rule 8)."""
 UC_JOIN_PATH = "uc_join_path"
 _UC_JOIN_PATH_PARAMS = _params(TOOL_PAIRS["P4"].d.input_schema)
 UC_QUERY_METRIC = "uc_query_metric"
