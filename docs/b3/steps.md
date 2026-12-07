@@ -1056,3 +1056,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **R2-S1:** The branch picker silently falls back to the imported-set branch. The driver raised it to MUST, because the recheck brief had asked that a set matching no branch fail. It is cross-layer rule 19, and the builder is doing it.
   - **Merge gate:** Once rule 19 is in, the driver checks the diff itself and lane E merges.
   - The reviewer also said the N1 check moves to the bound form without getting weaker. Its two conditions were added to neo-layer-9 rule 21.
+- **seq on `dbx-layer-11` `db9de727`:** AGREE to merge.
+  - The caller-function list closes seq's C1, and the P2 output is agreed.
+  - **MUST M1:** This is rule 14. Before R3, the pair case also checks N's column types against `tables.json` for all 43 tables, from the committed manifest, so both sides are pinned to one source.
+  - arms-wire rule 11 now changes both the P2 name and the P2 text to contract 3.8, in one change.
