@@ -78,7 +78,7 @@ The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review fil
 
 22. **No join in N's stamp [review MUST 2]:** For a warehouse reference set, N's `meta.sql` stamp shows D's call shape, `get_reference(...)`, not the warehouse SELECT. The model must never see the join, through `result` or through `meta`.
     - The change is N's alone. Do not change `loop.py`, the shared contract, or the stamps that N's other tools make.
-    - A test runs a warehouse set, such as `ndc_crosswalk`, through N's handler. It asserts that the whole `to_dict()` content holds no `JOIN` and no table name of the set's source. It also asserts that the stamp's statement has the same form as D's stamp for the same call.
+    - A test runs a warehouse set, such as `ndc_crosswalk`, through N's handler. It asserts that the whole `to_dict()` content holds no `JOIN` and no table name of the set's source. It also asserts that, for every warehouse set, both with and without a key, N's `meta.sql` statement text equals D's `meta.sql` statement text for the same input, after the 3.9 term map [seq S1]. D's side comes from D's own handler. If D's stand-in has no warehouse tables, use a fake executor. Equality also catches drift in parameter values, the catalog or the row limit.
     - The real statement is not recorded in the envelope. It can be rebuilt from the committed compile, the set name and the key.
 23. **Test gaps [review SHOULD 1, SHOULD 2, NIT 1]:**
     - Rule 4: a test on N's imported sets that kills the reviewer's mutants N4 (cut before the key filter) and N10 (sort on `row_json` before the key).
