@@ -1371,3 +1371,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Counts:** 199 gross source lines, 192 net test lines, a cap of 238. The infra tests are net 0.
   - **Still open:** SHOULD-2 stays open. Before any scored run, the R4 Aura reset and D's `--databricks-only` redeploy run after these merges, and both go in the run log.
   - **Next:** genie-learning gets its go.
+- **n-pin-inputs review, 2026-12-07:** FINDINGS, with 1 MUST, 2 SHOULD and 2 NIT. The review is reviews/n-pin-inputs-review.md, sha256 3f4eb5e8….
+  - **Confirmed:** The hash 690ee6f5… matches. seq's point 7 is clean: there are no C-library path opens.
+  - **MUST-1:** A `tables[i].table` key in warehouse_metadata.yaml moves N but not D. D's runtime tools read the knowledge files and contracts/tables.json directly.
+  - **seq's ruling:** Option (a), widened to every arm, on a follow-up branch. The brief is `docs/b3/briefs/arm-runtime-inputs.md`.
+    - **M1:** The runtime inputs of every arm are pinned.
+    - **M2:** Each trace runs in a fresh subprocess.
+  - **On this branch:** SHOULD-1, SHOULD-2 and the NITs are fixed here. The trace uses the subprocess helper.
+  - **Order:** n-pin-inputs, then arm-runtime-inputs, then pre-registration 3.
