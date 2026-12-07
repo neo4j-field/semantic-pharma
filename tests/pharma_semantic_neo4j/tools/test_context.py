@@ -271,11 +271,12 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
             {"question": "Rank reps by patient abandonment", "role": "FIELD_SALES"}
         )
     )
-    # Revision 3, "Unratified metrics", round 2 review NIT 2: the entry is
-    # knowledge only, with no definition, source table or expression.
+    # Revision 3.5, steps.md "Unratified description ruling" (NIT 2): the entry
+    # keeps its knowledge description, with no expression or other spec.
     assert result["concepts"][0]["metrics"] == [
         {
             "name": "paid_rate_rep_v1",
+            "description": "d",
             "status": "unratified",
             "variant_of": ["paid_rate"],
             "guidance": "Refuse to report it. Use paid_rate instead.",

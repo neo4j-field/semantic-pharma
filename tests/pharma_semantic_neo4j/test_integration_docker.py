@@ -285,9 +285,9 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
         "Refuse to report it. Use paid_rate instead."
     )
     assert metrics["paid_rate"]["guidance"] is None
-    # Revision 3, "Unratified metrics", round 2 review NIT 2: knowledge only.
+    # Revision 3.5, steps.md "Unratified description ruling" (NIT 2).
     assert set(metrics["paid_rate_rep_v1"]) == {
-        "name", "status", "variant_of", "guidance", "key"
+        "name", "description", "status", "variant_of", "guidance", "key"
     }  # fmt: skip
 
 
