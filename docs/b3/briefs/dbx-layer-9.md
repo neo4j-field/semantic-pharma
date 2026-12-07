@@ -13,6 +13,10 @@ N's offline fake serves no prior decisions, so the whole-result test cannot comp
 - **Decisions:** A second test checks that D's `prior_decisions` equals the shared `prior_decisions` helper over the same memory rows, for the same questions. At least one question has a related decision.
 - **Live:** R5's live equality check compares the whole result, decisions included.
 
+## Table status [dbx-layer-8 review NIT 3]
+
+P1 serves each table's status, `replaced_by`, reason and the old tables it replaces, as N's does. `ref.table_status` stores `replaced_by` as a Unity Catalog name, so map it back to the knowledge name before shaping. A test covers one replaced table.
+
 ## Paths and stop line
 
 The paths are those of `dbx-layer-8.md`. Stop and report if the diff passes 400 changed lines, or if any knowledge item P1 must serve has no row in D's store.
