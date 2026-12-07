@@ -58,6 +58,23 @@ def _reads(steps: Iterable[str]) -> set[str]:
     return {split_column(step)[0] for step in steps}
 
 
+def _skips(fks: Iterable[FK], reads: Iterable[set[str]]) -> set[FK]:
+    """The FKs whose tables no approved path links, alone or in a chain."""
+    nets: list[set[str]] = []  # the tables each chain of approved paths links
+    for r in reads:
+        nets = [c for c in nets if not c & r] + [r.union(*(c for c in nets if c & r))]
+    return {fk for fk in fks if not any(set(fk) <= c for c in nets)}
+
+
+def test_the_skip_walk_links_tables_through_a_chain() -> None:
+    """steps.md Lane B dbx-layer-5 review, SHOULD 1: a and c share no path, but
+    the a-b and b-c paths chain them, both ways; b-c also bridges to c-f. d and a
+    share no chain, and no path reads z, so those FKs are skipped."""
+    reads = [{"a", "b"}, {"c", "f"}, {"b", "c"}, {"d", "e"}]
+    fks = [("a", "c"), ("c", "a"), ("a", "f"), ("a", "d"), ("a", "z")]
+    assert _skips(fks, reads) == _skips(fks, reads[::-1]) == {("a", "d"), ("a", "z")}
+
+
 def test_describe_object_finds_every_p2_name(tools: NeoTools, fks: list[FK]) -> None:
     for name in _names(fks):
         p2 = ok(tools.describe_object({"object": name}))
@@ -74,10 +91,7 @@ def test_join_path_finds_the_paths_that_read_each_p2_name(
     hits = [(n, p) for p in paths for n in _reads(p["steps"]) if n in _names(fks)]
     asks = [(n, p["to_concept"], {p["name"]}) for n, p in hits]
     yaml = {j.name: _reads(j.steps) for j in module_inputs.kb.join_paths}
-    nets: list[set[str]] = []  # the tables each chain of approved paths links
-    for r in yaml.values():
-        nets = [c for c in nets if not c & r] + [r.union(*(c for c in nets if c & r))]
-    skip = {fk for fk in fks if not any(set(fk) <= c for c in nets)}
+    skip = _skips(fks, yaml.values())
     fk_asks = [(a, b, {j for j, r in yaml.items() if {a, b} <= r}) for a, b in fks]
     assert skip == {
         ("pharma_demo.core.prescriber", "pharma_demo.core.territory"),
