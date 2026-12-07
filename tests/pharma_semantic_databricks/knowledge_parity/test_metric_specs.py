@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from pharma_semantic.databricks import metric_views
+from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.context import BuildContext, load_context
 from pharma_semantic.databricks.metric_specs import UC_FORMATS
 from pharma_semantic.databricks.metric_views import compile_metric_views
@@ -16,7 +18,11 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeError,
     load_knowledge,
 )
-from pharma_semantic.shared.metric_specs import MetricFormat, load_metric_specs
+from pharma_semantic.shared.metric_specs import (
+    AS_OF,
+    MetricFormat,
+    load_metric_specs,
+)
 
 from ..conftest import FIXTURES
 
@@ -77,15 +83,42 @@ def test_every_ratified_metric_has_one_spec() -> None:
     assert set(specs) <= {m.name for m in links}
 
 
-def test_the_loaded_measure_and_filter_are_d_s_compiled_ones(
+def test_each_metric_view_s_measure_and_filter_are_its_spec_s(
     ctx: BuildContext,
 ) -> None:
+    """dbx-layer-3 review NIT 3: the name says what the test checks now."""
     specs = load_metric_specs(ctx.as_of)
     views = compile_metric_views(ctx)
     assert {v.name for v in views} == set(specs)
     for view in views:
         assert specs[view.name].measure == view.definition["measures"][0]["expr"]
         assert specs[view.name].filter == view.definition.get("filter"), view.name
+
+
+def test_a_metric_with_no_shared_spec_raises(
+    ctx: BuildContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dbx-layer-3 review NIT 3: D compiles no metric view of its own."""
+    specs = load_metric_specs(ctx.as_of)
+    del specs["paid_rate"]
+    monkeypatch.setattr(metric_views, "load_metric_specs", lambda *_: specs)
+    with pytest.raises(CompileError, match="metric paid_rate has no shared spec"):
+        compile_metric_views(ctx)
+
+
+def test_the_specs_load_at_another_as_of_date() -> None:
+    """dbx-layer-3 review NIT 2: a second as_of date takes the place of each
+    ``${AS_OF}``, and no placeholder is left."""
+    texts = [
+        text
+        for spec in load_metric_specs("2025-12-31").values()
+        for text in (spec.source, spec.usage, *spec.notes)
+    ]
+    assert not any(AS_OF in text for text in texts)
+    joined = "\n".join(texts)
+    assert "DATE_SUB(DATE'2025-12-31', 28) AND s.ship_dt <= DATE'2025-12-31'" in joined
+    assert "in the 28 days to 2025-12-31." in joined
+    assert "as-of date 2025-12-31, not today." in joined
 
 
 def test_every_spec_has_a_measure_and_late_ship_rate_counts_closed_pos() -> None:
