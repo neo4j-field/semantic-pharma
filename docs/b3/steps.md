@@ -1330,3 +1330,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The N pin:** The ARM_N_LAYER widening lands before R5 and before pre-registration 3, as `docs/b3/briefs/n-pin-certified.md`. It is cut after certified-tiebreak merges. The R5 and batch steps name a tip that includes it.
   - **seq's M8 rerun:** After the R4 reset, the CertifiedQuery node text in N's export must be byte-equal to the committed certified SQL at the R3 tip, after the ResourceNames mapping. seq checks this, because the export is git-ignored.
   - **NIT-2:** It falls under R5's full-row compare and the stable-column fallback. Any call on it goes in the run log.
+- **dbx-only review of 8d57f7e6, 2026-12-07:** FINDINGS, 2 MUST, 1 SHOULD and 4 NIT: `reviews/r4-dbx-only-review.md`, sha256 ffe18ee2. Rules 1 to 9 are met in the code.
+  - **MUST-1:** The grant-coverage test reads the git-ignored deploy_plan.json, so it fails on a fresh checkout and in CI. The fix compiles into tmp_path the way the `compiled` fixture does, and is proven with the local plan moved aside.
+  - **MUST-2:** The fold lost the "no prompt" check, and mutant P1 survives. The fix is `interactive=False`.
+  - **SHOULD-1:** Mutant M6b survives. The fix adds a data-catalog table to the fake.
+  - **NIT-1:** The fix moves the space-id read only if that adds no source line.
+  - **No change:** NIT-2 and NIT-3. The NIT-4 docstring cuts are skipped because they lower the ratio cap.
+  - **What happens next:** The fixes fold into the trim on top of 4341a206. The ratio ruling (b) still holds, now with P1 and M6b in the mutant set.
