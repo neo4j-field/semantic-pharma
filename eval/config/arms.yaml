@@ -28,7 +28,7 @@ arms:
       - name: uc_get_context
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: get_context
-      - name: uc_describe
+      - name: uc_describe_object
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: describe_object
       - name: uc_query_metric

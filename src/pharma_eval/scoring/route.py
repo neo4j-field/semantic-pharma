@@ -34,7 +34,7 @@ from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 from pharma_settings import REPO_DIR
 from pharma_settings.resources import DEFAULT_NAMES
 
@@ -183,12 +183,13 @@ def layer_use(
     """The run's layer tool calls, and the model turn of its first data call, None
     with no data call. Arm N's layer calls are its get_context calls and certified
     query uses. Arm D's are its genie_ask and uc_ tool calls, and each of them but
-    uc_describe is a data call too. Arm W has none. A run_sql call is a data call
-    when it sent a data statement. A statement turn of 0 is unknown."""
+    P2 (under either of its names) is a data call too. Arm W has none. A run_sql
+    call is a data call when it sent a data statement. A statement turn of 0 is
+    unknown."""
     turns = [s.turn for s in _data(statements) if s.tool == "run_sql" and s.turn]
     if arm is Arm.DATABRICKS:
         layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith("uc_")]
-        turns += [u.turn for u in layer if u.tool != "uc_describe"]
+        turns += [u.turn for u in layer if u.tool not in UC_DESCRIBE_TOOLS]
         return len(layer), min(turns, default=None)
     if arm is Arm.WAREHOUSE:
         return 0, min(turns, default=None)

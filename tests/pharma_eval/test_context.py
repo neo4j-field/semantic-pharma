@@ -12,6 +12,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import read_runs
 from pharma_eval.scoring import context, report, scoring_files
 from pharma_eval.scoring.context import RunContext, RunCost, TokenUsage
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/scoring/context"
 W, D, N, W2 = "t_W_QX1_r1", "t_D_QX1_r1", "t_N_QX1_r1", "t_W_QX1_r2"
@@ -150,6 +151,18 @@ def test_metadata_precision(tmp_path: Path, run_id: str, want: float | None) -> 
     bad = json.dumps({"tool_calls": BAD_NAMES})
     (tmp_path / record.transcript_path).write_text(bad)
     with pytest.raises(ConfigError, match=f"run {run_id} has a context table"):
+        context.precision(tmp_path, record)
+
+
+@pytest.mark.parametrize("tool", UC_DESCRIBE_TOOLS)
+def test_d_precision_reads_both_p2_names(tmp_path: Path, tool: str) -> None:
+    """arms-wire rule 11: D's context tables come from P2's 3.8 name and from the
+    name B2 records hold. A two-part name raises only if the call is read."""
+    record = next(r for r in scoring_files.runs(FIXTURES) if r.run_id == D)
+    (tmp_path / "transcripts").mkdir()
+    calls = json.dumps({"tool_calls": [TWO_PARTS | {"name": tool}]})
+    (tmp_path / record.transcript_path).write_text(calls)
+    with pytest.raises(ConfigError, match=f"run {D} has a context table"):
         context.precision(tmp_path, record)
 
 

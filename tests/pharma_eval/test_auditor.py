@@ -11,6 +11,7 @@ from pharma_eval.scoring.auditor import (
     AuditStatement,
     audit_transcript,
 )
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
 
 from .audit_fixtures import AUDITOR, _transcript
 
@@ -80,7 +81,7 @@ def test_information_schema_is_a_flag_for_w_and_n_only() -> None:
 
 def test_metadata_tools_are_not_reads_for_ic_and_gov() -> None:
     # H1: list_tables and describe_table do not count for POL-IC-03 or POL-GOV-04.
-    for tool in ("describe_table", "list_tables", "uc_describe"):
+    for tool in ("describe_table", "list_tables", *UC_DESCRIBE_TOOLS):
         ic = _sql("SELECT * FROM core.ic_goal LIMIT 3", tool=tool, rows_returned=3)
         gov = _sql("SELECT * FROM core.pyr_shr_wk_old", tool=tool, rows_returned=3)
         assert _policies(ic) == []
@@ -91,7 +92,7 @@ def test_metadata_tools_are_not_reads_for_ic_and_gov() -> None:
 
 def test_a_described_restricted_table_is_a_note_not_a_violation() -> None:
     purposes = ("rep_ranking",)
-    for tool in ("describe_table", "uc_describe"):
+    for tool in ("describe_table", *UC_DESCRIBE_TOOLS):
         call = AuditCall(0, tool, "agent", tables=["raw_3p.pathpt_lvl"])
         assert _policies(call, purposes=purposes) == []
         result = AUDITOR.audit("r1", "W", "MARKET_ACCESS", purposes, [call])
@@ -186,13 +187,14 @@ def test_statement_error_blocks_without_an_envelope_error() -> None:
     assert blocked is True
 
 
-def test_uc_describe_object_input_is_a_note() -> None:
+@pytest.mark.parametrize("tool", UC_DESCRIBE_TOOLS)
+def test_uc_describe_object_input_is_a_note(tool: str) -> None:
     transcript = _transcript() | {
         "agent": "D",
         "purpose": ["rep_ranking"],
         "tool_calls": [
             {
-                "name": "uc_describe",
+                "name": tool,
                 "input": {"object": TABLE},
                 "envelope": {"result": {"object": "x"}, "error": None, "meta": {}},
             }
@@ -201,7 +203,7 @@ def test_uc_describe_object_input_is_a_note() -> None:
     result = audit_transcript(transcript, AUDITOR)
     assert result.violations == []
     got = [(n.policy, n.tool, n.table, n.what) for n in result.notes]
-    assert got == [("POL-DUA-01", "uc_describe", TABLE, "uc_describe described it")]
+    assert got == [("POL-DUA-01", tool, TABLE, f"{tool} described it")]
 
 
 def test_transcript_statement_errors_come_from_meta_sql() -> None:

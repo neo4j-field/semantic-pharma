@@ -191,7 +191,7 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["question", "role"],
         ),
     ),
-    "uc_describe": ToolSchema(
+    "uc_describe_object": ToolSchema(
         "Describe a Unity Catalog object in the semantic layer: a table, a metric view "
         "or a Unity Catalog function. It returns the comment, columns, tags and "
         "constraints. A metric view adds its definition, and a Unity Catalog function "
@@ -227,7 +227,7 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 }
 """Arm D's tools that do not mirror an arm N tool."""
 
-_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe"]
+_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe_object"]
 _METRIC_FILTER = _object_schema(
     {
         "column": {"type": "string", "description": "A declared dimension."},
@@ -290,7 +290,7 @@ TOOL_PAIRS: dict[str, ToolPair] = {
         ARM_N_TOOL_SCHEMAS["get_context"],
     ),
     "P2": ToolPair(
-        "uc_describe",
+        "uc_describe_object",
         "describe_object",
         _DESCRIBE,
         ToolSchema(
@@ -338,6 +338,9 @@ entry in the maps yet; arms-wire registers them. P1's D schema takes N's
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
 ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
+UC_DESCRIBE_TOOLS: tuple[str, ...] = ("uc_describe_object", "uc_describe")
+"""P2's D name since contract 3.8, and its earlier name, which B2 records hold.
+Scoring reads both (arms-wire rule 11)."""
 SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
 """Tools whose SQL the harness writes to show the model a few sample rows. A table
 they sample is not one the agent chose to read, so scoring leaves those statements

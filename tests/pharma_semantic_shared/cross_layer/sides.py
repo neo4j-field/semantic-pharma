@@ -187,7 +187,7 @@ class DSide:
         return frozenset(k for k in result["knowledge_keys"] if DECISIONS not in k)
 
     def describe_object(self, name: str) -> Mapping[str, Any]:
-        out = tools.DatabricksTools(self.uc).uc_describe(
+        out = tools.DatabricksTools(self.uc).uc_describe_object(
             {"object": d_name(name)}, Ctx()
         )
         assert out.error is None, out.error

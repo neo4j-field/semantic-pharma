@@ -373,8 +373,8 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_get_reference", {"set_name": "lead_times", "x": 1}, "unknown input"),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
-        ("uc_describe", {"object": " "}, "object is required"),
-        ("uc_describe", {"object": 3}, "object must be a string"),
+        ("uc_describe_object", {"object": " "}, "object is required"),
+        ("uc_describe_object", {"object": 3}, "object must be a string"),
         ("uc_get_context", {"role": "R"}, "question is required"),
         ("uc_get_context", {"question": "", "role": "R"}, "question is required"),
         ("uc_get_context", {"question": "Q"}, "role is required"),
@@ -397,7 +397,7 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
     executor = FakeExecutor(Rows(["table_type"], []))
     handlers = tools.DatabricksTools(executor).handlers()
     for obj in (METRIC, "supply_demo.dbo.bom", CERTIFIED):
-        handlers["uc_describe"]({"object": obj}, Ctx())
+        handlers["uc_describe_object"]({"object": obj}, Ctx())
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
     handlers["uc_shortest_bom_path"]({"material_id": "a", "finished_good": "b"}, Ctx())
     handlers["uc_get_reference"]({"set_name": "lead_times", "key": "API"}, Ctx())
@@ -408,7 +408,7 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
 
 
 def _describe(executor: Any, obj: str) -> dict[str, Any]:
-    out = tools.DatabricksTools(executor).uc_describe({"object": obj}, Ctx())
+    out = tools.DatabricksTools(executor).uc_describe_object({"object": obj}, Ctx())
     assert out.error is None, out.error
     result: dict[str, Any] = out.result
     return result
@@ -617,7 +617,7 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
 ) -> None:
     """Contract revision 3.6, "P2 names usable": for every FK in the plan, each
     ``object`` and ``references`` name D's P2 gives is a table name D's
-    ``run_sql`` accepts and ``uc_describe`` finds under the same name, and
+    ``run_sql`` accepts and ``uc_describe_object`` finds under the same name, and
     ``uc_join_path`` links the two. P4 is skipped only for an FK whose tables
     no approved path in ``join_paths.yaml`` links, alone or in a chain, and
     that skip set is exactly the four FKs N's test asserts (steps.md "P4 skip
@@ -670,7 +670,7 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
 
 def test_factory_without_executor_returns_an_error() -> None:
     tools._configured = None
-    out = tools.tool_handler("uc_describe")({"object": "a.b.c"}, Ctx())
+    out = tools.tool_handler("uc_describe_object")({"object": "a.b.c"}, Ctx())
     assert out.error and "no Databricks executor" in out.error
 
 

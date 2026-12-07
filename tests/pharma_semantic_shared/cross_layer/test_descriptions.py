@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # Each pair's tool names, from the contract's pair table.
 PAIR_TOOLS = {
     "P1": ("uc_get_context", "get_context"),
-    "P2": ("uc_describe", "describe_object"),
+    "P2": ("uc_describe_object", "describe_object"),
     "P3": ("uc_query_metric", "query_metric"),
     "P4": ("uc_join_path", "join_path"),
     "P5": ("uc_trace_supply_exposure", "trace_supply_exposure"),

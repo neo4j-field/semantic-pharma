@@ -3,11 +3,11 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from pharma_eval.records import ExecutedStatement
+from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring import route
 from pharma_eval.scoring.compare import _statements
 from pharma_semantic.databricks.common import METRICS_SCHEMA
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
 
 D, F = Platform.DATABRICKS, Platform.FABRIC
 RECORD = {"databricks": ["pharma_demo.core.product"]}
@@ -85,3 +85,10 @@ def test_metric_view_sources_match_the_compiled_views() -> None:
         [tree] = _statements(yaml.safe_load(path.read_text())["source"])
         built[f"{METRICS_SCHEMA}.{path.stem}"] = sorted(route._tables(tree, D))
     assert built == yaml.safe_load(route.VIEW_SOURCES.read_text())
+
+
+@pytest.mark.parametrize("tool", UC_DESCRIBE_TOOLS)
+def test_d_describe_is_a_layer_call_but_not_a_data_call(tool: str) -> None:
+    """arms-wire rule 11: both P2 names, the 3.8 one and the one B2 records hold."""
+    uses = [ToolUse(tool, 1), ToolUse("uc_query_metric", 2)]
+    assert route.layer_use(Arm.DATABRICKS, uses, []) == (2, 2)

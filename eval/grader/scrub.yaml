@@ -21,6 +21,7 @@ tools:
   - check_policy
   - log_trace
   - genie_ask
+  - uc_describe_object
   - uc_describe
   - uc_trace_supply_exposure
   - uc_shortest_bom_path

@@ -1,9 +1,9 @@
-"""Arm D tools: ``uc_describe``, ``uc_get_context``, ``uc_join_path`` and one
+"""Arm D tools: ``uc_describe_object``, ``uc_get_context``, ``uc_join_path`` and one
 tool per UC function.
 
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
-``ToolResult``. ``uc_describe`` (contract P2) reads only the object's UC type and
+``ToolResult``. ``uc_describe_object`` (contract P2) reads only the object's UC type and
 takes the rest from the shared knowledge. ``uc_get_context`` (contract P1) reads D's
 ref and memory tables through the compiled ``context_store`` function in one
 ``SELECT`` and shapes them as N's ``get_context``.
@@ -183,7 +183,7 @@ MIRRORED: tuple[MirroredTool, ...] = (
 """Tool names follow ``eval/config/arms.yaml``. The first two run the certified
 queries. ``uc_get_reference`` has its own handler."""
 
-UC_DESCRIBE = "uc_describe"
+UC_DESCRIBE = "uc_describe_object"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 UC_GET_CONTEXT = "uc_get_context"
 _UC_GET_CONTEXT_PARAMS = _params(TOOL_PAIRS["P1"].d.input_schema)
@@ -1000,7 +1000,9 @@ class DatabricksTools:
 
         return handler
 
-    def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+    def uc_describe_object(
+        self, tool_input: dict[str, Any], ctx: Context
+    ) -> ToolResult:
         """Contract P2 in revision 3's shape (dbx-layer-11). The object is found
         case-free among the knowledge tables, ratified metrics and certified
         queries. An unknown name is ``found: false`` and runs no SQL. One
@@ -1103,7 +1105,7 @@ class DatabricksTools:
         return self._run(sql, ctx, shape, given.parameters())
 
     def handlers(self) -> dict[str, Handler]:
-        out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
+        out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe_object}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
         out[UC_GET_CONTEXT] = self.uc_get_context
         out[UC_QUERY_METRIC] = self.uc_query_metric
