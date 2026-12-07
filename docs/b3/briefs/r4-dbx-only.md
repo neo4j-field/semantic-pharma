@@ -8,7 +8,7 @@ Branch `op/b3-r4-dbx-only`. Track: phase R4 of `docs/b3/b3-improved.md`, the ite
 
 ## Driver rulings this brief applies
 
-- **No key check:** `data/` is unchanged since `b2-start`, and the pool's keys were checked in B3-3 against the same data. The key check also reads the sealed folder and costs warehouse time. So `--databricks-only` skips it.
+- **No key check:** The pool's keys were checked in B3-3 against the data whose manifest hash `contracts/tables.json` pins. Rule 7 makes each R4 script refuse any other data, so the key check would add nothing. It also reads the sealed folder and costs warehouse time. So `--databricks-only` skips it.
 - **No Genie:** Arm G gets a fresh space from its own script, `fresh_genie.py`, in a separate branch. D no longer uses Genie. So this path never reads, updates or names a Genie space, and its space id never reaches the output.
 - **Grants run here:** D's R2 work added reference tables and `tools` functions. A redeploy without grants could leave a role unable to read them, which R5's P1 equality would only find live. So the grants for D's objects run as the last step of this path.
 
@@ -24,12 +24,22 @@ Branch `op/b3-r4-dbx-only`. Track: phase R4 of `docs/b3/b3-improved.md`, the ite
    - the shared-warehouse refusal removed;
    - the grant step removed;
    - one reference table dropped from the grant set.
+   - `require_data()` skipping one file's hash;
+   - a grant on one data-catalog table.
+7. **The data tie [seq M1]:** `data/` is git-ignored, so git cannot show it changed. Add one helper, `guard.require_data()`, that refuses unless each table and knowledge file under `data/` hashes to its entry in `data/manifest.json`, the hashes combine to the manifest's `manifest_hash`, and that equals the `manifest_hash` committed in `contracts/tables.json`. Reuse the hash functions in `pharma_data.writer`. Do not write another hash. `--databricks-only` and `reset_aura.py` call it right after `guard.require_ready()`, before any call. `fresh_genie.py` calls it in its own branch. A refusal names the first file that differs, never a value.
+8. **Grants stay in the semantic catalog [seq M3]:** Every grant this path adds names an object in the semantic catalog only, never the data catalog or the foreign catalog. Every arm's direct rights on those are the reference under contract 3.8. An offline test checks this.
+9. **No tracked file [seq S1]:** The path writes no tracked file, so the next R4 step's clean-inputs check still passes. A test checks it on the fakes.
+
+Rules 7 to 9 were added after seq's review of 2026-12-07.
 
 ## Paths
 
 ```paths
 scripts/live/deploy_layers.py
 tests/scripts/test_live_deploy.py
+scripts/live/guard.py
+scripts/live/reset_aura.py
+tests/scripts/test_live_aura.py
 src/pharma_infra/databricks/grants.py
 infra/databricks/sql/grants_pharma.sql
 tests/pharma_infra/test_dbx_grants.py
@@ -37,8 +47,8 @@ tests/pharma_infra/test_dbx_grants.py
 
 ## Stop line
 
-Stop and report if the diff passes 300 changed lines.
+Stop and report if the diff passes 400 changed lines.
 
 ## Note for the driver
 
-The user's R4 patch `b3-approval-r4-dbx.patch` opens `deploy_layers.py --databricks-only`, with no other argument, when `data`, `semantic`, `src` and `scripts/live` are as committed. If this branch changes the flag name, the patch must be rebuilt.
+The user's R4 patch `b3-approval-r4-dbx.patch` opens `deploy_layers.py --databricks-only`, with no other argument, when `contracts`, `semantic`, `src` and `scripts/live` are as committed, after the rebuild for seq's M1. `data/` is git-ignored, so rule 7 ties it in the script. If this branch changes the flag name, the patch must be rebuilt.
