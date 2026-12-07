@@ -111,10 +111,13 @@ def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
 
 @pytest.fixture(scope="module")
 def n_hay(ctx: BuildContext, arm_n: NeoTools) -> tuple[str, ...]:
-    """Every get_context result, and the reference sets and rows the load writes,
-    which get_reference serves."""
+    """Every get_context result, describe_object for each warehouse_metadata
+    table (revision 3.3, "Item parity"), and the reference sets and rows the
+    load writes, which get_reference serves."""
     names = [NO_CONCEPT, *(" ".join((c.name, *c.synonyms)) for c in ctx.kb.concepts)]
     calls = [arm_n.get_context({"question": q, "role": ROLE}) for q in names]
+    tables = sorted({m.table for m in ctx.kb.warehouse_metadata})
+    calls += [arm_n.describe_object({"object": t}) for t in tables]
     assert all(c.error is None for c in calls)
     catalog = ManifestCatalogReader(ctx.manifest)
     plan = build_plan(BuildInputs(ctx.manifest, ctx.kb, catalog, ctx.reference))

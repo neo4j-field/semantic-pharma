@@ -182,6 +182,24 @@ def test_p2_facts_reach_the_column_and_table_nodes(
     assert {t: tables[t]["props"]["warehouseComment"] for t in frozen} == frozen
 
 
+def test_each_platform_is_on_its_database_node(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """Rule 6: P1's platforms list reads each platform's description and its
+    schemas' and federated namespace's names from its Database node."""
+    databases = plan.nodes["Database"]
+    fabric, *_ = (p for p in inputs.kb.platforms if p.federated_namespace)
+    for p in inputs.kb.platforms:
+        props = databases[p.namespace_prefix]["props"]
+        assert (props["platform"], props["description"]) == (p.name, p.description)
+        assert props["physicalNames"][: len(p.schemas)] == [
+            f"{p.namespace_prefix}.{s}" for s in p.schemas
+        ]
+    assert databases[fabric.namespace_prefix]["props"]["physicalNames"][-1] == (
+        fabric.federated_namespace
+    )
+
+
 def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
     rows = plan.nodes["ReferenceRow"]
     row = rows["approved_substitutes|LACRIVIA"]["props"]
