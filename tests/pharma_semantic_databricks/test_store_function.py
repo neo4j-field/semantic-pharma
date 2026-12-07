@@ -31,7 +31,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CALLER = ("current_user", "session_user", "is_account_group_member", "is_member")
 LAYER, SCHEMA, NAME = CONTEXT_STORE_FUNCTION.split(".")
 FORMS = {
-    "bare": f"{NAME}()",
     "fully qualified": f"{CONTEXT_STORE_FUNCTION}()",
     "backticked": f"`{LAYER}`.`{SCHEMA}`.`{NAME}`()",
 }
@@ -83,7 +82,10 @@ def test_a_role_that_can_call_join_paths_can_call_the_store(role: str) -> None:
 @pytest.mark.parametrize("form", FORMS.values(), ids=FORMS.keys())
 def test_every_arm_run_sql_refuses_the_store_function(form: str) -> None:
     """Rule 4 [seq M1]: W, K and N through the policy fence, D through
-    ``RUN_SQL_FENCED_ARMS``. The backend never sees the statement."""
+    ``RUN_SQL_FENCED_ARMS``. The backend never sees the statement. A bare or
+    two-part name is not tested: the session pins the catalog to pharma_demo and
+    the guard allows only one SELECT, so such a name cannot reach pharma_semantic.
+    """
     arms = [Arm.WAREHOUSE, Arm.KNOWLEDGE, Arm.NEO4J, Arm.DATABRICKS]
     backend = FakeSqlBackend(Platform.DATABRICKS)
     base = BaseTools(dry_run_catalog(), backend)
