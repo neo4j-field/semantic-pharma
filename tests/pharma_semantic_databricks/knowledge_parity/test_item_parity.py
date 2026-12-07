@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+import sqlglot
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from sqlglot import exp
 
 from pharma_semantic.databricks import uc_metadata
 from pharma_semantic.databricks.common import CompileError, uc_table
@@ -102,11 +104,18 @@ def _lines(texts: Iterable[str]) -> tuple[str, ...]:
 @pytest.fixture(scope="module")
 def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
     """The UC docs, the metric views, the functions and reference sets. Arm D
-    has no Genie in B3, so the Genie space is not read."""
+    has no Genie in B3, so the Genie space is not read. The reference load's
+    strings count too as Databricks reads them, backslash escapes undone."""
     sql = compiled / "sql"
     files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("[56]0_*.sql")]
     rows = [v for r in uc_metadata.doc_rows(ctx) for v in r if v]
-    return _lines([*rows, *(p.read_text() for p in files)])
+    trees = (
+        t
+        for p in sql.glob("50_*.sql")
+        for t in sqlglot.parse(p.read_text(), "databricks")
+    )
+    loads = [s.this for t in trees if t for s in t.find_all(exp.Literal) if s.is_string]
+    return _lines([*rows, *loads, *(p.read_text() for p in files)])
 
 
 @pytest.fixture(scope="module")
