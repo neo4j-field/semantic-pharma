@@ -259,6 +259,20 @@ def _commit_file(root: Path, path: str, lines: int, message: str) -> None:
     _git(root, "commit", "-q", "-m", message)
 
 
+def test_the_ratio_counts_a_scripts_file_as_source(tmp_path: Path) -> None:
+    """Kit fix, coordinator ruling 2026-12-07: scripts/ Python is source."""
+    _git(tmp_path, "init", "-q", "-b", "b3")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "base")
+    _commit_file(tmp_path, "scripts/live/x.py", 10, "script")
+    _commit_file(tmp_path, "scripts/live/notes.md", 50, "not python")
+    _commit_file(tmp_path, "tests/scripts/test_x.py", 12, "tests")
+    assert fc.added_lines(tmp_path, "HEAD~3") == (10, 12)
+    assert fc.ratio_failures(*fc.added_lines(tmp_path, "HEAD~3")) == []
+
+
 def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-q", "-b", "b3")
     _git(tmp_path, "config", "user.email", "t@example.com")

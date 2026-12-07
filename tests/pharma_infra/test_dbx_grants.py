@@ -493,8 +493,5 @@ def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  
     env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
     assert grants.run(make_ctx(env, dry_run=True), make_role_client=never) == 0
     err = capsys.readouterr().err
-    assert (
-        f"+ update permissions on genie space {SPACE_ID}: CAN_RUN for FIELD_SALES"
-        in err
-    )
+    assert "+ update permissions on the genie space: CAN_RUN for FIELD_SALES" in err
     assert f"+ genie get-space {SPACE_ID} as " in err
