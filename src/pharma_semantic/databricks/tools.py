@@ -40,6 +40,7 @@ from pharma_semantic.databricks.common import (
     TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
     sql_str,
+    uc_table,
 )
 from pharma_semantic.databricks.pages import domain_tag
 from pharma_semantic.shared.certified import (
@@ -53,6 +54,11 @@ from pharma_semantic.shared.knowledge import (
     unknown_role_error,
 )
 from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_semantic.shared.tags_constraints import (
+    TagsAndConstraints,
+    _knowledge_tables,
+    tags_and_constraints,
+)
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -369,21 +375,29 @@ def _full(cols: str, prefix: str = "") -> str:
     return f"CONCAT_WS('.', {', '.join(prefix + c for c in cols.split())})"
 
 
-def _fact_selects(where: Sequence[str], lead: Sequence[str] = ("",) * 3) -> list[str]:
-    """The ``describe_sql`` fact ``SELECT``s, each after its ``lead`` columns."""
-    (rel, fn, tag), (r, f, t) = where, lead
+def _tag_selects(where: Sequence[str], lead: Sequence[str]) -> list[str]:
+    """P1's live tag and constraint ``SELECT``s. P2 takes its tags and
+    constraints from the shared knowledge instead (contract revision 3.1)."""
+    (rel, tag), (r, t) = where, lead
     return [
-        f"SELECT {r}'object' AS section, table_name AS name, table_type AS data_type, "
-        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
-        f"FROM system.information_schema.tables WHERE {rel}",
-        f"SELECT {r}'column', column_name, full_data_type, comment, is_nullable, "
-        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
         f"SELECT {t}'table_tag', tag_name, NULL, NULL, tag_value, 0 "
         f"FROM system.information_schema.table_tags WHERE {tag}",
         f"SELECT {t}'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, "
         f"tag_value, 0 FROM system.information_schema.column_tags WHERE {tag}",
         f"SELECT {r}'constraint', constraint_name, constraint_type, NULL, NULL, 0 "
         f"FROM system.information_schema.table_constraints WHERE {rel}",
+    ]
+
+
+def _fact_selects(where: Sequence[str], lead: Sequence[str] = ("",) * 2) -> list[str]:
+    """The ``describe_sql`` fact ``SELECT``s, each after its ``lead`` columns."""
+    (rel, fn), (r, f) = where, lead
+    return [
+        f"SELECT {r}'object' AS section, table_name AS name, table_type AS data_type, "
+        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
+        f"FROM system.information_schema.tables WHERE {rel}",
+        f"SELECT {r}'column', column_name, full_data_type, comment, is_nullable, "
+        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
         f"SELECT {r}'definition', table_name, NULL, NULL, view_definition, 0 "
         f"FROM system.information_schema.views WHERE {rel}",
         f"SELECT {f}'function', routine_name, full_data_type, comment, "
@@ -406,10 +420,9 @@ def describe_sql(obj: str) -> str:
         f"specific_catalog = {cat} AND specific_schema = {sch} "
         f"AND specific_name = {name}"
     )
-    tag = f"catalog_name = {cat} AND schema_name = {sch} AND table_name = {name}"
     return (
         "SELECT section, name, data_type, comment, value FROM (\n  "
-        + "\n  UNION ALL ".join(_fact_selects((rel, fn, tag)))
+        + "\n  UNION ALL ".join(_fact_selects((rel, fn)))
         + "\n) AS facts ORDER BY section, ord, name"
     )
 
@@ -423,7 +436,8 @@ def context_sql(names: Sequence[str], domain_tags: Collection[str]) -> str:
     fn = "specific_catalog specific_schema specific_name"
     tag = "catalog_name schema_name table_name"
     full = [_full(c) for c in (rel, fn, tag)]
-    rows = _fact_selects([c + named for c in full], [c + " AS obj, " for c in full])
+    where, lead = [c + named for c in full], [c + " AS obj, " for c in full]
+    rows = _fact_selects(where[:2], lead[:2]) + _tag_selects(where[::2], lead[::2])
     uc, col = "system.information_schema", f"{rel} column_name"
     con = "constraint_catalog constraint_schema constraint_name"
     f, p, v = _full(rel, "f."), _full(rel, "p."), _full(rel, "v.")
@@ -545,6 +559,59 @@ def describe_result(
             if not col["comment"]:
                 col["comment"] = docs.get(str(col["name"]).lower()) or col["comment"]
     return out
+
+
+NO_TAGS = TagsAndConstraints((), (), (), ())
+"""The P2 tags and constraints of a UC object that is no knowledge table or
+metric, such as a certified query's function."""
+
+
+@functools.cache
+def _knowledge_objects() -> dict[str, tuple[str, str]]:
+    """P2's case-free lookup: each knowledge table's and metric's UC name in
+    lower case, to that UC name and the exact knowledge name."""
+    kb = load_knowledge()
+    named = [(uc_table(t), t) for t in _knowledge_tables(kb)]
+    named += [(f"{METRICS_SCHEMA}.{m}", m) for m in kb.metrics()]
+    return {uc.lower(): (uc, name) for uc, name in named}
+
+
+def with_shared_tags(obj: str, out: dict[str, Any]) -> dict[str, Any]:
+    """P2's ``object``, tags and constraints from ``tags_and_constraints``.
+
+    Contract revision 3.1, "P2 tags and constraints", in N's shape: tags as
+    ``{key: value}`` on the object and each column, then the primary key, if
+    any, and each foreign key. ``object`` and each ``references`` are D's UC
+    names through ``uc_table``, in the run's catalogs (steps.md "Lane C round 4
+    review"). Any other UC object gets no tags and no constraints.
+    """
+    names = ResourceNames.from_env()
+    given = names.logical(".".join(_name_parts(obj)).lower())
+    uc, known = _knowledge_objects().get(given, (obj, None))
+    facts = NO_TAGS if known is None else tags_and_constraints(load_knowledge(), known)
+    column_tags: dict[str, dict[str, str]] = {}
+    for t in facts.column_tags:
+        column_tags.setdefault(t.column.lower(), {})[t.key] = t.value
+    primary = {"type": "PRIMARY KEY", "columns": [*facts.primary_key]}
+    keys = [primary | {"references": None}] if facts.primary_key else []
+    keys += [
+        {
+            "type": "FOREIGN KEY",
+            "columns": [f.column],
+            "references": names.physical(uc_table(f.references)),
+        }
+        for f in facts.foreign_keys
+    ]
+    columns = [
+        {**c, "tags": column_tags.get(str(c["name"]).lower(), {})}
+        for c in out["columns"]
+    ]
+    return out | {
+        "object": obj if known is None else names.physical(uc),
+        "tags": {t.key: t.value for t in facts.tags},
+        "columns": columns,
+        "constraints": keys,
+    }
 
 
 @dataclass(frozen=True)
@@ -764,6 +831,8 @@ class DatabricksTools:
             return ToolResult(result=None, meta=meta, error=str(exc))
         doc_columns, doc_rows, unavailable = self._docs(obj, ctx, meta)
         out = describe_result(obj, facts.columns, facts.rows, doc_columns, doc_rows)
+        if out["found"]:
+            out = with_shared_tags(obj, out)
         return ToolResult({**out, "truncated": meta.truncated, **unavailable}, meta)
 
     def _docs(
