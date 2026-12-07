@@ -1,6 +1,8 @@
-"""Behavior of scripts/live/fresh_genie.py on fakes, rules 1 to 6, 8, 10, 11,
-13 and 14 of docs/b3/briefs/r4-fresh-genie.md. No test makes a live call."""
+"""Behavior of scripts/live/fresh_genie.py on fakes: the rules of
+docs/b3/briefs/r4-fresh-genie.md and r4-genie-learning.md. No live call."""
 
+import ast
+import dataclasses
 import hashlib
 import importlib
 import json
@@ -12,9 +14,21 @@ from types import ModuleType
 import pytest
 from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpace
-from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
+from databricks.sdk.service.iam import (
+    AccessControlRequest,
+    AccessControlResponse,
+    ComplexValue,
+    Group,
+    ObjectPermissions,
+    Permission,
+    PermissionLevel,
+    ServicePrincipal,
+)
 
+from pharma_data.spec import TABLES
+from pharma_data.writer import write_all
 from pharma_infra.core.context import Context
+from pharma_infra.core.roles import role_names
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks import common
 from pharma_settings import read_env_file
@@ -29,6 +43,13 @@ SERIALIZED = json.dumps({"instructions": {"sql_functions": []}, "version": 2})
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 OTHER = GenieSpace(space_id=OLD_ID, title=DEFAULT_NAMES.genie_title, parent_path=PARENT)
 CERTIFIED = ("shortest_bom_path", "check_policy", "trace_supply_exposure")
+READ = GenieSpace.from_dict(
+    {"space_id": NEW_ID, "title": TITLE, "etag": "1", "serialized_space": SERIALIZED}
+)
+SPS = [role.name for role in role_names(env={})]
+ROLE, SP = BENCHMARK_ROLES[1], SPS[0]
+SCIM = ["groups.list"] * len(BENCHMARK_ROLES) + ["service_principals.list"] * len(SPS)
+POST_CREATE = "space exists and the env file holds its id"
 Env = dict[str, str | None]
 Run = tuple[object, list[str], Path]
 Runner = Callable[..., Run]
@@ -38,15 +59,47 @@ def _space(parent: str) -> GenieSpace:
     return GenieSpace(space_id=OLD_ID, title=TITLE, parent_path=parent)
 
 
+def _entry(name: str, level: str, kind: str = "display_name") -> AccessControlResponse:
+    permission = Permission(permission_level=PermissionLevel(level))
+    return AccessControlResponse(all_permissions=[permission], **{kind: name})
+
+
+class Scim:
+    """Fake SCIM groups or service principals. Workspace.parents maps a name to
+    the groups it is in, and each list finds Workspace.found principals."""
+
+    def __init__(self, ws: "Workspace", api: str) -> None:
+        self.ws, self.api = ws, api
+
+    def list(self, filter: str, attributes: str) -> list[Group | ServicePrincipal]:
+        self.ws.calls.append(f"{self.api}.list")
+        name = filter.split('"')[1]
+        up = [ComplexValue(value=g) for g in self.ws.parents.get(name, [])]
+        if self.api == "groups":
+            return [Group(display_name=name, groups=up)] * self.ws.found
+        sp = ServicePrincipal(display_name=name, application_id=f"app-{name}")
+        return [dataclasses.replace(sp, groups=up)] * self.ws.found
+
+    def get(self, id: str) -> Group:
+        self.ws.calls.append("groups.get")
+        up = [ComplexValue(value=g) for g in self.ws.parents.get(id, [])]
+        return Group(display_name=id, groups=up)
+
+
 class Workspace:
-    """Fake genie and permissions APIs; any other call raises AttributeError."""
+    """Fake genie, permissions and SCIM APIs; any other call raises."""
 
     def __init__(self, spaces: list[GenieSpace], fail_grant: bool = False) -> None:
         self.genie = self.permissions = self
+        self.groups = Scim(self, "groups")
+        self.service_principals = Scim(self, "service_principals")
         self.spaces, self.fail_grant, self.new_id = spaces, fail_grant, NEW_ID
         self.calls: list[str] = []
         self.created: dict[str, str] = {}
         self.granted: list[tuple[str | None, PermissionLevel | None]] = []
+        self.acl = [_entry("operator@x", "CAN_MANAGE", "user_name")]
+        self.parents: dict[str, list[str]] = {}
+        self.found, self.reads = 1, [READ, READ]
 
     def list_spaces(self, page_token: str | None = None) -> GenieListSpacesResponse:
         self.calls.append("list_spaces")
@@ -71,6 +124,19 @@ class Workspace:
             raise DatabricksError(f"cannot update space {space_id}")
         assert (kind, space_id) == ("genie", NEW_ID)
         self.granted = [(a.group_name, a.permission_level) for a in access_control_list]
+        self.acl += [
+            _entry(g or "", lvl.value, "group_name") for g, lvl in self.granted
+        ]
+
+    def get(self, kind: str, space_id: str) -> ObjectPermissions:
+        self.calls.append("permissions.get")
+        assert (kind, space_id) == ("genie", NEW_ID)
+        return ObjectPermissions(access_control_list=self.acl)
+
+    def get_space(self, space_id: str, include_serialized_space: bool) -> GenieSpace:
+        self.calls.append("get_space")
+        assert (space_id, include_serialized_space) == (NEW_ID, True)
+        return self.reads.pop(0)
 
 
 @pytest.fixture
@@ -106,7 +172,8 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
         monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", env_file)
         monkeypatch.setattr(script.guard, "require_ready", check("ready"))
-        monkeypatch.setattr(script.guard, "require_data", check("data"), raising=False)
+        if refuse != "real data":
+            monkeypatch.setattr(script.guard, "require_data", check("data"))
         monkeypatch.setattr(script.Context, "create", create)
         made = script.SpaceBody("d", body.get("serialized", SERIALIZED))
         monkeypatch.setattr(script, "space_body", lambda manifest, data: made)
@@ -169,20 +236,27 @@ def test_a_store_function_is_refused(run: Runner, store: str) -> None:
 def test_create_grant_id_hidden_hash_printed(
     run: Runner, script: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Rules 1, 2, 4 to 6, 13 and 14: one create, CAN_RUN per role group, the id
-    only in the env file, the hash printed and no tracked file changed."""
+    """Rules 1, 2, 4 to 6, 13 and 14, and learning rules 1, 4 and 6: the full call
+    list, CAN_RUN per role group, the id only in the env file, both hashes
+    printed and no tracked file changed."""
     before = script.guard.git("status", "--porcelain")
     ws = Workspace([_space("/Users/x"), OTHER])
     code, _, env_file = run(ws)
     assert (code, script.TITLE) == (0, TITLE)
-    assert ws.calls == ["list_spaces"] * 2 + ["create_space", "permissions.update"]
+    writes = ["create_space", "permissions.update"]
+    reads = ["permissions.get", *SCIM, "get_space", "get_space"]
+    assert ws.calls == ["list_spaces"] * 2 + writes + reads
     sent = {"warehouse_id": "wh-bench", "serialized": SERIALIZED, "title": TITLE}
     assert ws.created == sent | {"description": "d", "parent_path": PARENT}
     assert ws.granted == [(group, PermissionLevel.CAN_RUN) for group in BENCHMARK_ROLES]
     printed = "".join(capsys.readouterr())
     assert [i for i in (NEW_ID, OLD_ID) if i in printed] == []
     digest = hashlib.sha256(SERIALIZED.encode()).hexdigest()
-    assert f"serialized space sha256 {digest}" in printed.splitlines()
+    live = script.genie_baseline.space_sha256(READ)
+    lines = [f"serialized space sha256 {digest}", f"live space sha256 {live}"]
+    assert set(lines) <= set(printed.splitlines())
+    assert "operator@x: CAN_MANAGE" in printed
+    assert f"{ROLE}: CAN_RUN" in printed
     saved = read_env_file(env_file)
     assert saved == {"A": "1", "PHARMA_GENIE_SPACE_ID": NEW_ID, "B": "2"}
     assert script.guard.git("status", "--porcelain") == before
@@ -207,3 +281,80 @@ def test_a_create_with_no_id_stops_before_the_env_write(run: Runner) -> None:
     assert "env file holds" not in str(code)
     assert ws.calls == ["list_spaces", "create_space"]
     assert f"PHARMA_GENIE_SPACE_ID={OLD_ID}" in env_file.read_text()
+
+
+@pytest.mark.parametrize(
+    ("held", "parents", "found", "says"),
+    [
+        (_entry(ROLE, "CAN_MANAGE", "group_name"), {}, 1, f"{ROLE}: CAN_MANAGE"),
+        (_entry(f"app-{SP}", "CAN_EDIT", "service_principal_name"), {}, 1, "CAN_EDIT"),
+        (
+            _entry("team", "CAN_EDIT", "group_name"),
+            {SP: ["in"], "in": ["team"]},
+            1,
+            "team: CAN_EDIT",
+        ),
+        (None, {SP: ["in"], "in": ["admins"]}, 1, f"{SP} is a workspace admin"),
+        (None, {ROLE: ["admins"]}, 1, f"{ROLE} is a workspace admin"),
+        (None, {}, 2, f"role group {BENCHMARK_ROLES[0]} found 2 times"),
+    ],
+    ids=["group-manages", "sp-edits", "nested-edits", "nested-admin", "admin", "twice"],
+)
+def test_the_learning_check_fails_closed(
+    run: Runner,
+    held: AccessControlResponse | None,
+    parents: dict[str, list[str]],
+    found: int,
+    says: str,
+) -> None:
+    """Learning rules 1 to 3: an editing role principal, directly or through a
+    nested group, a workspace admin, or a role principal not found exactly once
+    exits 1 after the grant, says where the id is and writes nothing more."""
+    ws = Workspace([])
+    ws.acl += [held] if held else []
+    ws.parents, ws.found = parents, found
+    code, _, env_file = run(ws)
+    assert says in str(code)
+    assert POST_CREATE in str(code)
+    assert "get_space" not in ws.calls
+    assert ws.calls.count("permissions.update") == 1
+    assert read_env_file(env_file)["PHARMA_GENIE_SPACE_ID"] == NEW_ID
+
+
+def test_two_reads_that_differ_print_no_baseline(
+    run: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Learning rule 4: an etag that moves between the reads stops the script."""
+    ws = Workspace([])
+    ws.reads = [READ, dataclasses.replace(READ, etag="2")]
+    code, _, _ = run(ws)
+    assert POST_CREATE in str(code)
+    assert "live space sha256" not in capsys.readouterr().out
+
+
+def test_the_real_data_tie_refuses_a_changed_file(
+    run: Runner, script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Learning rule 5 [seq M1]: the real guard.require_data refuses a changed
+    data file before the settings load and before any workspace call."""
+    empty = {spec.key: {name: [] for name in spec.column_names} for spec in TABLES}
+    write_all(empty, {"notes": [{"a": 1}]}, 0, tmp_path / "data")
+    (tmp_path / "data" / "knowledge" / "notes.json").write_text("[]\n")
+    monkeypatch.setattr(script.guard, "DATA", tmp_path / "data")
+    ws = Workspace([])
+    code, done, _ = run(ws, refuse="real data")
+    assert "notes.json does not match" in str(code)
+    assert (done, ws.calls) == (["ready"], [])
+
+
+def test_no_require_data_stub_passes_raising_false() -> None:
+    """Learning rule 5: each require_data stub here raises when guard lacks it."""
+    tree = ast.parse(Path(__file__).read_text())
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    stubs = [
+        c
+        for c in calls
+        if "require_data" in [getattr(a, "value", None) for a in c.args]
+    ]
+    assert stubs
+    assert [k.arg for c in stubs for k in c.keywords] == []
