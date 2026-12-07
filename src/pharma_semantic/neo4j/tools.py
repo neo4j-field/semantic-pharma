@@ -58,7 +58,7 @@ from .tool_context import (
     keyed,
     knowledge_keys,
     platform_entry,
-    rank_decisions,
+    prior_decisions,
 )
 from .tool_describe import TYPES, object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
@@ -244,7 +244,7 @@ class NeoTools:
             "data_products": products,
             "tables": tables,
             "policies": context_policies(self._read("policy_rules"), tables, role),
-            "prior_decisions": rank_decisions(
+            "prior_decisions": prior_decisions(
                 text, prefixes, artifacts, self._read("context_decisions")
             ),
             "certified_queries": [keyed(q, "certified_queries") for q in certified],
