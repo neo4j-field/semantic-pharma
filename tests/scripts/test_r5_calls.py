@@ -18,8 +18,9 @@ import pytest
 import yaml
 
 from pharma_eval.agent.prompts import knowledge_text
-from pharma_semantic.shared.certified import CertifiedQuery
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 from pharma_semantic.shared.knowledge_schema import REPO_KNOWLEDGE_DIR
+from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.metric_specs import (
     MetricFormat,
     SharedDimension,
@@ -155,6 +156,41 @@ def test_the_six_month_filters_take_iso_dates(values: Values) -> None:
     ]
     assert len(months) == 6
     assert all(date.fromisoformat(str(v)).day == 1 for v in months)
+
+
+def test_each_value_is_the_first_in_sort_order(
+    values: Values,
+    data_dir: Path,  # noqa: F811
+) -> None:
+    """Review SHOULD 1 [r5-inputs rule 1]: a P3 value is the MIN of its column
+    over the metric's rows after its WHERE, and every P5 or P6 candidate sorted
+    before the picked one returns no rows. No data value is pinned in git."""
+    con = r5.seeded(data_dir)
+    specs = load_metric_specs(load_manifest(data_dir / "manifest.json").as_of)
+    for name, cols in values.filters.items():
+        [(column, value)] = cols.items()
+        spec = specs[name]
+        expr = {d.name: d.expr for d in spec.dimensions}[column]
+        where = f" WHERE {spec.filter}" if spec.filter else ""
+        source = f"(\n{spec.source}\n) AS src{where}"
+        [(low,)] = r5._rows(con, f"SELECT MIN({expr}) FROM {source}")  # noqa: S608 - spec text
+        assert value == r5._value(low), name
+    ids = "SELECT material_id FROM supply_demo.dbo.material WHERE material_typ"
+    links = "SELECT supplier_id, material_id FROM supply_demo.dbo.supplier_material"
+    fg = (f"{ids} {op} 'FG'" for op in ("<>", "="))
+    mats, fgs = (sorted(con.execute(sql).fetchall()) for sql in fg)
+    tries = {
+        "P5": sorted(con.execute(links).fetchall()),
+        "P6": [(m, f) for (m,) in mats for (f,) in fgs],
+    }
+    queries = {q.name: q for q in load_certified()}
+    for pair, candidates in tries.items():
+        query = queries[TOOL_PAIRS[pair].n_tool]
+        picked = values.certified[pair]
+        before = candidates[: candidates.index(tuple(picked[k] for k in query.inputs))]
+        given = (dict(zip(query.inputs, c, strict=True)) for c in before)
+        assert r5._rows(con, query.text, **picked), pair
+        assert not any(r5._rows(con, query.text, **g) for g in given), pair
 
 
 def test_a_second_run_writes_the_same_bytes(values: Values, tmp_path: Path) -> None:
