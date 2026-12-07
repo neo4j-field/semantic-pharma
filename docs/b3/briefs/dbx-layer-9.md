@@ -23,4 +23,36 @@ Add `"-- Mirrors 'trace_supply_exposure'."` to the flagged cases in `test_arm_ne
 
 ## Paths and stop line
 
-The paths are those of `dbx-layer-8.md`. Stop and report if the diff passes 730 changed lines (raised from 400, then 600, by the driver's rulings in `docs/b3/steps.md`, "dbx-layer-9 stop" and "dbx-layer-9 second stop"), or if any knowledge item P1 must serve has no row in D's store.
+```paths
+src/pharma_semantic/databricks/artifacts.py
+src/pharma_semantic/databricks/cli.py
+src/pharma_semantic/databricks/common.py
+src/pharma_semantic/databricks/compile.py
+src/pharma_semantic/databricks/context.py
+src/pharma_semantic/databricks/function_definition.py
+src/pharma_semantic/databricks/functions.py
+src/pharma_semantic/databricks/governance.py
+src/pharma_semantic/databricks/joins.py
+src/pharma_semantic/databricks/metric_specs.py
+src/pharma_semantic/databricks/metric_views.py
+src/pharma_semantic/databricks/pages.py
+src/pharma_semantic/databricks/reference_load.py
+src/pharma_semantic/databricks/snapshot.py
+src/pharma_semantic/databricks/tools.py
+src/pharma_semantic/databricks/uc_metadata.py
+src/pharma_semantic/databricks/validate.py
+semantic/databricks/compile_report.json
+semantic/databricks/compile_report.md
+semantic/databricks/governance/
+semantic/databricks/knowledge/
+semantic/databricks/metric_views/
+semantic/databricks/snapshot.json
+semantic/databricks/uc_metadata.json
+tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
+tests/pharma_eval/test_supply_demo_fence.py
+tests/pharma_semantic_databricks/
+tests/pharma_semantic_shared/
+tests/pharma_semantic_databricks/test_arm_neutral_text.py
+```
+
+The paths are those of `dbx-layer-8.md`, plus the arm-neutral test. Stop and report if the diff passes 730 changed lines (raised from 400, then 600, by the driver's rulings in `docs/b3/steps.md`, "dbx-layer-9 stop" and "dbx-layer-9 second stop"), or if any knowledge item P1 must serve has no row in D's store.
