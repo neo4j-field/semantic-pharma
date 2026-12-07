@@ -140,7 +140,8 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     ),
     "trace_supply_exposure": ToolSchema(
         "Trace a supplier's exposure through materials and the bill of materials to "
-        "finished goods, products and customers.",
+        "finished goods, products and customers. It returns the rows, the certified "
+        "query's name and sql, the certified query text.",
         _object_schema(
             {"supplier_id": {"type": "string"}, "material_id": {"type": "string"}},
             ["supplier_id"],
@@ -211,7 +212,8 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "uc_shortest_bom_path": ToolSchema(
         "Get the stages of the shortest current bill of materials path from a "
         "material to a finished good: one row per stage with the step, the material, "
-        "its name and its type.",
+        "its name and its type. It returns the rows, the certified query's name and "
+        "sql, the certified query text.",
         _object_schema(
             {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
             ["material_id", "finished_good"],

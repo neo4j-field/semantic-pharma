@@ -257,6 +257,13 @@ def test_tool_names_match_the_harness_arm_d_tools() -> None:
         assert _arm_d_tools()[tool.tool] == tool.function
 
 
+@pytest.mark.parametrize("pair", ["P5", "P6"])
+def test_p5_and_p6_call_sql_the_certified_query_text(pair: str) -> None:
+    """arms-wire rule 7, contract 3.1 "P5 and P6 sql" [seq 3.1 S1]."""
+    for shape in (TOOL_PAIRS[pair].d, TOOL_PAIRS[pair].n):
+        assert shape.description.endswith(" and sql, the certified query text.")
+
+
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
 def test_mirrored_inputs_match_the_tool_schema(tool: tools.MirroredTool) -> None:
     shape = ARM_D_FIXED_TOOL_SCHEMAS.get(tool.tool) or ARM_N_TOOL_SCHEMAS[tool.function]
