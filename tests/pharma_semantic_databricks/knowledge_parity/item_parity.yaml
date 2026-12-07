@@ -26,7 +26,7 @@ main_text:
 open_gaps:
   # Each table below has a curated description, so P1's shaping drops its
   # warehouse comment on both arms. N serves the comment through P2's
-  # warehouse_comment. D's P2 has none yet (dbx-layer-10), and d_hay leaves out
+  # warehouse_comment. D's P2 has none yet (dbx-layer-11), and d_hay leaves out
   # ref.catalog_tables, which D's agent reads only through P1.
   # account: curated description; D's P2 has no warehouse_comment yet.
   - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}
