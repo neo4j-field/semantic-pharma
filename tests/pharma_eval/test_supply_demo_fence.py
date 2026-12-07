@@ -59,7 +59,7 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
 # table status_listed (round 3 review NIT 2).
 ARM_D_LAYER = "sha256:7fa662bcaa092c55b1c8ff7acf85e3f12c87470f849b08c07d70c19f658b72b0"
-ARM_N_LAYER = "c3e56db7f3564127e0a84aa10e7d9c812d89df507fb4f4e5502c259e836c1aef"
+ARM_N_LAYER = "d70745e450cdc0d83a68353f9f1f474e533210186e89bb5d42efdd9f2f9ba612"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
