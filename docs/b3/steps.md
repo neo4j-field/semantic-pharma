@@ -1166,3 +1166,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Driver ruling: S1, S2, N1, N2's docstring and N3 go on `arms-wire` now. The stop-line waiver rises from 700 to 760 for these test-first fixes.
   - **Guard:** The guard refused two read-only commands that named the `eval/` folder, reading it as the shell builtin. The reviewer then read the files with Read and `git show`, which is not a retry of a refused action. This goes on the Later list for the user's next guard patch.
   - A whole-tree `git grep -c` printed match counts for two `eval/plans/b3-cal*` files, and no content. Those files are not on the forbidden list. Disclosed.
+- **Lane C review of `p7-seed` at `21b44a27`:** AGREE, with 0 MUST, 0 SHOULD and 3 NIT. Review sha256 1415fd4b…261b.
+  - The three compare changes are needed, and each is stricter or neutral. Of 13 mutants making N differ from D, 12 were killed; the one survivor is killed by a unit test.
+  - The differing-row test does not pass trivially.
+  - The transpile adds NULLS FIRST, which matches Databricks ordering. Spark's TO_JSON leaves null fields out where DuckDB writes null. That affects only the stand-in's row_json text, not D/N equality.
+  - Driver ruling: seq's S1 and the reviewer's three nits fold into `p7-seed` before merge.
