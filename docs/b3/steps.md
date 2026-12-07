@@ -1038,3 +1038,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **`neo-layer-9` rule 19, `9dda8c47`:** The row_json test is parametrized over all six imported sets, and all six pass with no src change.
   - CI run `47748282501` on `20b08e3b` failed two jobs. One is the waived line budget. The other is `test_the_fence_leaves_the_arm_d_and_n_layers_unchanged`, because `tools.cypher` moves `ARM_N_LAYER`.
   - **Ruling:** Under the "Layer pins" line, the pin file joins neo-layer-9's paths, and rule 20 updates `ARM_N_LAYER` only. `ARM_D_LAYER` passes, so D's compiled layer is unchanged.
+- **Lane E fix round, `10c97440`:** It fixes review M1 and N1 to N3. The diff is +1014 −9 across 6 files, under 1050. CI run `47748773460` failed only Checks: line budgets and the test ratio, both waived.
+  - Under `--runxfail`, the five warehouse sets fail only on DuckDB's missing tables, after the call check passes. The six imported sets fail on N's envelope shape.
+  - N1's call check expects SQL literals with no bound parameters. `neo-layer-9` makes D's handler bind named parameters, so neo-layer-9 rule 21 moves that check to the bound form when neo-layer-9 merges b3 after lane E. `sides.py` joins neo-layer-9's paths for that check only.
+  - **seq on `neo-layer-9`:** M2 is closed at `9dda8c47`. The `903f3121` pin move is fine, and `ARM_D_LAYER` holding confirms rule 2. The branch may merge on green CI. M1 stays open until arms-wire rule 12.
+  - **`neo-layer-9` CI run `47748833485` on `903f3121`:** All test jobs passed. Only the waived line budget failed.

@@ -38,6 +38,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 ```paths
 tests/pharma_semantic_shared/cross_layer/test_pairs.py
+tests/pharma_semantic_shared/cross_layer/sides.py
 tests/pharma_eval/test_supply_demo_fence.py
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
@@ -60,3 +61,9 @@ Stop and report if the diff passes 700 changed lines. Moved lines count, so repo
 
 19. **row_json over every imported set [seq M2]:** `test_both_sides_write_the_same_row_json` is parametrized over all six `IMPORTED_SETS`, not only `approved_substitutes`. Each case must pass.
 20. **Layer pin [steps.md "Layer pins"]:** The `reference_imported` change in `semantic/neo4j/tools.cypher` moves `ARM_N_LAYER` in `tests/pharma_eval/test_supply_demo_fence.py`. Update that constant only, in one commit that cites the "Layer pins" line. `ARM_D_LAYER` stays as it is.
+21. **Lane E's call check [lane E review N1]:** On lane E's branch, the test warehouse `BranchExecutor` in `tests/pharma_semantic_shared/cross_layer/sides.py` asserts that D's handler sent the set and key as SQL literals, with no bound parameters. This branch's D handler binds named parameters instead. When this branch merges b3 after lane E, update that check to the bound form. It must assert three things:
+    - the statement holds the parameter markers;
+    - `set_name` and `key` are bound;
+    - a no-key call binds a typed STRING NULL.
+
+    A wrong set, a wrong key or a stray parameter must still fail it. Change nothing else in `sides.py`.
