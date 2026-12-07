@@ -185,7 +185,6 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ({"PHARMA_ENV_FILE": "/nonexistent/b3-live.env"}, [], "must name launch.LIVE"),
         ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, [], "the shared warehouse"),
         ({}, ["/Users/svc/b3"], "already exists"),
-        ({"GENIE_PARENT_PATH": "/Shared/b3"}, [], "under /Workspace/Shared"),
         ({"GENIE_PARENT_PATH": ""}, ["/Users/x"], "already exists"),
         ({"PHARMA_GENIE_SPACE_TITLE": TITLE}, [], "benchmark Genie space's title"),
     ],
@@ -202,6 +201,25 @@ def test_refusals_before_any_write(
     assert done == (full[: full.index(says)] if says in full else full)
     assert set(ws.calls) <= ({"list_spaces"} if says == "already exists" else set())
     assert f"PHARMA_GENIE_SPACE_ID={OLD_ID}" in env_file.read_text()
+
+
+@pytest.mark.parametrize(
+    "parent",
+    [
+        "/Workspace/Shared/b3",
+        "/Workspace/Shared/",
+        "/Shared",
+        "/Shared/b3",
+        "/Workspace/SharedX",
+    ],
+)
+def test_a_parent_under_shared_is_refused(run: Runner, parent: str) -> None:
+    """Review MUST-1: each form of a path under Shared is refused before any
+    workspace call, and a sibling such as /Workspace/SharedX is not."""
+    ws = Workspace([])
+    code, _, _ = run(ws, {"GENIE_PARENT_PATH": parent})
+    shared = parent != "/Workspace/SharedX"
+    assert ("under /Workspace/Shared" in str(code), ws.calls == []) == (shared, shared)
 
 
 def test_repo_body_lists_no_store_function(script: ModuleType) -> None:
@@ -235,6 +253,7 @@ def test_create_grant_id_hidden_hash_printed(
     before = script.guard.git("status", "--porcelain")
     ws = Workspace([_space("/Users/x"), OTHER])
     ws.acl.append(_entry("admins", "CAN_MANAGE", "group_name"))
+    ws.acl.append(_entry("app-deployer", "CAN_MANAGE", "service_principal_name"))
     code, _, env_file = run(ws)
     assert (code, script.TITLE) == (0, TITLE)
     writes = ["create_space", "permissions.update"]
@@ -249,6 +268,7 @@ def test_create_grant_id_hidden_hash_printed(
     live = script.genie_baseline.space_sha256(READ)
     lines = [f"serialized space sha256 {digest}", f"live space sha256 {live}"]
     lines += ["a user: CAN_MANAGE", "admins: CAN_MANAGE", f"{ROLE}: CAN_RUN"]
+    lines += ["app-deployer: CAN_MANAGE"]
     assert set(lines) <= set(printed.splitlines())
     assert "@" not in printed
     saved = read_env_file(env_file)
