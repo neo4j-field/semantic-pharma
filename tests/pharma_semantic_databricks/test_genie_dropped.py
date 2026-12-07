@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-from .conftest import DEV_QUESTIONS
+from .conftest import COMMITTED, DEV_QUESTIONS
 from .knowledge_parity.test_item_parity import (
     ITEMS,
     PARITY_DATA,
@@ -115,3 +116,18 @@ def test_a_repeated_item_key_raises(ctx: BuildContext, build: genie.GenieBuild) 
 
 def test_main_text_matches_the_item_parity_file() -> None:
     assert PARITY_DATA.main_text == genie.MAIN_TEXT
+
+
+def test_the_committed_report_lists_what_the_committed_space_drops(
+    ctx: BuildContext, build: genie.GenieBuild
+) -> None:
+    """The committed compile used the default names, so its physical space is
+    the logical one the function reads [S4]."""
+    report = json.loads((COMMITTED / "compile_report.json").read_text())
+    space = json.loads((COMMITTED / "genie" / "serialized_space.json").read_text())
+    committed = dataclasses.replace(build, space=space)
+    listed = report["genie"]["dropped_items"]
+    assert listed == genie.dropped_items(ctx.kb, committed)
+    assert len(listed) == len(genie.dropped_items(ctx.kb, build)) > 0
+    markdown = (COMMITTED / "compile_report.md").read_text()
+    assert f"{len(listed)} shared items are not in the space" in markdown
