@@ -278,6 +278,7 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
             "name": "paid_rate_rep_v1",
             "description": "d",
             "status": "unratified",
+            "ratified_by": "Field Operations",
             "variant_of": ["paid_rate"],
             "guidance": "Refuse to report it. Use paid_rate instead.",
             "key": "metrics:paid_rate_rep_v1",
