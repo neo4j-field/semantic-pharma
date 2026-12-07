@@ -36,6 +36,16 @@ from neo4j.exceptions import Neo4jError
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.graph import Graph, Row
 from pharma_semantic.shared.concept_match import match_concepts
+from pharma_semantic.shared.context_shape import (
+    concept_entry,
+    context_policies,
+    context_table,
+    described,
+    keyed,
+    knowledge_keys,
+    platform_entry,
+    prior_decisions,
+)
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
     KnowledgeBase,
@@ -56,17 +66,7 @@ from pharma_semantic.shared.tool_contract import (
 )
 from pharma_settings.resources import ResourceNames
 
-from .tool_context import (
-    concept_entry,
-    concept_terms_of,
-    context_policies,
-    context_table,
-    described,
-    keyed,
-    knowledge_keys,
-    platform_entry,
-    prior_decisions,
-)
+from .tool_context import concept_terms_of
 from .tool_describe import TYPES, object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
 from .tool_metric import MetricInputError, metric_args, metric_sql
