@@ -332,7 +332,8 @@ TOOL_PAIRS: dict[str, ToolPair] = {
 revision 3.8). A pair whose tool is in the maps above points at that schema.
 P5, P7 and P8 mirror N's schema, and N's ``shortest_bom_path`` reads D's, as
 ``databricks/tools.py`` and ``neo4j/tool_warehouse.py`` do. P3 and P4 have no
-entry in the maps yet; arms-wire registers them. P1's D schema takes N's
+entry in the maps: ``arm_tools.tool_shape`` reads every pair's D and N schema
+from this table, so the harness serves them from here. P1's D schema takes N's
 ``get_context`` inputs (arms-wire rule 8)."""
 
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)

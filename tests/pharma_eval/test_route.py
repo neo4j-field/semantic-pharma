@@ -7,7 +7,11 @@ from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring import route
 from pharma_eval.scoring.compare import _statements
 from pharma_semantic.databricks.common import METRICS_SCHEMA
-from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS, Platform
+from pharma_semantic.shared.tool_contract import (
+    TOOL_PAIRS,
+    UC_DESCRIBE_TOOLS,
+    Platform,
+)
 
 D, F = Platform.DATABRICKS, Platform.FABRIC
 RECORD = {"databricks": ["pharma_demo.core.product"]}
@@ -87,7 +91,14 @@ def test_metric_view_sources_match_the_compiled_views() -> None:
     assert built == yaml.safe_load(route.VIEW_SOURCES.read_text())
 
 
-@pytest.mark.parametrize("tool", UC_DESCRIBE_TOOLS)
+def test_both_p2_names_are_pinned() -> None:
+    """Review S2: the 3.8 P2 name and B2's name, as literals, so neither can
+    drop out of UC_DESCRIBE_TOOLS while the tests below still pass."""
+    assert TOOL_PAIRS["P2"].d_tool == "uc_describe_object"
+    assert set(UC_DESCRIBE_TOOLS) == {"uc_describe_object", "uc_describe"}
+
+
+@pytest.mark.parametrize("tool", ["uc_describe_object", "uc_describe"])
 def test_d_describe_is_a_layer_call_but_not_a_data_call(tool: str) -> None:
     """arms-wire rule 11: both P2 names, the 3.8 one and the one B2 records hold."""
     uses = [ToolUse(tool, 1), ToolUse("uc_query_metric", 2)]

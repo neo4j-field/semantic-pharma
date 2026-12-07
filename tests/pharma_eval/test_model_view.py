@@ -23,7 +23,7 @@ from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_cat
 from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.plan import Plan
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Arm, Role
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
@@ -36,8 +36,7 @@ PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
 CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
 SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
-UNREACHED = ("tool by that name", "is configured", "unknown tool")
-"""The errors of a call that never reached a working handler."""
+UNREACHED = ("tool by that name", "is configured", "unknown tool")  # S1, rule 4
 
 
 class NoGraph:
@@ -193,6 +192,16 @@ def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) ->
     assert sent_sql[1] not in block["content"]
 
 
+def test_n_warehouse_refuses_a_write_before_the_backend(
+    backend: FakeSqlBackend,
+) -> None:
+    """Review S1 (a): N's warehouse runs the same read-only guard as D."""
+    runner = arm_adapters.neo_warehouse(backend).runner
+    with pytest.raises(SqlExecutionError):
+        runner.execute("DELETE FROM x", PRINCIPAL, 1, 1)
+    assert backend.calls == []
+
+
 def test_model_view_is_to_dict_less_shown_on_every_arm_tool(
     backend: FakeSqlBackend,
 ) -> None:
@@ -208,6 +217,8 @@ def test_model_view_is_to_dict_less_shown_on_every_arm_tool(
             sample = _sample(d["input_schema"])
             tool_input = {"sql": "SELECT 1"} if name == "run_sql" else sample
             out = registry.dispatch(name, tool_input, CTX)
+            unreached = [t for t in UNREACHED if t in (out.error or "")]
+            assert unreached == [], (arm, name, out.error)
             stamped += bool(out.meta.sql)
             assert all(s.shown is None for s in out.meta.sql), (arm, name)
             assert out.model_view() == _no_shown(out.to_dict()), (arm, name)

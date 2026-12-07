@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.arm_tools import ArmDeps, build_registry
+from pharma_eval.agent.arm_tools import ArmDeps, build_registry, tool_shape
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
@@ -110,6 +110,16 @@ def test_the_arms_file_refuses_a_typo_and_a_genie_mismatch(
     path.write_text(G_YAML.replace(old, new))
     with pytest.raises(ConfigError, match=error):
         load_arms_config(path)
+
+
+@pytest.mark.parametrize(
+    ("name", "mirrors"),
+    [("uc_join_path", None), ("uc_join_path", "describe_object"), ("join_path", "x")],
+)
+def test_tool_shape_refuses_a_wrong_mirror(name: str, mirrors: str | None) -> None:
+    """Review N1: a D tool names its pair's N tool in mirrors; no other tool may."""
+    with pytest.raises(ConfigError, match="must mirror"):
+        tool_shape(name, mirrors)
 
 
 def _base() -> BaseTools:
