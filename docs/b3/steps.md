@@ -993,3 +993,4 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The rename's scorers accept the old name for B2 records [S3].
   - seq accepted the `9b` merge. Its C1 caller-function list goes to `dbx-layer-11` rule 12.
   `neo-layer-9`, `dbx-layer-11` and lane E's descriptions may build now.
+- **seq confirms the 3.8 fold-in at `83c42720`:** `neo-layer-9` may build. The contract line before R5 is enough for M3, and pre-registration 3 cites it by commit hash. seq's M1 nit, allowing only the key-binding swap, is added to `neo-layer-9` rule 1.
