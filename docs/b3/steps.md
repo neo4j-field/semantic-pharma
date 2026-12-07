@@ -1308,3 +1308,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - **What blocks the push:** The fast check fails only on the test ratio. That clears once fresh-genie's kit fix merges.
     - **Review:** The lane B reviewer is reviewing it now. The review checks the string filter on the object a statement grants on, against backticks and objects not named by catalog.
   - **certified-tiebreak:** It is at ca7b32c6 and CI run 47772045377 is green. The lane E reviewer is reviewing it.
+- **Merge op/b3-r4-fresh-genie 72fe8c72, 2026-12-07:** The re-review is CLEAN: `reviews/r4-fresh-genie-rereview.md`, sha256 b3a9d7ab.
+  - **Checks:** Mutants E, E2, N and N2 are killed. 122 touched tests pass, and mypy, ruff and format are clean.
+  - **Size:** The size overage is accepted.
+  - **Optional NITs:** They are parked for genie-learning or later:
+    - E3: no test uses a `~` or symlinked env path.
+    - A repo-root `.env` that sets `PHARMA_ENV_FILE`. dbx-only has the same shape.
+    - The RERUN wording.
+    - One import spelling for launch across fresh_genie and deploy_layers.
+  - **Live use:** It waits for dbx-only's `require_data` and for genie-learning.
