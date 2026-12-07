@@ -31,6 +31,10 @@ RELATIONSHIP_KEY = ("source", "type", "target")
 NOT_EXPRESSIBLE = REPO / "semantic" / "shared" / "parity" / "not_expressible.yaml"
 PARITY = Path(__file__).with_name("item_parity.yaml")
 Arm = Literal["databricks", "neo4j"]
+P1_ONLY = "catalog_tables"
+"""D's agent reads this ref table only through P1, whose shared shaping drops
+a table's comment when it has a curated description. Its rows count only once
+D's P2 serves warehouse_comment (dbx-layer-8 review MUST 1)."""
 
 
 class Gap(BaseModel):
@@ -107,15 +111,23 @@ def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
     has no Genie in B3, so the Genie space is not read. The reference load's
     strings count too as Databricks reads them, backslash escapes undone."""
     sql = compiled / "sql"
-    files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("[56]0_*.sql")]
+    files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("60_*.sql")]
     rows = [v for r in uc_metadata.doc_rows(ctx) for v in r if v]
-    trees = (
-        t
-        for p in sql.glob("50_*.sql")
-        for t in sqlglot.parse(p.read_text(), "databricks")
-    )
+    raw = [p.read_text() for p in sorted(sql.glob("50_*.sql"))]
+    load = [_without_p1_only(text) for text in raw]
+    assert load != raw, f"the reference load has no ref.{P1_ONLY}"
+    trees = (t for text in load for t in sqlglot.parse(text, "databricks"))
     loads = [s.this for t in trees if t for s in t.find_all(exp.Literal) if s.is_string]
-    return _lines([*rows, *loads, *(p.read_text() for p in files)])
+    return _lines([*rows, *loads, *load, *(p.read_text() for p in files)])
+
+
+def _without_p1_only(text: str) -> str:
+    """The reference load without the P1_ONLY table's statements. The compile
+    writes one statement per blank-line block."""
+    blocks = text.split("\n\n")
+    kept = [b for b in blocks if f"pharma_semantic.ref.{P1_ONLY} " not in b]
+    assert len(blocks) - len(kept) in (0, 2), "expected one CREATE and one INSERT"
+    return "\n\n".join(kept)
 
 
 @pytest.fixture(scope="module")
