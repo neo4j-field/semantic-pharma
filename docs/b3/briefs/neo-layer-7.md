@@ -12,7 +12,8 @@ D's P1 must give N's P1 shape, item for item. N's row-shaping helpers in `src/ph
 2. **The matcher stays:** `rank_concepts` and the word helpers stay in `neo4j/` unless a moved helper needs them. Name any you move.
 3. **No behavior change:** N's P1 output does not change. The existing N tests pass unchanged. Add one test in `tests/pharma_semantic_shared/` that pins one entry of each kind on a small row, so the shared module has its own tests.
 4. **Citation:** Commit messages cite "steps.md D's P1 stop".
-5. **No Docker:** The driver runs the Docker tests before the merge.
+5. **Rows only [seq S1]:** `shared/context_shape.py` works only on the rows passed in. It reads no file and imports no knowledge loader, so D cannot reach the YAML through it. A test checks its imports.
+6. **No Docker:** The driver runs the Docker tests before the merge.
 
 ## Paths
 

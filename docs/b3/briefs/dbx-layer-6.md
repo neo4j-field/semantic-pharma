@@ -15,7 +15,8 @@ Contract P1 says each layer serves the matched concepts' content "from its own s
 5. **Gap citations:** Each commit cites the contract line, such as "contract P1, own store", or the `item_parity.yaml` pattern it closes.
 6. **Compiled output:** Recompile `semantic/databricks/`. `test_committed_compile_matches_a_fresh_compile` passes.
 7. **Tests first, visibly:** Commit each test before its code.
-8. **Not here:** The P1 handler, its schema and its description are in `dbx-layer-7`. S5's `tools.join_paths` snapshot, the S4 `dropped_items` wiring and the 49 Genie-era gaps are in `dbx-layer-8`.
+8. **Databricks string rules [seq M1]:** `sql_str` in `common.py` escapes with backslashes, the way Databricks reads them. DuckDB's plain literals do not. The DuckDB test reads the literals with Databricks' rules, as DuckDB `E'...'` strings or by decoding them in the test. It never bends the SQL to suit DuckDB. It compares value for value, and one fixture value holds an apostrophe, a backslash and a newline.
+9. **Not here:** The P1 handler, its schema and its description are in `dbx-layer-7`. S5's `tools.join_paths` snapshot, the S4 `dropped_items` wiring and the 49 Genie-era gaps are in `dbx-layer-8`.
 
 ## Paths
 

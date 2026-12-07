@@ -166,6 +166,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
 - [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
 - [ ] At least one P3 equality call filters on a dimension whose declared expression is not a raw column, such as a quarter [seq, revision 3.4 check].
+- [ ] P1 equality runs live under each principal in `principals.yaml`: one D P1 call and one N P1 call per principal. Each pair compares the whole result value for value after `ResourceNames`, not only the key sets. A difference is a Decision 9 tool error. Only a live read finds a bad load or a role with no grant on the new reference tables. It costs warehouse time only [seq M2, "D's P1 stop"].
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**
@@ -184,6 +185,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 
 **R8, report and merge**
 - [ ] The report gives family A, then family G apart with its n, and the redesign beside every row.
+- [ ] The D arm description says P1's content sits in reference tables that B3 loads into Unity Catalog from the shared knowledge, not in native Unity Catalog features [seq S2].
 - [ ] The list of shared items that Genie's limits dropped sits beside G1 and G2.
 - [ ] Any sensitivity row from the leak check sits beside its family.
 - [ ] The report says that N's mirrors of the two certified query tools run warehouse SQL, not graph walks [N5].
