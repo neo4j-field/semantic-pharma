@@ -22,6 +22,10 @@ POLICY_TAG_PREFIX = "pharma_policy_"
 key may not hold ``-``. The tag value is the policy's effect."""
 
 
+class UnknownNameError(LookupError):
+    """The name is not the exact knowledge name of a table or metric."""
+
+
 @dataclass(frozen=True)
 class Tag:
     key: str
@@ -110,6 +114,18 @@ def table_policies(kb: KnowledgeBase, table: str) -> list[Policy]:
     ]
 
 
+def _knowledge_tables(kb: KnowledgeBase) -> set[str]:
+    """Every table the knowledge names: dataset sources, data product tables,
+    table status entries, and the tables of policies and policy columns."""
+    return (
+        {d.source for model in kb.semantic_models for d in model.datasets}
+        | {t for product in kb.data_products for t in product.tables}
+        | {s.table for s in kb.table_status}
+        | {t for p in kb.policies for t in p.tables}
+        | {split_column(c)[0] for p in kb.policies for c in p.columns}
+    )
+
+
 def _on_databricks(table: str) -> bool:
     return table.startswith(f"{DATABRICKS_PREFIX}.")
 
@@ -166,14 +182,18 @@ def _certification(kb: KnowledgeBase, table: str) -> str | None:
 def tags_and_constraints(kb: KnowledgeBase, name: str) -> TagsAndConstraints:
     """The tags and constraints of the table or metric ``name``.
 
-    A metric gets the certification tag when its status is ratified, and no
-    constraints. Any other name is a table.
+    ``name`` is the exact knowledge name. Any other spelling, such as a
+    case-only difference, raises ``UnknownNameError``: callers resolve P2's
+    case-free lookup to the knowledge name first. A metric gets the
+    certification tag when its status is ratified, and no constraints.
     """
     if name in kb.metrics():
         link = next((m for m in kb.metric_links if m.name == name), None)
         ratified = link is not None and link.status == "ratified"
         tags = (Tag(CERTIFICATION_TAG, CERTIFIED),) if ratified else ()
         return TagsAndConstraints(tags, (), (), ())
+    if name not in _knowledge_tables(kb):
+        raise UnknownNameError(f"{name!r} is not a knowledge table or metric name")
     policies = sorted(kb.policies, key=lambda p: p.id)
     tag_list = [Tag(policy_tag_key(p), p.effect) for p in table_policies(kb, name)]
     if (value := _certification(kb, name)) is not None:
@@ -207,6 +227,7 @@ __all__ = [
     "JoinPathKey",
     "Tag",
     "TagsAndConstraints",
+    "UnknownNameError",
     "policy_tag_key",
     "table_policies",
     "tags_and_constraints",
