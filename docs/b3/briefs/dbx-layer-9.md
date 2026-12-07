@@ -17,6 +17,10 @@ N's offline fake serves no prior decisions, so the whole-result test cannot comp
 
 P1 serves each table's status, `replaced_by`, reason and the old tables it replaces, as N's does. `ref.table_status` stores `replaced_by` as a Unity Catalog name, so map it back to the knowledge name before shaping. A test covers one replaced table.
 
+## Arm-neutral self-check [dbx-layer-8 recheck, SHOULD 1]
+
+Add `"-- Mirrors 'trace_supply_exposure'."` to the flagged cases in `test_arm_neutral_text.py`'s self-check, so a substring widening of the certified-name exemption fails. You may add `tests/pharma_semantic_databricks/test_arm_neutral_text.py` to your paths.
+
 ## Paths and stop line
 
 The paths are those of `dbx-layer-8.md`. Stop and report if the diff passes 400 changed lines, or if any knowledge item P1 must serve has no row in D's store.
