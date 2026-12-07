@@ -332,10 +332,12 @@ def _p7_equal(d_side: DSide, n_side: NSide, set_name: str, key: str | None) -> N
 
 
 def _first_key(d_side: DSide, set_name: str) -> str:
-    """The key of the first row D returns for ``set_name`` with no key."""
-    unkeyed = d_side.reference(set_name, None)
-    assert unkeyed["meta"]["rows_returned"], set_name
-    key: str = unkeyed["result"]["rows"][0]["key_value"]
+    """The first key that is not null in the rows D returns for ``set_name``
+    with no key. A left join can leave a row's key null (ndc_crosswalk)."""
+    rows = d_side.reference(set_name, None)["result"]["rows"]
+    keys = [r["key_value"] for r in rows if r["key_value"] is not None]
+    assert keys, set_name
+    key: str = keys[0]
     return key
 
 

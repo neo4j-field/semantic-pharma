@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import sqlglot
 import yaml
 
 from pharma_semantic.databricks import tools
@@ -114,8 +115,10 @@ def _run_cut(
     parameters: Mapping[str, object],
     max_rows: int,
 ) -> Rows:
-    """``sql`` run on the store, cut at the row limit as the warehouse cuts it."""
-    cur = store.execute(sql, dict(parameters))
+    """Databricks ``sql`` run on the store in DuckDB's dialect, its ``:name``
+    markers bound, cut at the row limit as the warehouse cuts it."""
+    [duck] = sqlglot.transpile(sql, read="databricks", write="duckdb")
+    cur = store.execute(duck, dict(parameters))
     columns = [c[0] for c in cur.description]
     rows = [list(r) for r in cur.fetchall()]
     return Rows(columns, rows[:max_rows], len(rows) > max_rows)
@@ -143,8 +146,7 @@ class StoreRunner:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
-        duck = sql.replace(":set_name", "$set_name").replace(":key", "$key")
-        return _run_cut(self.store, duck, parameters or {}, max_rows)
+        return _run_cut(self.store, sql, parameters or {}, max_rows)
 
 
 def _function_body(compiled: Path, name: str) -> str:
@@ -281,7 +283,7 @@ class DSide:
         """The whole envelope of D's ``uc_get_reference`` handler, its call run
         as the asked set's branch of the compiled function, in the function's
         order. An imported set's branch reads ``reference_rows``. A warehouse
-        set's branch needs warehouse tables the store does not hold yet. Any
+        set's branch reads the seeded warehouse tables [p7-seed rule 1]. Any
         other set, or a set whose branch is missing, raises (review R2-S1)."""
         body = _function_body(self.compiled, "get_reference")
         inner, order = body.split("SELECT * FROM (\n  ", 1)[1].rsplit("\n)\n", 1)
@@ -293,7 +295,6 @@ class DSide:
             raise ValueError(f"no get_reference branch for set {set_name!r}")
         [branch] = own
         sql = f"SELECT * FROM (\n  {branch}\n)\n{order}"  # noqa: S608
-        sql = sql.replace(":set_name", "$set_name").replace(":key", "$key")
         executor = BranchExecutor(self.store, sql, set_name, key)
         [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
         handler = tools.DatabricksTools(executor).mirrored(tool)
@@ -465,6 +466,8 @@ class NSide:
         return text
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The whole envelope of N's ``get_reference``, as the run's principal."""
+        """The whole envelope of N's ``get_reference`` as the model sees it, as
+        the run's principal: a warehouse set's statement is its shown text
+        [neo-layer-9 rule 22 R2]."""
         args = {"set_name": set_name, "key": key}
-        return self.tools.get_reference(args, Ctx()).to_dict()
+        return self.tools.get_reference(args, Ctx()).model_view()
