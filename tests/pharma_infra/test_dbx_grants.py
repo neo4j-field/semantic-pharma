@@ -493,8 +493,14 @@ def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  
     env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
     assert grants.run(make_ctx(env, dry_run=True), make_role_client=never) == 0
     err = capsys.readouterr().err
-    assert (
-        f"+ update permissions on genie space {SPACE_ID}: CAN_RUN for FIELD_SALES"
-        in err
-    )
+    assert "+ update permissions on the genie space: CAN_RUN for FIELD_SALES" in err
     assert f"+ genie get-space {SPACE_ID} as " in err
+
+
+def test_genie_can_run_grants_can_run_and_logs_no_id(make_ctx, dbx, capsys) -> None:  # type: ignore[no-untyped-def]
+    """fresh_genie.py calls it, and its log must not show the space id."""
+    grants.genie_can_run(make_ctx(ENV, workspace=dbx.client()), SPACE_ID)
+    assert [(t, i, a.group_name, a.permission_level) for t, i, a in dbx.space_acl] == [
+        ("genie", SPACE_ID, role, PermissionLevel.CAN_RUN) for role in ROLES
+    ]
+    assert SPACE_ID not in capsys.readouterr().err
