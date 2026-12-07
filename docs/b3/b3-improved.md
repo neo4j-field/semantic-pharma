@@ -113,7 +113,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 | R0, decide | The user answers the open questions, and seq reviews this design | Complete. seq gave AGREE at `6390ae0a` |
 | R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | Complete |
 | R2, build | Lanes A to E merge with tests first, each reviewed. The item parity list is empty | Complete at `b56d06b1` |
-| R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | In progress: `redesign-budget-2`, `dry-run-n`, `r5-inputs` and `arm-pins` |
+| R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | Complete, 2026-12-07: full gates green on `0c899fc0`, seq's leak check PASS |
 | R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Pending |
 | R5, smoke | One dev pass on all five arms shows every tool works. It records tool errors only, and no pool question runs | Pending |
 | R6, pre-register | Pre-registration 3 is READY. The plan files, cap and guard patch are set, G's subset is drawn, the dry run passes, and `b3-batch` is tagged | Pending |
@@ -149,11 +149,11 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 
 **R3, integrate**
 - [x] `arms.yaml` defines W, K, D, N and G, and arm T is gone. Done in `arms-wire`.
-- [ ] The item parity test, the mirror check and the cross-layer tests pass.
-- [ ] seq's leak check runs once on the compiled D layer, N's export, K's text and the Genie space content. Any leak is handled by Decision 10.
-- [ ] Lane E adds `B3_ARM_PINS` for W, K, D, N and G, in the same shape as the B2 pin test: each system prompt's sha256 and each `arms.yaml` entry's sha256. A prompt change after R3 then fails CI. An R4 or R5 fix updates the pins in the open, which triggers the M8 rerun [seq 3.9 S1].
-- [ ] The check runs only after `dbx-layer-10` merges, so D's snapshot covers `sql/` [seq F1]. At R3 it checks N's offline load plan. The M8 rerun after the R4 reset checks N's new export [seq F2].
-- [ ] Full gates pass on the tip: pytest, ruff, the format check and mypy.
+- [x] The item parity test, the mirror check and the cross-layer tests pass. Full CI 47788323648 on `0c899fc0`.
+- [x] seq's leak check runs once on the compiled D layer, N's export, K's text and the Genie space content. Any leak is handled by Decision 10.
+- [x] Lane E adds `B3_ARM_PINS` for W, K, D, N and G, in the same shape as the B2 pin test: each system prompt's sha256 and each `arms.yaml` entry's sha256. A prompt change after R3 then fails CI. An R4 or R5 fix updates the pins in the open, which triggers the M8 rerun [seq 3.9 S1].
+- [x] The check runs only after `dbx-layer-10` merges, so D's snapshot covers `sql/` [seq F1]. At R3 it checks N's offline load plan. The M8 rerun after the R4 reset checks N's new export [seq F2].
+- [x] Full gates pass on the tip: pytest, ruff, the format check and mypy. CI 47788323648 on `0c899fc0`, all 5 test shards.
 
 **R4, live**
 Each live step has its own guard patch, which the user applies, and its own go [N2].

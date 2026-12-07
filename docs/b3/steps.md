@@ -1418,3 +1418,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - The trace runs against the final plan files, G's included.
     - G's draw: the steps line names the draw script's sha256, the script reads ids and skill groups only, and the seed is fixed before the draw. seq rechecks the 30 ids, 10 per group.
     - Pre-registration 3 records the plan files' sha256 values and G's seed beside RUNTIME_LAYER. The batch cap comes from the user's go after the dry run, not from the old $78.
+- **R3 closed, 2026-12-07:** CI 47788323648 on `0c899fc0` is green: checks, mypy and all 5 test shards. The docs-only run on d9b3bf02 skips the tests, so the earlier cancelled run on the merge commit was rerun.
+  - **D inputs:** unchanged since 399ab784, so seq's leak check, the R3 group hashes and the 571d233f condition all hold on this tip.
+  - **R4 patches:** No rebuild is needed. The 2026-12-06 build applies in order (dbx, genie, aura) on d9b3bf02. Every approval.md hash matches the patched files, and 891 guard and live-script tests pass on the patched copy.
+    - The earlier rebuild note for genie_baseline.py is withdrawn. approval.md pins no scripts/live file, and the clean-tree tie on `scripts/live` already covers it.
+    - The patch sha256 values are r4-dbx cdc43dc7…, r4-genie 77eaa6ac… and r4-aura 5719cccb….
+  - **Next:** R4 waits for the user to apply the patches and give each live step its own go. The order is the Databricks redeploy, then the fresh Genie space, then the Aura reset, under the $15 cap shared with R5.
