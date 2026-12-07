@@ -33,13 +33,16 @@ def d_side(
 
 
 @pytest.fixture(scope="module")
-def n_side(ctx: BuildContext) -> NSide:  # noqa: F811
+def n_side(
+    ctx: BuildContext,  # noqa: F811
+    store: duckdb.DuckDBPyConnection,  # noqa: F811
+) -> NSide:
     plan = LoadPlan()
     compile_catalog(plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
     compile_semantics(plan, ctx.kb)
     compile_metric_specs(plan, ctx.kb, ctx.manifest.as_of)
     compile_reference(plan, ctx.kb, ctx.reference)
-    return NSide(PairGraph(plan))
+    return NSide(PairGraph(plan), store)
 
 
 @pytest.fixture(scope="module")

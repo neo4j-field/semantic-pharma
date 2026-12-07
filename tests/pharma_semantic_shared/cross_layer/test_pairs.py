@@ -16,13 +16,14 @@ from typing import Any
 
 import pytest
 
+from pharma_semantic.databricks.common import uc_table
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.catalog import ManifestCatalogReader, compile_catalog
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.certified import load_certified
-from pharma_semantic.shared.manifest import load_manifest
+from pharma_semantic.shared.manifest import Catalog, load_manifest
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
-from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 from ...pharma_data.conftest import data_dir  # noqa: F401
 from .sides import (
@@ -33,14 +34,9 @@ from .sides import (
     PairGraph,
     SharedMetric,
     d_name,
+    warehouse_tables,
 )
 
-# Contract 3.8: remove each mark once its branch merges into b3.
-STOP_P7 = pytest.mark.xfail(
-    strict=True,
-    reason="D's stand-in has no warehouse tables until the DuckDB seeding branch "
-    "after neo-layer-9 (contract 3.9, cross-layer rule 13)",
-)
 WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
 WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
 PLATFORM_META = frozenset({"platform", "latency_s", "sql"})
@@ -318,28 +314,93 @@ def _strings(value: object) -> list[str]:
     return []
 
 
-@pytest.mark.parametrize(
-    "set_name",
-    [
-        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else ())
-        for s in REFERENCE_SETS
-    ],
-)
-def test_p7_reference_envelopes_are_equal(
-    d_side: DSide, n_side: NSide, set_name: str
-) -> None:
+def _p7_equal(d_side: DSide, n_side: NSide, set_name: str, key: str | None) -> None:
     """Cross-layer rule 11 [seq check 3]: the whole result envelope is equal
     after the term map, N adds no field D lacks, and N shows no SQL text that
-    D does not (a prior decision's rows hold query text as data)."""
-    assert d_side.reference(set_name, None)["meta"]["rows_returned"], set_name
-    for key in (None, "NO-SUCH-KEY"):
-        d_out, n_out = d_side.reference(set_name, key), n_side.reference(set_name, key)
-        assert _fields(n_out) <= _fields(_n_terms(d_out)), (set_name, key)
-        assert n_out["meta"]["sql"] == [], (set_name, key)
-        sql_in_d = {s for s in _strings(d_out) if SQL_TEXT.search(s)}
-        sql_in_n = {s for s in _strings(n_out) if SQL_TEXT.search(s)}
-        assert sql_in_n <= sql_in_d, (set_name, key)
-        assert _envelope(d_out) == _envelope(n_out), (set_name, key)
+    D does not (a prior decision's rows hold query text as data). A warehouse
+    set's N statement is shown to the model as D's after the term map
+    [neo-layer-9 rule 22 R2]."""
+    d_out, n_out = d_side.reference(set_name, key), n_side.reference(set_name, key)
+    assert _fields(n_out) <= _fields(_n_terms(d_out)), (set_name, key)
+    d_sql = [to_n_terms(s["sql"]) for s in d_out["meta"]["sql"]]
+    n_sql = [s["sql"] for s in n_out["meta"]["sql"]]
+    assert n_sql == (d_sql if set_name in WAREHOUSE_SETS else []), (set_name, key)
+    sql_in_d = {s for s in _strings(_n_terms(d_out)) if SQL_TEXT.search(s)}
+    sql_in_n = {s for s in _strings(n_out) if SQL_TEXT.search(s)}
+    assert sql_in_n <= sql_in_d, (set_name, key)
+    assert _envelope(d_out) == _envelope(n_out), (set_name, key)
+
+
+def _first_key(d_side: DSide, set_name: str) -> str:
+    """The key of the first row D returns for ``set_name`` with no key."""
+    unkeyed = d_side.reference(set_name, None)
+    assert unkeyed["meta"]["rows_returned"], set_name
+    key: str = unkeyed["result"]["rows"][0]["key_value"]
+    return key
+
+
+@pytest.mark.parametrize("keyed", [False, True], ids=["no-key", "key"])
+@pytest.mark.parametrize("set_name", REFERENCE_SETS)
+def test_p7_reference_envelopes_are_equal(
+    d_side: DSide, n_side: NSide, set_name: str, keyed: bool
+) -> None:
+    """Cross-layer rule 11, with no key, and with a key that matches a row and
+    one that matches none [p7-seed rule 2]."""
+    first = _first_key(d_side, set_name)
+    for key in (first, "NO-SUCH-KEY") if keyed else (None,):
+        _p7_equal(d_side, n_side, set_name, key)
+
+
+def test_p7_seeded_tables_are_the_seed42_manifest_s(
+    d_side: DSide,
+    ctx: BuildContext,
+    data_dir: Path,  # noqa: F811
+) -> None:
+    """p7-seed rule 1: each table the warehouse sets read holds the seed-42
+    manifest's columns, types and row count, under the run's ResourceNames."""
+    catalog = Catalog(load_manifest(data_dir / "manifest.json"))
+    names = ResourceNames.from_env()
+    for ref in warehouse_tables(ctx.kb.warehouse_sets):
+        table = catalog.table(ref)
+        assert table is not None and table.row_count, ref
+        target = names.physical(ref)
+        described = d_side.store.execute(f"DESCRIBE {target}").fetchall()
+        want = [(c.name, _duck_type(d_side, c.type)) for c in table.columns]
+        assert [(r[0], r[1]) for r in described] == want, ref
+        count = d_side.store.execute(f"SELECT COUNT(*) FROM {target}").fetchall()  # noqa: S608 - names from the manifest.
+        assert count == [(table.row_count,)], ref
+
+
+def _duck_type(d_side: DSide, sql_type: str) -> str:
+    """The DuckDB type a manifest column type names."""
+    typed = d_side.store.execute(f"SELECT typeof(CAST(NULL AS {sql_type}))")
+    [(name,)] = typed.fetchall()
+    return str(name)
+
+
+@pytest.mark.parametrize("set_name", WAREHOUSE_SETS)
+def test_p7_compare_fails_on_a_seeded_row_that_differs(
+    d_side: DSide, n_side: NSide, ctx: BuildContext, set_name: str
+) -> None:
+    """p7-seed rule 3: N reads a store where the rows behind D's first key are
+    changed, in a transaction rolled back after, and the pair compare fails."""
+    [ws] = [w for w in ctx.kb.warehouse_sets if w.name == set_name]
+    table, _, column = ws.fields[ws.key].rpartition(".")
+    target = ResourceNames.from_env().physical(uc_table(table))
+    first = _first_key(d_side, set_name)
+    changed = d_side.store.cursor()
+    changed.execute("BEGIN TRANSACTION")
+    try:
+        changed.execute(
+            f"UPDATE {target} SET {column} = {column} || '~' "  # noqa: S608 - names from the knowledge.
+            f"WHERE LOWER(CAST({column} AS STRING)) = LOWER($key)",
+            {"key": first},
+        )
+        with pytest.raises(AssertionError):
+            _p7_equal(d_side, replace(n_side, store=changed), set_name, None)
+    finally:
+        changed.execute("ROLLBACK")
+    _p7_equal(d_side, n_side, set_name, None)
 
 
 @pytest.mark.parametrize("set_name", ["no_such_set", "reject_codes"])

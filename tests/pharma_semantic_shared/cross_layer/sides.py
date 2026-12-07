@@ -21,7 +21,9 @@ from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import METRICS_SCHEMA, TOOLS_SCHEMA, uc_table
 from pharma_semantic.neo4j import tool_metric
 from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.knowledge import WarehouseSet
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_settings.resources import ResourceNames
 
@@ -106,6 +108,45 @@ def _answer(result: Mapping[str, Any] | None, error: str | None) -> JoinAnswer:
     )
 
 
+def _run_cut(
+    store: duckdb.DuckDBPyConnection,
+    sql: str,
+    parameters: Mapping[str, object],
+    max_rows: int,
+) -> Rows:
+    """``sql`` run on the store, cut at the row limit as the warehouse cuts it."""
+    cur = store.execute(sql, dict(parameters))
+    columns = [c[0] for c in cur.description]
+    rows = [list(r) for r in cur.fetchall()]
+    return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+
+
+def warehouse_tables(sets: Sequence[WarehouseSet]) -> list[str]:
+    """The UC name of each table a warehouse P7 set reads."""
+    fields = {f.rpartition(".")[0] for ws in sets for f in ws.fields.values()}
+    return sorted({uc_table(r) for r in fields | {ws.from_table for ws in sets}})
+
+
+@dataclass(frozen=True)
+class StoreRunner:
+    """N's warehouse in the pair tests: N's statement on D's seeded store with
+    the parameters N bound, cut at the row limit as the warehouse cuts it."""
+
+    store: duckdb.DuckDBPyConnection
+
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
+        duck = sql.replace(":set_name", "$set_name").replace(":key", "$key")
+        return _run_cut(self.store, duck, parameters or {}, max_rows)
+
+
 def _function_body(compiled: Path, name: str) -> str:
     """D's compiled function ``name``, with its parameters as ``:name`` markers."""
     sql = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
@@ -137,10 +178,7 @@ class BranchExecutor:
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
         bound = self._check_call(sql, parameters)
-        cur = self.store.execute(self.sql, bound)
-        columns = [c[0] for c in cur.description]
-        rows = [list(r) for r in cur.fetchall()]
-        return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+        return _run_cut(self.store, self.sql, bound, max_rows)
 
     def _check_call(
         self, sql: str, parameters: Mapping[str, object] | None
@@ -355,10 +393,15 @@ class PairGraph(PlanGraph):
 @dataclass(frozen=True)
 class NSide:
     graph: PairGraph
+    store: duckdb.DuckDBPyConnection | None = None
+    """D's seeded store, for N's warehouse P7 sets [p7-seed]."""
 
     @property
     def tools(self) -> NeoTools:
-        return NeoTools(self.graph)
+        if self.store is None:
+            return NeoTools(self.graph)
+        warehouse = Warehouse(StoreRunner(self.store), (duckdb.Error,))
+        return NeoTools(self.graph, warehouse=warehouse)
 
     def context_keys(
         self, question: str, role: str, focus: Sequence[str]
@@ -422,5 +465,6 @@ class NSide:
         return text
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The whole envelope of N's ``get_reference``."""
-        return self.tools.get_reference({"set_name": set_name, "key": key}).to_dict()
+        """The whole envelope of N's ``get_reference``, as the run's principal."""
+        args = {"set_name": set_name, "key": key}
+        return self.tools.get_reference(args, Ctx()).to_dict()
