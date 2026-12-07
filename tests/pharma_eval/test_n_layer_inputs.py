@@ -4,10 +4,7 @@ real build opens (seq M1), and a knowledge byte N uses moves D's pin (seq M2).""
 from __future__ import annotations
 
 import importlib.util
-import json
 import shutil
-import subprocess  # noqa: TID251 - seq M1 traces a fresh interpreter
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -22,12 +19,9 @@ from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.reference import load_imported
 
+from .input_trace import opened_repo_files
+
 MEASURE = "THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)"
-HOOK = """import json, os, sys
-_opened = []
-sys.addaudithook(lambda e, a: _opened.append(os.path.abspath(os.fsdecode(a[0])))
-                 if e == "open" and isinstance(a[0], (str, bytes)) else None)
-"""
 N_BUILD = """import contextlib
 from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.config import Neo4jSettings
@@ -38,25 +32,6 @@ cli.connect = lambda settings: contextlib.nullcontext(Graph())
 Neo4jSettings.from_env = staticmethod(lambda: None)
 assert cli.main(["build", "--data", sys.argv[1]]) == 0 and Graph.writes
 """
-
-
-def opened_repo_files(root: Path, snippet: str, *args: str) -> set[str]:
-    """Run ``snippet`` in a fresh interpreter, with an open() audit hook installed
-    before any import, and return the repo-relative paths it opened. No cache
-    or import from this process can hide a read [seq M2 ruling on SHOULD-1]."""
-    code = HOOK + snippet + "print(json.dumps(_opened))\n"
-    run = subprocess.run(  # noqa: S603
-        [sys.executable, "-I", "-B", "-c", code, *args],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-        stdin=subprocess.DEVNULL,
-    )
-    assert run.returncode == 0, run.stderr
-    paths = {Path(p) for p in json.loads(run.stdout.splitlines()[-1])}
-    return {p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root)}
 
 
 def _arm_n_files(root: Path) -> Callable[[Path], list[str]]:
