@@ -292,6 +292,12 @@ def test_the_ratio_counts_gross_source_and_net_test_lines(tmp_path: Path) -> Non
     _git(tmp_path, "add", "src")
     _commit_file(tmp_path, "tests/scripts/test_z.py", 10, "source refold")
     assert fc.added_lines(tmp_path, "HEAD~1") == (20, 10)
+    _git(tmp_path, "rm", "-q", "tests/scripts/test_x.py")
+    (tmp_path / "src/pharma_infra/c.py").write_text("x = 1\n" * 10)
+    _git(tmp_path, "add", "src")
+    _commit_file(tmp_path, "tests/scripts/test_w.py", 13, "test swap")
+    swap = fc.added_lines(tmp_path, "HEAD~1")
+    assert swap == (10, 13) and fc.ratio_failures(*swap) != []
 
 
 def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> None:
