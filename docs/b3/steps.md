@@ -1253,3 +1253,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Open layer item, not yet ruled:** `trace_supply_exposure` and `shortest_bom_path` tie on `MIN_BY(..., depth)` in the committed certified SQL. With ties, D and N can return different rows for the same agent call.
     - **The candidate fix:** A total tie-break in both queries. It changes the layer, so it must land before the R4 deploy or wait for B4.
     - **Who rules:** seq is asked first.
+- **Tie-break ruling, 2026-12-07:** seq chose option (a). The brief is `docs/b3/briefs/certified-tiebreak.md`, rules M1 to M4 and S1.
+  - **The bug:** `via_material` could come from a different tied row than `example_path`. That is a wrong-answer bug, not only noise.
+  - **Order:** It merges before seq's R3 leak check and before the user applies the R4 patches. If R3 has run by then, seq reruns its M8 on the new tip.
+  - **R5:** P5 and P6 compare full rows after the merge. The stable-column compare is kept only as a fallback, stated in pre-registration 3.
