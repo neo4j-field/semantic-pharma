@@ -101,10 +101,11 @@ def test_from_equal_to_after_case_folding_is_an_error(start: str, end: str) -> N
     assert join(start, end).error == NO_JOIN_PATH
 
 
-@pytest.mark.parametrize("name", [" Claim", "   ", "Nope"])
+@pytest.mark.parametrize("name", [" Claim", "   ", "", "Nope"])
 def test_an_input_that_matches_nothing_gives_the_one_error_text(name: str) -> None:
     """Contract revision 3.2, P4 input spaces and P4 input errors: a padded
-    unknown name, a name of only spaces and an unknown name, on either side."""
+    unknown name, a name of only spaces, an empty name and an unknown name, on
+    either side."""
     for start, end in ((name, "A"), ("A", name)):
         out = join(start, end)
         assert out.result is None
@@ -124,7 +125,7 @@ def test_names_sort_by_code_point() -> None:
 
 @pytest.mark.parametrize(
     "args",
-    [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}, {"from": "", "to": "B"}],
+    [{"from": "A"}, {"to": "B"}, {"from": "A", "to": 3}],
 )
 def test_bad_input_is_an_error(args: dict[str, Any]) -> None:
     out = NeoTools(FakeGraph({"join_paths": PATHS})).join_path(args)

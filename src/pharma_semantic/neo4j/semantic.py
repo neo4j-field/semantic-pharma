@@ -22,6 +22,7 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     split_column,
 )
+from pharma_semantic.shared.metric_specs import load_metric_specs
 
 
 def ids_by_name(kind: str, entries: Iterable[Concept | DataProduct]) -> dict[str, str]:
@@ -74,6 +75,24 @@ def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
     _governance(plan, kb)
     _products(plan, kb)
     _certified(plan)
+
+
+def compile_metric_specs(plan: LoadPlan, kb: KnowledgeBase, as_of: str) -> None:
+    """Each metric's shared spec on its Metric node, for query_metric and P2's
+    definition (contract P3 and revision 3). ``as_of`` fills the source's date,
+    as arm D's compile fills it."""
+    for name, spec in load_metric_specs(as_of, kb.root).items():
+        plan.node(
+            "Metric",
+            name,
+            {
+                "source": spec.source,
+                "measure": spec.measure,
+                "filter": spec.filter,
+                "dimensions": [d.name for d in spec.dimensions],
+                "dimensionExprs": [d.expr for d in spec.dimensions],
+            },
+        )
 
 
 def _certified(plan: LoadPlan) -> None:

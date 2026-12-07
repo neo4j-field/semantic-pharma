@@ -68,6 +68,8 @@ class Input:
 
     name: str
     required: bool
+    type: str = "string"
+    """The input's JSON schema type, which ``schema_inputs`` checks is string."""
 
 
 def schema_inputs(tool: str) -> tuple[Input, ...]:
