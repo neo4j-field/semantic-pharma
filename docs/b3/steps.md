@@ -1429,3 +1429,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **R5:** The same go covers the R5 smoke pass straight after R4, within the $15 cap shared by R4 and R5.
   - **Batch cap:** It is set at the go after the dry run, as planned.
   - **Branches:** The user asked the driver to delete the 46 op/b3-* branches merged into b3, plus op/b3-knowledge-gaps, whose commits are all in b3 by patch id. Their commit ids are saved in scratch b3-deleted-branches-1207.txt. The driver's delete command was refused by the permission check, so the user runs it.
+- **R4 step 1, 2026-12-07:** The user applied the three patches at ba55ecd2, which match the patch files tree for tree. The redeploy then refused twice, both times before any call:
+  1. PHARMA_ENV_FILE was unset in the driver session. The user chose `export PHARMA_ENV_FILE=<live env> && timeout 3600 uv run python scripts/live/deploy_layers.py --databricks-only`, which the guard allows.
+  2. `deploy refused: a catalog keeps its default name`. The live env file sets no catalog names, so the bench catalogs are the defaults that arm D reads, and 571d233f was built with them. Brief rule 2's default-name refusal can never pass.
+  - **User ruling:** Drop the default-name refusal from --databricks-only only, in branch op/b3-dbx-default-names. The fix keeps require_ready, require_data, the env-file tie and the shared-warehouse refusal. seq is asked whether its leak check and 571d233f still hold after this scripts/live change.
