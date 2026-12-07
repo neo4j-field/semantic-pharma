@@ -1301,3 +1301,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Mutants:** Six mutants were killed by the property test.
   - **The early stop:** It holds, and NITs 1 and 2 are closed.
   - **Lane C:** Its review items are done.
+- **R4 branch state, 2026-12-07:**
+  - **fresh-genie:** The fix commit 72fe8c72 has the env-file pin, the empty-id stop and NITs 1 and 4. CI run 47771960838 is green. The driver read the diff by hand. It is +418 -12, which is accepted. The lane D reviewer is re-reviewing it.
+  - **dbx-only:** The local tip 8d57f7e6 fits the infra budgets: src goes to 7797 against 7800, and tests stay at 11619.
+    - **How it fits:** The semantic grants are folded into `grants.run(semantic_only=True)`, and the tests are folded with no assertion dropped.
+    - **What blocks the push:** The fast check fails only on the test ratio. That clears once fresh-genie's kit fix merges.
+    - **Review:** The lane B reviewer is reviewing it now. The review checks the string filter on the object a statement grants on, against backticks and objects not named by catalog.
+  - **certified-tiebreak:** It is at ca7b32c6 and CI run 47772045377 is green. The lane E reviewer is reviewing it.
