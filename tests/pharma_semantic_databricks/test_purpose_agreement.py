@@ -53,11 +53,6 @@ _DIALECT: tuple[tuple[str, str], ...] = (
     (r"\braise_error\(", "error("),
     # RLIKE finds a Java regex anywhere in the text, as regexp_matches does.
     (r"(LOWER\(COALESCE\(\$purpose, ''\)\)) RLIKE (k\.\w+)", r"regexp_matches(\1, \2)"),
-    # Ref table DDL and rows.
-    (r"`(\w+)`", r'"\1"'),
-    (r"\)\s*COMMENT '(?:[^'\\]|\\.)*'", ")"),
-    (r"\bARRAY\(", "list_value("),
-    (r"\\'", "''"),
 )
 
 

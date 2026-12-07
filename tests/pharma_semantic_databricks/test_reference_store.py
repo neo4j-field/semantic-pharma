@@ -20,7 +20,11 @@ from sqlglot import exp
 
 from pharma_semantic.databricks.common import LAYER_CATALOG
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.reference_load import load_statements
+from pharma_semantic.databricks.reference_load import (
+    COLUMN_DOCS,
+    KNOWLEDGE_TABLES,
+    load_statements,
+)
 from pharma_semantic.shared.knowledge import KnowledgeBase
 
 KINDS = (
@@ -112,3 +116,10 @@ def test_each_knowledge_table_and_column_has_a_comment(compiled: Path) -> None:
             bare = [c.name for c in cols if not c.find(exp.CommentColumnConstraint)]
             assert not bare, (name, bare)
     assert seen == tables
+
+
+def test_no_knowledge_table_comment_names_a_contract_rule() -> None:
+    """D's agent reads these comments, so each says what the table holds and
+    names no contract revision (dbx-layer-6 review NIT 3)."""
+    for text in [*KNOWLEDGE_TABLES.values(), *COLUMN_DOCS.values()]:
+        assert "contract" not in text.lower() and "revision" not in text, text

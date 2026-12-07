@@ -32,8 +32,7 @@ MEMORY_SETS = frozenset({"prior_decisions"})
 KNOWLEDGE_TABLES: dict[str, str] = {
     "platforms": "The data platforms, their namespaces and how they case names.",
     "semantic_models": "The semantic models with their instructions, datasets, "
-    "relationships and metrics. A metric's expression is served only once the "
-    "metric is ratified (contract revision 3.5).",
+    "relationships and metrics.",
     "metric_links": "Each metric's concept, owner, status and source columns.",
     "business_rules": "Business rules, their owners and the concepts they govern.",
     "standards": "The industry standards concepts align with.",
