@@ -1359,3 +1359,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **M1:** The file set comes from a recorded offline build, so a new input fails a test.
   - **M2:** A test checks, rather than assumes, whether a knowledge byte moves ARM_D_LAYER. If a field D reads fails to move it, the work stops.
   - **Order:** R5 names a tip that includes this pin. seq's M8 export byte-equality check stays.
+- **dbx-only at 99c79a8a, 2026-12-07:** CI 47775830875 is green, and the fast check is CLEAN.
+  - **Counts:** 199 gross source lines, 186 net test lines, a cap of 238. The infra tests are net 0.
+  - **The kit fix e4e03a1f:** The driver read it by hand while the classifier was down. It matches seq S1, and both mutants fail its test. Every review and brief mutant is still killed.
+  - **ci_wait:** Its return check exits 5 on b3 merges the lead asked for, unless it gets `--checked` or `--reviewed`. The builder watched CI with gh at 60 s instead. Later item: say this in the lane brief template.
+  - **Next:** The re-review is asked.
