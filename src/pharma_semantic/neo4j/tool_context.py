@@ -204,11 +204,19 @@ def keyed(item: Row, field: str, name: str = "name") -> dict[str, Any]:
     return {**item, "key": f"{field}:{item[name]}"}
 
 
+UNRATIFIED_FIELDS = ("name", "description", "status", "ratified_by", "variant_of")
+"""All an unratified metric's P1 entry holds besides its guidance and key: no
+expression, measure, source table, filter or SQL (revision 3.5)."""
+
+
 def guided(metric: Row) -> dict[str, Any]:
     """The metric row with its guidance: None when it is ratified, else the
-    instruction to refuse it and use the metric it is a variant of."""
+    instruction to refuse it and use the metric it is a variant of. An
+    unratified metric keeps only ``UNRATIFIED_FIELDS``."""
     variant_of = ", ".join(metric["variant_of"]) or None
     guidance = metric_guidance(metric["status"], variant_of)
+    if metric["status"] != RATIFIED:
+        metric = {k: metric[k] for k in UNRATIFIED_FIELDS}
     return keyed({**metric, "guidance": guidance}, "metrics")
 
 
