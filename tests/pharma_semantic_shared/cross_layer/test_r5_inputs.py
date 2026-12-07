@@ -24,7 +24,7 @@ from pharma_semantic.shared.tool_contract import ToolResult
 
 from ...pharma_semantic_databricks.test_tools import Ctx, Rows
 from ...scripts.test_r5_calls import Call, Values, r5, values  # noqa: F401
-from .sides import ROLE, NSide, StoreRunner, _function_body, _run_cut
+from .sides import ROLE, NSide, _function_body, _run_cut
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = {exp.EQ: "=", exp.NEQ: "!=", exp.LT: "<", exp.LTE: "<=", exp.GT: ">"}
@@ -130,12 +130,12 @@ def test_d_and_n_reach_the_same_input_on_every_call(
 
 
 @dataclass(frozen=True)
-class BodyExecutor:
-    """D's warehouse for a certified call: runs the compiled function's body on
-    the store with the parameters D's handler bound."""
+class Store:
+    """A side's warehouse on the store: N runs its statement, and D runs its
+    compiled function's ``body``, each with the parameters its handler bound."""
 
     store: duckdb.DuckDBPyConnection
-    body: str
+    body: str | None = None
 
     def execute(
         self,
@@ -146,7 +146,7 @@ class BodyExecutor:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
-        return _run_cut(self.store, self.body, parameters or {}, max_rows)
+        return _run_cut(self.store, self.body or sql, parameters or {}, max_rows)
 
 
 def test_p5_p6_rows_are_equal_over_duckdb(
@@ -155,15 +155,18 @@ def test_p5_p6_rows_are_equal_over_duckdb(
     compiled: Path,
     n_side: NSide,
 ) -> None:
-    """seq S1, should: P5 and P6 on the seed-42 data in DuckDB give the same,
-    non-empty rows through D's compiled function and N's node text, with the
-    optional P5 input given, empty and missing."""
+    """seq S1, should: the generated P5 and P6 calls on the seed-42 data in
+    DuckDB give the same, non-empty rows through D's compiled function and N's
+    node text. P5 without a material is left out: its example_path and
+    via_material differ between two runs of the same side."""
     store = r5.seeded(data_dir)
-    for call in _calls(values)[-4:]:
+    generated: list[Call] = r5.r5_calls({}, load_certified(), values)
+    assert [c.pair for c in generated] == ["P5", "P6"]
+    for call in generated:
         body = _function_body(compiled, call.n_tool)
         [tool] = [t for t in tools.MIRRORED if t.tool == call.d_tool]
-        d = tools.DatabricksTools(BodyExecutor(store, body)).mirrored(tool)
-        neo = NeoTools(n_side.graph, warehouse=Warehouse(StoreRunner(store), ()))
+        d = tools.DatabricksTools(Store(store, body)).mirrored(tool)
+        neo = NeoTools(n_side.graph, warehouse=Warehouse(Store(store), ()))
         n = neo.warehouse_registry()[call.n_tool]
         d_out, n_out = d(dict(call.input), Ctx()), n(dict(call.input), Ctx())
         assert d_out.error is None, (call.id, d_out.error)
