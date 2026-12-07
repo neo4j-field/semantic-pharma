@@ -218,7 +218,7 @@ CALL () {
   WHERE toLower(m.name) = toLower($objectName)
   RETURN 1 AS rank, m.name AS name,
          m.description AS description, null AS comment,
-         null AS warehouse_comment, [] AS columns, m.expression AS definition
+         null AS warehouse_comment, [] AS columns, m.measure AS definition
   UNION
   MATCH (q:CertifiedQuery) WHERE toLower(q.name) = toLower($objectName)
   RETURN 2 AS rank, q.name AS name,
@@ -227,6 +227,15 @@ CALL () {
 }
 RETURN rank, name, description, comment, warehouse_comment, columns, definition
 ORDER BY rank, name
+
+// name: metric_spec
+// One $ratified metric's shared spec for query_metric [contract P3]: its source
+// query, measure, filter and declared dimensions with their expressions.
+CYPHER 25
+MATCH (m:Metric {name: $metricName, status: $ratified})
+RETURN m.name AS name, m.source AS source, m.measure AS measure,
+       m.filter AS filter, m.dimensions AS dimensions,
+       m.dimensionExprs AS dimension_exprs
 
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the

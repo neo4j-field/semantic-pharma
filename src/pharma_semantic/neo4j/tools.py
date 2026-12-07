@@ -10,9 +10,11 @@ get_reference, check_policy, join_path (P4) and describe_object (P2). Their
 metadata only. ``get_reference`` returns an imported set's rows, and for a
 warehouse set the source table, key, fields and join to query it with.
 
-``warehouse_registry`` holds trace_supply_exposure (P5) and shortest_bom_path
-(P6). Each reads its certified query text from the graph and runs it on the
-warehouse with the inputs as named parameters, as the caller's principal.
+``warehouse_registry`` holds trace_supply_exposure (P5), shortest_bom_path
+(P6) and query_metric (P3). The first two read their certified query text from
+the graph, and query_metric builds SQL from a ratified metric's shared spec.
+Each runs on the warehouse with the inputs as named parameters, as the
+caller's principal.
 
 The Cypher lives in ``semantic/neo4j/tools.cypher``. Python ranks concepts and
 prior decisions, applies the policy effects, picks join paths and shapes the
@@ -55,6 +57,7 @@ from .tool_context import (
 )
 from .tool_describe import TYPES, object_description
 from .tool_join import NO_JOIN_PATH, NoJoinPathError, choose_paths
+from .tool_metric import MetricInputError, metric_args, metric_sql
 from .tool_policy import (
     evaluate_policies,
     normalize_table_name,
@@ -65,6 +68,8 @@ from .tool_warehouse import Context, Input, Warehouse, schema_inputs
 Tool = Callable[[Mapping[str, Any]], ToolResult]
 WarehouseTool = Callable[[Mapping[str, Any], Context], ToolResult]
 """A tool that runs SQL on the warehouse as the caller's principal."""
+Statement = tuple[dict[str, Any], str, Mapping[str, str | None]]
+"""A warehouse tool's leading result keys, its SQL and its named parameters."""
 ENDS = ("from", "to")
 """The two inputs of ``join_path``."""
 
@@ -146,6 +151,7 @@ class NeoTools:
         return {
             "trace_supply_exposure": self.trace_supply_exposure,
             "shortest_bom_path": self.shortest_bom_path,
+            "query_metric": self.query_metric,
         }
 
     # ------------------------------------------------------------ plumbing
@@ -367,6 +373,48 @@ class NeoTools:
         """Run the query's node text on the warehouse with the inputs as named
         parameters. Physical names are mapped in the text, whose ``:name``
         markers stay. The graph holds no supply rows, so there is no graph walk."""
+
+        def statement() -> Statement:
+            inputs = schema_inputs(name)
+            parameters = _parameters(args, inputs)
+            node = self._certified_node(name)
+            if set(node["inputs"]) != {i.name for i in inputs}:
+                raise ToolInputError(f"{name}: its inputs differ from its schema")
+            sql = ResourceNames.from_env().physical(node["text"])
+            return {"certified_query": name}, sql, parameters
+
+        return self._on_warehouse(name, statement, ctx)
+
+    # ------------------------------------------------------------ query_metric
+
+    def query_metric(self, args: Mapping[str, Any], ctx: Context) -> ToolResult:
+        """Contract P3: one ratified metric over its shared spec, grouped by
+        the asked dimensions. The SQL is built in ``tool_metric``."""
+
+        def statement() -> Statement:
+            if not isinstance(args, Mapping):
+                raise ToolInputError("tool input must be a JSON object")
+            given = metric_args(args)
+            self._role(given.role)
+            specs = self._read(
+                "metric_spec", metricName=given.metric, ratified=RATIFIED
+            )
+            if not specs:
+                raise ToolInputError(f"{given.metric} is not a ratified metric")
+            sql, parameters = metric_sql(specs[0], given)
+            return (
+                {"metric": given.metric},
+                ResourceNames.from_env().render(sql),
+                parameters,
+            )
+
+        return self._on_warehouse("query_metric", statement, ctx)
+
+    def _on_warehouse(
+        self, name: str, statement: Callable[[], Statement], ctx: Context
+    ) -> ToolResult:
+        """Run the statement ``statement`` builds as the caller's principal and
+        return its rows after the result's leading keys."""
         started = time.perf_counter()
         meta = ToolMeta(platform=Platform.DATABRICKS)
         if self._warehouse is None:
@@ -374,23 +422,18 @@ class NeoTools:
             return ToolResult(result=None, meta=meta, error=error)
         errors: tuple[type[Exception], ...] = (
             ToolInputError,
+            MetricInputError,
             Neo4jError,
             *self._warehouse.error_types,
         )
         try:
-            inputs = schema_inputs(name)
-            parameters = _parameters(args, inputs)
-            node = self._certified_node(name)
-            if set(node["inputs"]) != {i.name for i in inputs}:
-                raise ToolInputError(f"{name}: its inputs differ from its schema")
-            sql = ResourceNames.from_env().physical(node["text"])
+            head, sql, parameters = statement()
             out = self._warehouse.run(sql, parameters, ctx, meta)
         except errors as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.latency_s = round(time.perf_counter() - started, 4)
-        result = {
-            "certified_query": name,
+        result = head | {
             "sql": sql,
             "columns": out.columns,
             "rows": [dict(zip(out.columns, r, strict=True)) for r in out.rows],
