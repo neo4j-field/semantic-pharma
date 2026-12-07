@@ -119,7 +119,8 @@ def _function_body(compiled: Path, name: str) -> str:
 class BranchExecutor:
     """The warehouse for D's ``uc_get_reference`` call: it checks the call the
     handler sends, then runs the asked set's branch of the compiled function on
-    the store, cut at the row limit as the warehouse cuts it."""
+    the store with the parameters the handler bound, cut at the row limit as
+    the warehouse cuts it."""
 
     store: duckdb.DuckDBPyConnection
     sql: str
@@ -135,21 +136,28 @@ class BranchExecutor:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
-        self._check_call(sql, parameters)
-        cur = self.store.execute(self.sql, {"set_name": self.set_name, "key": self.key})
+        bound = self._check_call(sql, parameters)
+        cur = self.store.execute(self.sql, bound)
         columns = [c[0] for c in cur.description]
         rows = [list(r) for r in cur.fetchall()]
         return Rows(columns, rows[:max_rows], len(rows) > max_rows)
 
-    def _check_call(self, sql: str, parameters: Mapping[str, object] | None) -> None:
-        """The call names D's function with the asked set and key, so a wrong
-        binding fails. D's handler writes them as literals into the call and
-        binds no parameters, and no key is ``NULL`` in the function's STRING
-        argument."""
+    def _check_call(
+        self, sql: str, parameters: Mapping[str, object] | None
+    ) -> dict[str, object]:
+        """The call names D's function with the two inputs as markers, each cast
+        to STRING, and binds exactly the asked set and the normalised key, so a
+        wrong set, a wrong key or a stray parameter fails. An empty key is no
+        key, a typed STRING NULL [contract S1, neo-layer-9 rule 21]. Returns
+        the parameters as received, for the branch to run with."""
         function = ResourceNames.from_env().physical(f"{TOOLS_SCHEMA}.get_reference")
-        key = "NULL" if self.key is None else f"'{self.key}'"
-        call = f"SELECT * FROM {function}('{self.set_name}', {key})"  # noqa: S608
-        assert (sql, parameters) == (call, None), (sql, parameters)
+        markers = "CAST(:set_name AS STRING), CAST(:key AS STRING)"
+        call = f"SELECT * FROM {function}({markers})"  # noqa: S608 - no input in the text.
+        expected = {"set_name": self.set_name, "key": self.key or None}
+        assert parameters is not None, (sql, parameters)
+        bound = dict(parameters)
+        assert (sql, bound) == (call, expected), (sql, bound)
+        return bound
 
 
 def d_name(name: str) -> str:

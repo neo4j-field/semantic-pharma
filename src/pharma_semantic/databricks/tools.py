@@ -1023,7 +1023,10 @@ class DatabricksTools:
         and giving its certified text, and runs with its inputs as named
         parameters. Any other mirrored tool names its function. A certified
         tool whose query is missing raises here, when the handler is built, so
-        ``configure`` fails before any paid turn [lane B recheck R2]."""
+        ``configure`` fails before any paid turn [lane B recheck R2]. P7 is
+        ``uc_get_reference``, D's one handler for it [neo-layer-9 rule 21]."""
+        if tool == _GET_REFERENCE:
+            return self.uc_get_reference
         query = certified_query(tool.function) if tool.certified else None
 
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
@@ -1183,7 +1186,6 @@ class DatabricksTools:
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
-        out[_GET_REFERENCE.tool] = self.uc_get_reference
         out[UC_GET_CONTEXT] = self.uc_get_context
         return out
 

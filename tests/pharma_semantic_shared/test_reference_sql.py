@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 
 from pharma_semantic.databricks import tools as d_tools
@@ -30,6 +31,8 @@ from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowled
 from pharma_semantic.shared.reference_sql import row_json
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, ROW_LIMIT, ToolResult
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
+from .cross_layer.sides import BranchExecutor
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 KB = load_knowledge()
@@ -317,6 +320,46 @@ def test_both_sides_write_the_same_row_json(ctx: BuildContext, set_name: str) ->
     for props in rows:
         values = (props["set"], "|".join(props["keyValues"]), props["data"])
         assert "(" + ", ".join(map(sql_literal, values)) + ")" in insert
+
+
+PAIR_CALL = (
+    "SELECT * FROM pharma_semantic.tools.get_reference("
+    "CAST(:set_name AS STRING), CAST(:key AS STRING))"
+)
+
+
+@pytest.mark.parametrize(
+    ("key", "parameters", "passes"),
+    [
+        ("A", {"set_name": "channels", "key": "A"}, True),
+        (None, {"set_name": "channels", "key": None}, True),
+        ("", {"set_name": "channels", "key": None}, True),
+        ("A", {"set_name": "territories", "key": "A"}, False),
+        ("A", {"set_name": "channels", "key": "B"}, False),
+        (None, {"set_name": "channels", "key": ""}, False),
+        ("A", {"set_name": "channels", "key": "A", "x": 1}, False),
+        ("A", {"set_name": "channels"}, False),
+        ("A", None, False),
+    ],
+)
+def test_the_pair_warehouse_checks_the_bound_call(
+    key: str | None, parameters: dict[str, object] | None, passes: bool
+) -> None:
+    """Rule 21 [contract S1]: the cross-layer test warehouse takes only D's
+    bound call, the exact statement and the exact parameters, with an empty key
+    bound as ``None``, and runs the branch with the parameters it received."""
+    branch = "SELECT $set_name AS set_name, $key AS key_value"
+    executor = BranchExecutor(duckdb.connect(), branch, "channels", key)
+    if not passes:
+        with pytest.raises(AssertionError):
+            executor.execute(PAIR_CALL, None, 10, 10, parameters=parameters)
+        return
+    assert parameters is not None
+    out = executor.execute(PAIR_CALL, None, 10, 10, parameters=parameters)
+    assert out.rows == [[parameters["set_name"], parameters["key"]]]
+    untyped = PAIR_CALL.replace("CAST(:key AS STRING)", ":key")
+    with pytest.raises(AssertionError):
+        executor.execute(untyped, None, 10, 10, parameters=parameters)
 
 
 def test_row_json_keeps_text_as_written() -> None:
