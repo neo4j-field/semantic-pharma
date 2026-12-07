@@ -59,6 +59,8 @@ class StoreExecutor:
 
     con: duckdb.DuckDBPyConnection
     calls: list[str] = field(default_factory=list)
+    spark: bool = False
+    """Drop null JSON fields, as Databricks does (review MUST 2)."""
 
     def execute(
         self,
@@ -73,13 +75,17 @@ class StoreExecutor:
         [duck] = sqlglot.transpile(sql, read="databricks", write="duckdb")
         cur = self.con.execute(duck)
         rows = [list(r) for r in cur.fetchall()]
+        if self.spark:
+            rows = [
+                [n, json.dumps(_spark_json(json.loads(b or "[]")))] for n, b in rows
+            ]
         names = [d[0] for d in cur.description]
         return Rows(names, rows[:max_rows], len(rows) > max_rows)
 
 
 def _spark_json(value: object) -> object:
     """``value`` as Spark's ``to_json`` writes it: a null struct field is left
-    out (``spark.sql.jsonGenerator.ignoreNullFields``, review MUST 2)."""
+    out (``spark.sql.jsonGenerator.ignoreNullFields``)."""
     if isinstance(value, dict):
         return {k: _spark_json(v) for k, v in value.items() if v is not None}
     if isinstance(value, list):
@@ -87,28 +93,12 @@ def _spark_json(value: object) -> object:
     return value
 
 
-@dataclass
-class SparkStoreExecutor(StoreExecutor):
-    """The store as Databricks returns it, without null fields."""
+def _store_rows(store: duckdb.DuckDBPyConnection, spark: bool = False) -> Rows:
+    return StoreExecutor(store, spark=spark).execute(tools.context_sql(), None, 99, 0)
 
-    dropped: int = 0
 
-    def execute(
-        self,
-        sql: str,
-        principal: object,
-        max_rows: int,
-        _: int,
-        *,
-        parameters: Mapping[str, object] | None = None,
-    ) -> Rows:
-        out = super().execute(sql, principal, max_rows, _)
-        rows = []
-        for name, body in out.rows:
-            spark = json.dumps(_spark_json(json.loads(body or "[]")))
-            self.dropped += len(json.dumps(json.loads(body or "[]"))) > len(spark)
-            rows.append([name, spark])
-        return Rows(out.columns, rows, out.truncated)
+def _fields(rows: Rows) -> int:
+    return sum(len(r) for _, body in rows.rows for r in json.loads(body or "[]"))
 
 
 @dataclass
@@ -127,10 +117,10 @@ def store(compiled: Path) -> duckdb.DuckDBPyConnection:
 
 
 def _d(
-    store: duckdb.DuckDBPyConnection, ask: Ask, executor: StoreExecutor | None = None
+    store: duckdb.DuckDBPyConnection, ask: Ask, spark: bool = False
 ) -> dict[str, Any]:
     question, role, focus = ask
-    executor = executor or StoreExecutor(store)
+    executor = StoreExecutor(store, spark=spark)
     tool_input: dict[str, Any] = {"question": question, "role": role}
     out = tools.DatabricksTools(executor).uc_get_context(
         tool_input | ({"focus": focus} if focus else {}), Ctx()
@@ -167,9 +157,8 @@ def test_d_p1_without_null_fields_equals_n_p1(
 ) -> None:
     question, role, focus = ask
     n = arm_n.get_context({"question": question, "role": role, "focus": focus})
-    spark = SparkStoreExecutor(store)
-    d = _d(store, ask, spark)
-    assert spark.dropped
+    assert _fields(_store_rows(store, spark=True)) < _fields(_store_rows(store))
+    d = _d(store, ask, spark=True)
     assert d == _d(store, ask)
     assert _without_decisions(d) == _without_decisions(n.result)
 
@@ -188,13 +177,12 @@ def test_d_p1_without_null_fields_equals_n_p1(
 def test_an_incomplete_store_result_is_an_error(
     store: duckdb.DuckDBPyConnection, cut: Callable[[Rows], Rows], error: str
 ) -> None:
-    full = StoreExecutor(store).execute(tools.context_sql(), None, 100, 0)
-    executor = FixedExecutor(cut(full))
+    rows = cut(_store_rows(store))
     tool_input = {"question": "patient", "role": "COMMERCIAL_ANALYST"}
-    out = tools.DatabricksTools(executor).uc_get_context(tool_input, Ctx())
+    out = tools.DatabricksTools(FixedExecutor(rows)).uc_get_context(tool_input, Ctx())
     assert (out.result, out.error) == (None, error)
     with pytest.raises(tools.ContextStoreError, match=re.escape(error)):
-        tools.context_store(cut(full))
+        tools.context_store(rows)
 
 
 def test_the_questions_cover_every_key_form(store: duckdb.DuckDBPyConnection) -> None:

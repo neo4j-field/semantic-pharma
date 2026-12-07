@@ -388,21 +388,21 @@ def _name_parts(obj: str) -> list[str]:
     return parts
 
 
-def _fact_selects(where: Sequence[str], lead: Sequence[str] = ("",) * 2) -> list[str]:
-    """The ``describe_sql`` fact ``SELECT``s, each after its ``lead`` columns."""
-    (rel, fn), (r, f) = where, lead
+def _fact_selects(where: Sequence[str]) -> list[str]:
+    """The ``describe_sql`` fact ``SELECT``s."""
+    rel, fn = where
     return [
-        f"SELECT {r}'object' AS section, table_name AS name, table_type AS data_type, "
+        "SELECT 'object' AS section, table_name AS name, table_type AS data_type, "
         "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
         f"FROM system.information_schema.tables WHERE {rel}",
-        f"SELECT {r}'column', column_name, full_data_type, comment, is_nullable, "
+        "SELECT 'column', column_name, full_data_type, comment, is_nullable, "
         f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
-        f"SELECT {r}'definition', table_name, NULL, NULL, view_definition, 0 "
+        "SELECT 'definition', table_name, NULL, NULL, view_definition, 0 "
         f"FROM system.information_schema.views WHERE {rel}",
-        f"SELECT {f}'function', routine_name, full_data_type, comment, "
+        "SELECT 'function', routine_name, full_data_type, comment, "
         "routine_definition, 0 FROM system.information_schema.routines "
         f"WHERE {fn}",
-        f"SELECT {f}'parameter', parameter_name, full_data_type, comment, "
+        "SELECT 'parameter', parameter_name, full_data_type, comment, "
         "parameter_default, ordinal_position "
         f"FROM system.information_schema.parameters WHERE {fn}",
     ]
@@ -498,13 +498,21 @@ def context_sql() -> str:
 
 
 def context_store(out: QueryRows) -> Store:
-    """The rows of each table from the ``context_sql`` result. An empty table
-    has a null body on some engines."""
-    store = {name: json.loads(body or "[]") for name, body in out.rows}
-    wanted = {t.rpartition(".")[2] for t in CONTEXT_STORE}
-    if out.truncated or (missing := sorted(wanted - store.keys())):
-        raise ContextStoreError(f"the context store is incomplete: {missing}")
-    return store
+    """The rows of each table from the ``context_sql`` result, each with all its
+    columns, null when absent: Spark's ``to_json`` leaves out null fields and
+    DuckDB's keeps them (dbx-layer-9 review MUST 2). Struct fields inside a
+    column are not filled: they hold no null, and the null-field test drops
+    nested nulls too. An empty table has a null body on some engines."""
+    bodies = {name: json.loads(body or "[]") for name, body in out.rows}
+    tables = {t.rpartition(".")[2]: c.split() for t, c in CONTEXT_STORE.items()}
+    if out.truncated:
+        raise ContextStoreError("the store result was truncated")
+    if missing := sorted(tables.keys() - bodies.keys()):
+        raise ContextStoreError(f"the store result has no table {missing}")
+    return {
+        t: [{c: row.get(c) for c in columns} for row in bodies[t]]
+        for t, columns in tables.items()
+    }
 
 
 def _by(rows: list[dict[str, Any]], key: str = "name") -> list[dict[str, Any]]:

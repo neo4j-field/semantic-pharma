@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,9 +60,6 @@ B2_ARM_PINS = {
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"
 TERRITORY = "pharma_demo.core.territory"
-PRODUCT = "pharma_demo.core.product"
-BOM = "supply_demo.dbo.bom"
-IC_ATTAINMENT = f"{METRICS_SCHEMA}.ic_attainment"
 UC_VALUES = ("MANAGED", "FOREIGN", "METRIC_VIEW", "STRING", "YES")
 MANAGED, FOREIGN, METRIC_VIEW, STRING, YES = UC_VALUES
 
@@ -135,16 +132,6 @@ class FakeExecutor:
         if self.fail:
             raise FakeError(self.fail)
         return self.result
-
-
-def _strings(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        yield from _strings([*value.get("tags", ()), *value.values()])
-    elif isinstance(value, list | tuple):
-        for item in value:
-            yield from _strings(item)
 
 
 @dataclass
