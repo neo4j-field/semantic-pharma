@@ -24,6 +24,7 @@ from pharma_semantic.neo4j import tool_metric
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_settings.resources import ResourceNames
 
 from ...pharma_semantic_databricks.conftest import PlanGraph, Row
 from ...pharma_semantic_databricks.test_get_context import (
@@ -124,6 +125,19 @@ def _rows(out: Mapping[str, Any]) -> dict[str, Any]:
     return {"rows": sorted(out["result"], key=lambda r: json.dumps(r, sort_keys=True))}
 
 
+def d_name(name: str) -> str:
+    """A shared knowledge name as D names it: a metric's view, a certified
+    query's function or a table's UC name, after the ResourceNames mapping
+    [contract 3.8, P2 ``object``]."""
+    if name in load_metric_specs("2000-01-01"):
+        name = f"{METRICS_SCHEMA}.{name}"
+    elif name in tools.certified_queries():
+        name = f"{TOOLS_SCHEMA}.{name}"
+    else:
+        name = uc_table(name)
+    return ResourceNames.from_env().physical(name)
+
+
 @dataclass(frozen=True)
 class DSide:
     store: duckdb.DuckDBPyConnection
@@ -137,14 +151,9 @@ class DSide:
         return frozenset(k for k in result["knowledge_keys"] if DECISIONS not in k)
 
     def describe_object(self, name: str) -> Mapping[str, Any]:
-        """``name`` as D's UC name: a metric's view or a certified query's function."""
-        if name in load_metric_specs("2000-01-01"):
-            name = f"{METRICS_SCHEMA}.{name}"
-        elif name in tools.certified_queries():
-            name = f"{TOOLS_SCHEMA}.{name}"
-        else:
-            name = uc_table(name)
-        out = tools.DatabricksTools(self.uc).uc_describe({"object": name}, Ctx())
+        out = tools.DatabricksTools(self.uc).uc_describe(
+            {"object": d_name(name)}, Ctx()
+        )
         assert out.error is None, out.error
         result: Mapping[str, Any] = out.result
         return result

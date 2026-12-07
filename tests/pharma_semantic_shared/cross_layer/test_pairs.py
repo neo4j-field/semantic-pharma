@@ -7,6 +7,7 @@ tests/pharma_semantic_databricks/test_purpose_agreement.py.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -17,23 +18,19 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
 
-from .sides import DSide, JoinAnswer, MetricFilter, NSide, SharedMetric
+from .sides import DSide, JoinAnswer, MetricFilter, NSide, SharedMetric, d_name
 
-STOP_P2 = pytest.mark.xfail(
-    strict=True,
-    reason="lane E stop item: D's type, comment, definition and names differ from "
-    "N's beyond the term map, not only on dbx-layer-10's warehouse comment",
-)
+# Contract 3.8: remove each mark once its branch merges into b3.
+STOP_P2 = pytest.mark.xfail(strict=True, reason="dbx-layer-11 rebuilds D's P2")
 STOP_P7 = pytest.mark.xfail(
-    strict=True,
-    reason="lane E stop item: for a warehouse set N gives the set's source and "
-    "fields, D gives its warehouse rows",
+    strict=True, reason="neo-layer-9 returns warehouse rows on N"
 )
 WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
 WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
 
 ROOT = Path(__file__).resolve().parents[3]
 CERTIFIED = ROOT / "semantic/shared/certified"
+TABLES = ROOT / "contracts/tables.json"
 
 # Written from domain.yaml's concepts and org.yaml's roles, one per area.
 CONTEXT_CALLS = [
@@ -114,6 +111,22 @@ def _n_terms(value: object) -> object:
     return value
 
 
+def _column_order() -> dict[str, list[str]]:
+    """Each table's column names in the frozen tables.json order [contract 3.8]."""
+    tables = json.loads(TABLES.read_text())["tables"]
+    return {t["fq_name"]: [c["name"] for c in t["columns"]] for t in tables}
+
+
+def _in_d_names(out: Mapping[str, Any]) -> dict[str, Any]:
+    """An N P2 answer with ``object`` and each constraint's ``references`` in D's
+    names, after the ResourceNames mapping [contract 3.8]."""
+    constraints = [
+        c | {"references": c["references"] and d_name(c["references"])}
+        for c in out["constraints"]
+    ]
+    return {**out, "object": d_name(out["object"]), "constraints": constraints}
+
+
 def _one_line(sql: str) -> str:
     return " ".join(sql.split())
 
@@ -139,12 +152,19 @@ def test_p1_context_gives_equal_knowledge_keys(
 def test_p2_describe_object_is_equal_after_the_term_map(
     d_side: DSide, n_side: NSide, metrics: list[SharedMetric]
 ) -> None:
-    names = ["pharma_demo.core.product", *(m.name for m in metrics)]
+    columns = _column_order()
+    tables = ["pharma_demo.core.product", "SUPPLY_DEMO.dbo.SUPPLIER"]
+    names = [*tables, *(m.name for m in metrics)]
     names += [path.stem for path in sorted(CERTIFIED.glob("*.sql"))]
     for name in names:
         d_out = d_side.describe_object(name)
-        assert d_out, name
-        assert _n_terms(d_out) == _n_terms(n_side.describe_object(name)), name
+        n_out = n_side.describe_object(name)
+        assert d_out["found"] and n_out["found"], name
+        if name in tables:
+            for side, out in (("N", n_out), ("D", d_out)):
+                got = [c["name"] for c in out["columns"]]
+                assert got == columns[name], (side, name)
+        assert _n_terms(d_out) == _n_terms(_in_d_names(n_out)), name
 
 
 def test_p3_both_sides_compile_from_the_same_shared_spec(
