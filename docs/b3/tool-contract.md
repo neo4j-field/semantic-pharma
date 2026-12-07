@@ -182,6 +182,14 @@ Lane C's round 2 report found four points revision 3.2 leaves open. These rules 
 - **The run's principal [seq S1]:** P3, P5 and P6 run as the run's principal, which is the question's role, on both sides. They never run as the `role` argument. A test on each side shows that a `role` argument different from the run's role changes nothing.
 - **Equality under every principal [seq M1]:** D reads a metric view and N reads the base tables, and a Unity Catalog view can run with its owner's rights. So R5's equality calls run each generated P3, P5 and P6 call once under each principal in `eval/config/principals.yaml`: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. Equal means the same rows, or the same refusal on both sides. A difference is a Decision 9 tool error, fixed and logged. These calls cost warehouse time only, with no model call.
 
+## Revision 3.4, lane C round 2 review
+
+Lane C's round 2 review found three points where D and N could differ. These rules settle them for both sides.
+
+- **P3 value text:** Both sides bind every filter value as a STRING named parameter on the warehouse. A string goes as it is. A number goes as `json.dumps` gives it, so `7` is `"7"` and `1e16` is `"1e+16"`. The same warehouse then casts the same text on both sides.
+- **P3 names:** `metric` and each dimension or filter column match exactly, with case, on both sides. The metric enum and each metric's declared dimensions give the spellings.
+- **P4 input shape:** A missing `from` or `to`, or one that is not a string, is an input error on both sides, with the same error envelope type. Only an empty, space-only or unknown string gives "no approved join path".
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
