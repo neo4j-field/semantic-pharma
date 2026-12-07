@@ -26,8 +26,8 @@ Every mirrored pair has one schema, and one test that runs both sides and checks
 
 12. **B2 pins [contract 3.9]:** In `tests/pharma_semantic_databricks/test_tools.py`, drop D and N from `B2_ARM_PINS` and keep W's pin. Keep B2's D and N hashes as a comment naming contract 3.9. Change nothing else in that file.
 13. **Imported sets:** Keep the six imported P7 sets strict xfail, naming `neo-layer-9` rule 17, until it merges. Seeding the warehouse tables in DuckDB for the five warehouse sets is a follow-up branch after `neo-layer-9` merges, not this one.
-15. **row_json as text [seq 3.9 M1]:** The P7 pair case compares `row_json` as text, never decoded. Fold this into the rule 12 commit.
 14. **Size:** The diff stands at 992 lines, mostly tests. That is accepted at a stop line of 1050. Add nothing beyond rule 12.
+15. **row_json as text [seq 3.9 M1]:** The P7 pair case compares `row_json` as text, never decoded. Fold this into the rule 12 commit.
 
 ## Paths
 
@@ -39,4 +39,24 @@ tests/pharma_semantic_shared/cross_layer/
 
 ## Stop line
 
-Stop and report if the diff passes 600 changed lines.
+Stop and report if the diff passes 1050 changed lines. The limit was 600, then raised to 900 by rule 5 and to 1050 by rule 14.
+
+## Review round 1, 2026-12-06
+
+The review of `243671af` gave DISAGREE. The review file is `cross-layer-review.md`, sha256 `66d61d87…`.
+
+16. **Warehouse-set xfails [review M1]:**
+    - The five P7 warehouse-set strict xfails give the later DuckDB warehouse seeding branch as their reason. That branch is cross-layer rule 13. Their reason no longer names neo-layer-9.
+    - `DSide.reference` runs the asked set's branch of the compiled `get_reference`, not the first branch.
+    - neo-layer-9 leaves these five marks in place.
+17. **Tighter P7 check [review N1 to N3]:** These fixes apply only while the branch stays under the stop line.
+    - The test warehouse checks the statement and the bound parameters it is given.
+    - The term map leaves `row_json` and `key_value` alone.
+    - Rows are compared in their returned order.
+18. **Later [review N4, N5]:** A test pinning the P3 and P4 texts to revision 3.8, and saying which cases the identity test skips.
+
+## Review round 2, 2026-12-06
+
+The verdict is AGREE, sha256 `a1d776de…`. The driver raised R2-S1 to MUST, because the round 1 recheck asked for it.
+
+19. **No silent fallback [round 2 R2-S1]:** `DSide.reference` falls back to the imported-set branch only for a known imported set. Any other set with no matching branch raises an error that names the set. A test checks two cases: an unknown set, and a warehouse set whose branch has been removed from the compiled body.

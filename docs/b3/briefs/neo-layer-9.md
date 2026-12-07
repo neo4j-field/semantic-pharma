@@ -22,7 +22,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 ## Rulings on the first stop report
 
 11. **Paths:** `databricks/joins.py` and `databricks/common.py` join the paths. Move `sql_str`, `uc_table` and a shared error base into the shared module, and `common.py` re-exports them. Move the edge data, `JoinEdge`, `JOIN_PATH_EDGES` and the relationship-edge builder, to shared. D keeps its own properties and the manifest check in `join_edges`. N builds the edges with the shared function. The knowledge files do not change.
-12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `:key`, both bound as named parameters. The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
+12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `CAST(:key AS STRING)`, both bound as named parameters. The cast makes a no-key call a typed STRING NULL, because the connector sends `None` untyped (rule 15, seq's review of `20b08e3b`). The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
 13. **D's handler:** `uc_get_reference` gets its own branch in D's `tools.py`, which calls the shared normaliser. For an unknown set it gives N's error text and runs no SQL. It also stops writing inputs into the SQL text: `set_name` and `key` go to the function as named parameters, as contract 3.1 says for P5 and P6 [contract 3.1, seq 3.1 M1]. Update the injection test at `test_tools.py` to the new behavior.
 14. **Rule 1 test source:** The test takes D's branch from a fresh compile, through `compile_functions` and `function_statements`, from the same build `test_committed_compile` uses.
 
@@ -38,6 +38,8 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 ```paths
 tests/pharma_semantic_shared/cross_layer/test_pairs.py
+tests/pharma_semantic_shared/cross_layer/sides.py
+tests/pharma_eval/test_supply_demo_fence.py
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
 src/pharma_semantic/databricks/functions.py
@@ -54,3 +56,33 @@ tests/pharma_semantic_neo4j/
 ## Stop line
 
 Stop and report if the diff passes 700 changed lines. Moved lines count, so report how many of them are moves.
+
+## Review fixes, seq on `20b08e3b`
+
+19. **row_json over every imported set [seq M2]:** `test_both_sides_write_the_same_row_json` is parametrized over all six `IMPORTED_SETS`, not only `approved_substitutes`. Each case must pass.
+20. **Layer pin [steps.md "Layer pins"]:** The `reference_imported` change in `semantic/neo4j/tools.cypher` moves `ARM_N_LAYER` in `tests/pharma_eval/test_supply_demo_fence.py`. Update that constant only, in one commit that cites the "Layer pins" line. `ARM_D_LAYER` stays as it is.
+21. **Lane E's call check [lane E review N1]:** On lane E's branch, the test warehouse `BranchExecutor` in `tests/pharma_semantic_shared/cross_layer/sides.py` asserts that D's handler sent the set and key as SQL literals, with no bound parameters. This branch's D handler binds named parameters instead. When this branch merges b3 after lane E, update that check to the bound form. It must assert three things:
+    - the statement holds the parameter markers;
+    - `set_name` and `key` are bound;
+    - a no-key call binds a typed STRING NULL.
+
+    A wrong set, a wrong key or a stray parameter must still fail it. The reviewer gave two more conditions in round 2 of the lane E review:
+    - The check compares the exact statement and the exact parameter dict against the normalised key, where an empty key is `None` (contract S1).
+    - `BranchExecutor` runs the branch with the parameters it receives, not with its own copies.
+
+    Change nothing else in `sides.py`.
+
+## Lane C review, 2026-12-06
+
+The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review file's sha256 is `b338a3b5…`. MUST 1, the arm N layer pin, is already fixed by rule 20 at `903f3121`.
+
+22. **No join in N's stamp [review MUST 2]:** For a warehouse reference set, N's `meta.sql` stamp shows D's call shape, `get_reference(...)`, not the warehouse SELECT. The model must never see the join, through `result` or through `meta`.
+    - The change is N's alone. Do not change `loop.py`, the shared contract, or the stamps that N's other tools make.
+    - A test runs a warehouse set, such as `ndc_crosswalk`, through N's handler. It asserts that the whole `to_dict()` content holds no `JOIN` and no table name of the set's source. It also asserts that the stamp's statement has the same form as D's stamp for the same call.
+    - The real statement is not recorded in the envelope. It can be rebuilt from the committed compile, the set name and the key.
+23. **Test gaps [review SHOULD 1, SHOULD 2, NIT 1]:**
+    - Rule 4: a test on N's imported sets that kills the reviewer's mutants N4 (cut before the key filter) and N10 (sort on `row_json` before the key).
+    - Rule 18: a test with a row that is not ASCII, which kills mutant R1, the old ASCII-escaping serializer.
+    - `reference_input`: tests for a key that is not a string and for an empty `set_name` (mutants S4 and S10).
+24. **Later [review NITs 2 to 4]:** The dead `reference_sets` Cypher statement is already on the Later list. Rule 9's commit order and the `sql_str` backslash test (S13, older than this branch) go to Later. The N graph needs a reload before any live step, because of `ensure_ascii=False`. That is an R3 item.
+

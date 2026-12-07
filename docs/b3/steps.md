@@ -1020,3 +1020,54 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Finding:** The builder ran two read-only `git grep` calls against lane E's branch, which breaks the "other branches" rule. No writes were made. It was logged and told not to repeat it.
 - **`dbx-layer-11` merged b3 at `9b8560fe`, local `db9de727`:** The `item_parity.yaml` conflict resolved to `open_gaps: []`. 318 tests passed, mypy is clean, fast_checks is CLEAN, and the compiled output is unchanged.
   - **Finding:** A compound push line, a push piped to `tail` and then a log append, was denied. The builder was told to retry only the plain push form once, and to stop and report if that is denied too. The driver does not push for a builder.
+- **Lane E review, round 1:** The verdict was DISAGREE, with 1 MUST, 1 SHOULD and 6 NITs. The review file is `cross-layer-review.md`, sha256 `66d61d87…`.
+  - M1 and N1 to N3 went to the builder as cross-layer rules 16 and 17. N4 and N5 are Later. N6 is fixed in the brief.
+  - S1 covers two P2 differences with no owner: the SUPPLIER column type, STRING against varchar, and N's null column comments. Both went to the lane B reviewer as part of the `dbx-layer-11` review.
+  - neo-layer-9 keeps the five warehouse-set P7 xfails.
+- **`dbx-layer-11` pushed `db9de727`** with a plain push, which was allowed. It was checked by hand: 8 files, +455 −648, no forbidden paths, 3 commits plus 2 b3 merges. CI run `47748108446` was in progress when it went to the lane B reviewer. It changes N src (`tool_describe.py`), so the Docker tests run before it merges.
+- **`neo-layer-9` pushed `20b08e3b`:** It merges b3 `2e0d15cf`. 356 tests passed, mypy is clean on 408 files, and the compiled bytes are unchanged. The diff is 1437 lines against the 1450 stop line. Checked by hand: 15 files, no forbidden paths, commits `7c6f940a` (failing tests first) and `a0443f00`, plus the merge. CI run `47748282501` was in progress when it went to the lane C reviewer. seq has the node ids for rules 1, 3, 15 and 18.
+  - **Decision 4:** The harness does not yet wire N's `warehouse_registry`. That is now arms-wire rule 12.
+  - **Decision 6:** N writes `row_json` with `ensure_ascii=False`. R4's Aura load must reload the reference sets, so that no row written before this stays.
+- **`dbx-layer-11` CI:** Run `47748108446` passed.
+- **seq on `neo-layer-9` `20b08e3b`:** AGREE, with two MUSTs.
+  - **M1:** N's `warehouse_registry` must be wired before R5. It is arms-wire rule 12, tested through the real `cli._registries`.
+  - **M2:** The row_json test must cover all six imported sets. That is neo-layer-9 rule 19.
+  - Rule 12's text now names `CAST(:key AS STRING)`.
+  - Decision 6 needs no separate reload. R4's live reset reloads the whole graph, and the M8 rerun covers it.
+  - seq agrees that the five warehouse-set xfails stay. The seeding branch is not a gate for R3 or R5.
+- **`neo-layer-9` rule 19, `9dda8c47`:** The row_json test is parametrized over all six imported sets, and all six pass with no src change.
+  - CI run `47748282501` on `20b08e3b` failed two jobs. One is the waived line budget. The other is `test_the_fence_leaves_the_arm_d_and_n_layers_unchanged`, because `tools.cypher` moves `ARM_N_LAYER`.
+  - **Ruling:** Under the "Layer pins" line, the pin file joins neo-layer-9's paths, and rule 20 updates `ARM_N_LAYER` only. `ARM_D_LAYER` passes, so D's compiled layer is unchanged.
+- **Lane E fix round, `10c97440`:** It fixes review M1 and N1 to N3. The diff is +1014 −9 across 6 files, under 1050. CI run `47748773460` failed only Checks: line budgets and the test ratio, both waived.
+  - Under `--runxfail`, the five warehouse sets fail only on DuckDB's missing tables, after the call check passes. The six imported sets fail on N's envelope shape.
+  - N1's call check expects SQL literals with no bound parameters. `neo-layer-9` makes D's handler bind named parameters, so neo-layer-9 rule 21 moves that check to the bound form when neo-layer-9 merges b3 after lane E. `sides.py` joins neo-layer-9's paths for that check only.
+  - **seq on `neo-layer-9`:** M2 is closed at `9dda8c47`. The `903f3121` pin move is fine, and `ARM_D_LAYER` holding confirms rule 2. The branch may merge on green CI. M1 stays open until arms-wire rule 12.
+  - **`neo-layer-9` CI run `47748833485` on `903f3121`:** All test jobs passed. Only the waived line budget failed.
+- **`dbx-layer-11` review:** The verdict is AGREE, with no MUST, 2 SHOULDs and 5 NITs. The review file is `dbx-layer-11-review.md`, sha256 `224b8576…`.
+  - 24 of 26 mutants were killed. CI run `47748108446` is green.
+  - Lane E's S1 is settled. Column comments follow N's form, and column types follow `tables.json`. The `varchar` types come only from the test fixture manifest.
+  - The four former gaps are reached through D's P2.
+  - **SHOULD 1:** This is rule 13, a D test for lane A's column facts.
+  - **SHOULD 2:** This is rule 14. The P2 pair case leaves column type out of the pair comparison and checks D's types against `tables.json`.
+  - The NITs go to the Later list.
+  - **Merge order:** Lane E merges first. Then `dbx-layer-11` merges b3, removes its xfails, and passes the Docker tests on the merged tip.
+- **Lane E review round 2 on `10c97440`:** AGREE, with 0 MUST and 1 SHOULD. The review file's sha256 is `a1d776de…`.
+  - M1 and N1 to N3 are closed. Each of N1 to N3 was mutant-tested.
+  - **R2-S1:** The branch picker silently falls back to the imported-set branch. The driver raised it to MUST, because the recheck brief had asked that a set matching no branch fail. It is cross-layer rule 19, and the builder is doing it.
+  - **Merge gate:** Once rule 19 is in, the driver checks the diff itself and lane E merges.
+  - The reviewer also said the N1 check moves to the bound form without getting weaker. Its two conditions were added to neo-layer-9 rule 21.
+- **seq on `dbx-layer-11` `db9de727`:** AGREE to merge.
+  - The caller-function list closes seq's C1, and the P2 output is agreed.
+  - **MUST M1:** This is rule 14. Before R3, the pair case also checks N's column types against `tables.json` for all 43 tables, from the committed manifest, so both sides are pinned to one source.
+  - arms-wire rule 11 now changes both the P2 name and the P2 text to contract 3.8, in one change.
+- **Lane E merged** into b3 as `1150d129`, from `e9e3c798`, which carries cross-layer rule 19.
+  - The merge is 6 files, +1039 and −9.
+  - CI run 47750176044 was green apart from the waived line budgets and test ratio.
+  - Locally: cross_layer plus test_tools.py, 70 passed and 13 xfailed. mypy is clean on 410 files.
+  - `dbx-layer-11` and `neo-layer-9` may now merge b3 and do rule 14 and rule 21.
+- **Lane C review of `neo-layer-9` at `20b08e3b`:** FINDINGS, with MUST 2, SHOULD 2 and NIT 4. The review file's sha256 is `b338a3b5…`.
+  - MUST 1 (the layer pin) was already fixed by rule 20.
+  - **MUST 2:** The warehouse SELECT reaches the model through `meta.sql`. The driver ruled for option (b), N only, as rule 22. It keeps every other arm's model content as it is, and matches rule 17's "N only" wording.
+  - SHOULD 1 and 2 and NIT 1 are rule 23. NITs 2 to 4 are rule 24.
+  - The builder's `CAST(:key AS STRING)` departure from rule 12's literal text is recorded, and it was already in rule 12's text.
+  - The reviewer covered `20b08e3b`. `9dda8c47`, `903f3121` and the fix round go to a recheck.

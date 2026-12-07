@@ -1,0 +1,418 @@
+"""The seam between the cross-layer tests and the two layers' tools.
+
+The tests in this folder hold docs/b3/tool-contract.md's "equal when" rules. They
+reach each layer only through a side. Each side method runs one tool offline: D
+through its compiled layer, its store in DuckDB and its UC information schema;
+N through its load plan, read by ``PairGraph``.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import yaml
+
+from pharma_semantic.databricks import tools
+from pharma_semantic.databricks.common import METRICS_SCHEMA, TOOLS_SCHEMA, uc_table
+from pharma_semantic.neo4j import tool_metric
+from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_settings.resources import ResourceNames
+
+from ...pharma_semantic_databricks.conftest import PlanGraph, Row
+from ...pharma_semantic_databricks.test_get_context import (
+    DECISIONS,
+    FixedExecutor,
+    _d,
+)
+from ...pharma_semantic_databricks.test_tools import Ctx, Rows, UcExecutor
+
+ROLE = "MARKET_ACCESS"
+"""P3's role is checked and otherwise unused on both sides [revision 3.3]."""
+D_PATH_COLUMNS = "path from_concept to_concept description transform max_depth "
+D_PATH_COLUMNS += "ordinal step"
+
+
+@dataclass(frozen=True)
+class MetricFilter:
+    column: str
+    op: str
+    value: str
+
+
+@dataclass(frozen=True)
+class MetricQuery:
+    """What a side compiles a P3 call to, before any SQL runs: the shared spec's
+    source and expression, and the call's dimensions and filters."""
+
+    source_table: str
+    expression: str
+    dimensions: tuple[str, ...]
+    filters: tuple[MetricFilter, ...]
+
+
+@dataclass(frozen=True)
+class SharedMetric:
+    """A ratified metric spec from the shared knowledge."""
+
+    name: str
+    source_table: str
+    expression: str
+    dimensions: tuple[str, ...]
+    filter_columns: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class JoinAnswer:
+    """A P4 answer: the chosen approved paths in order, each with its steps and
+    transform, or the error."""
+
+    paths: tuple[str, ...]
+    steps: tuple[tuple[str, ...], ...]
+    transforms: tuple[str | None, ...]
+    error: str | None = None
+
+
+def shared_metrics(as_of: str) -> list[SharedMetric]:
+    """The ratified metric specs of the shared knowledge."""
+    return [
+        SharedMetric(
+            name,
+            s.source,
+            s.measure,
+            tuple(d.name for d in s.dimensions),
+            s.filter_columns,
+        )
+        for name, s in load_metric_specs(as_of).items()
+        if s.status == "ratified"
+    ]
+
+
+def _answer(result: Mapping[str, Any] | None, error: str | None) -> JoinAnswer:
+    if result is None:
+        return JoinAnswer((), (), (), error)
+    paths = result["paths"]
+    return JoinAnswer(
+        tuple(p["name"] for p in paths),
+        tuple(tuple(p["steps"]) for p in paths),
+        tuple(p["transform"] for p in paths),
+        error,
+    )
+
+
+def _function_body(compiled: Path, name: str) -> str:
+    """D's compiled function ``name``, with its parameters as ``:name`` markers."""
+    sql = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
+    head = f"CREATE OR REPLACE FUNCTION {TOOLS_SCHEMA}.{name}("
+    [create] = [s for s in sql.split(";\n") if head in s]
+    body = create.split("\nRETURN\n", 1)[1].rstrip().rstrip(";")
+    return re.sub(rf"(?<![.\w]){name}\.(\w+)", r":\1", body)
+
+
+@dataclass(frozen=True)
+class BranchExecutor:
+    """The warehouse for D's ``uc_get_reference`` call: it checks the call the
+    handler sends, then runs the asked set's branch of the compiled function on
+    the store, cut at the row limit as the warehouse cuts it."""
+
+    store: duckdb.DuckDBPyConnection
+    sql: str
+    set_name: str
+    key: str | None
+
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
+        self._check_call(sql, parameters)
+        cur = self.store.execute(self.sql, {"set_name": self.set_name, "key": self.key})
+        columns = [c[0] for c in cur.description]
+        rows = [list(r) for r in cur.fetchall()]
+        return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+
+    def _check_call(self, sql: str, parameters: Mapping[str, object] | None) -> None:
+        """The call names D's function with the asked set and key, so a wrong
+        binding fails. D's handler writes them as literals into the call and
+        binds no parameters, and no key is ``NULL`` in the function's STRING
+        argument."""
+        function = ResourceNames.from_env().physical(f"{TOOLS_SCHEMA}.get_reference")
+        key = "NULL" if self.key is None else f"'{self.key}'"
+        call = f"SELECT * FROM {function}('{self.set_name}', {key})"  # noqa: S608
+        assert (sql, parameters) == (call, None), (sql, parameters)
+
+
+def d_name(name: str) -> str:
+    """A shared knowledge name as D names it: a metric's view, a certified
+    query's function or a table's UC name, after the ResourceNames mapping
+    [contract 3.8, P2 ``object``]."""
+    if name in load_metric_specs("2000-01-01"):
+        name = f"{METRICS_SCHEMA}.{name}"
+    elif name in tools.certified_queries():
+        name = f"{TOOLS_SCHEMA}.{name}"
+    else:
+        name = uc_table(name)
+    return ResourceNames.from_env().physical(name)
+
+
+@dataclass(frozen=True)
+class DSide:
+    store: duckdb.DuckDBPyConnection
+    uc: UcExecutor
+    compiled: Path
+    imported_sets: frozenset[str]
+
+    def context_keys(
+        self, question: str, role: str, focus: Sequence[str]
+    ) -> frozenset[str]:
+        result = _d(self.store, (question, role, [*focus]))
+        return frozenset(k for k in result["knowledge_keys"] if DECISIONS not in k)
+
+    def describe_object(self, name: str) -> Mapping[str, Any]:
+        out = tools.DatabricksTools(self.uc).uc_describe(
+            {"object": d_name(name)}, Ctx()
+        )
+        assert out.error is None, out.error
+        result: Mapping[str, Any] = out.result
+        return result
+
+    def metric_query(
+        self,
+        metric: str,
+        dimensions: Sequence[str],
+        filters: Sequence[MetricFilter],
+    ) -> MetricQuery | str:
+        """D's P3 input check, then the source and measure of the metric view it
+        runs ``MEASURE()`` over."""
+        args = {"metric": metric, "role": ROLE, "dimensions": [*dimensions]}
+        given = tools.metric_input(args | {"filters": [vars(f) for f in filters]})
+        try:
+            _, parameters = tools.metric_sql(given)
+        except tools.ToolInputError as exc:
+            return str(exc)
+        view = yaml.safe_load(
+            (self.compiled / "metric_views" / f"{metric}.yaml").read_text()
+        )
+        [measure] = [m["expr"] for m in view["measures"] if m["name"] == metric]
+        assert len(parameters) == len(filters)
+        return MetricQuery(
+            view["source"], measure, tuple(dict.fromkeys(dimensions)), tuple(filters)
+        )
+
+    def join_path(
+        self, paths: Sequence[Mapping[str, Any]], start: str, end: str
+    ) -> JoinAnswer:
+        """D's P4 over the rows its compiled ``join_paths`` function gives for
+        these paths: one per step, by path name, then step."""
+        rows = [
+            [
+                *(p["name"], p["from_concept"], p["to_concept"], p["description"]),
+                *(p.get("transform"), p.get("max_depth"), i, step),
+            ]
+            for p in sorted(paths, key=lambda p: p["name"])
+            for i, step in enumerate(p["steps"], 1)
+        ]
+        executor = FixedExecutor(Rows(D_PATH_COLUMNS.split(), rows))
+        out = tools.DatabricksTools(executor).uc_join_path(
+            {"from": start, "to": end}, Ctx()
+        )
+        return _answer(out.result, out.error)
+
+    def certified_sql(self, name: str) -> str:
+        return _function_body(self.compiled, name)
+
+    def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
+        """The whole envelope of D's ``uc_get_reference`` handler, its call run
+        as the asked set's branch of the compiled function, in the function's
+        order. An imported set's branch reads ``reference_rows``. A warehouse
+        set's branch needs warehouse tables the store does not hold yet. Any
+        other set, or a set whose branch is missing, raises (review R2-S1)."""
+        body = _function_body(self.compiled, "get_reference")
+        inner, order = body.split("SELECT * FROM (\n  ", 1)[1].rsplit("\n)\n", 1)
+        branches = inner.split("\n  UNION ALL\n  ")
+        own = [b for b in branches if f"'{set_name}' AS set_name" in b]
+        if not own and set_name in self.imported_sets:
+            own = [b for b in branches if "' AS set_name" not in b]
+        if not own:
+            raise ValueError(f"no get_reference branch for set {set_name!r}")
+        [branch] = own
+        sql = f"SELECT * FROM (\n  {branch}\n)\n{order}"  # noqa: S608
+        sql = sql.replace(":set_name", "$set_name").replace(":key", "$key")
+        executor = BranchExecutor(self.store, sql, set_name, key)
+        [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
+        handler = tools.DatabricksTools(executor).mirrored(tool)
+        return handler({"set_name": set_name, "key": key}, Ctx()).to_dict()
+
+
+class PairGraph(PlanGraph):
+    """``PlanGraph`` with the reads P2's metric and query branches, P3's spec,
+    P6's node text and P7 need."""
+
+    def __init__(self, plan: LoadPlan) -> None:
+        super().__init__(plan)
+        self._answers |= {
+            "describe_object": self._describe_any,
+            "metric_spec": self._metric_spec,
+            "certified_query": self._certified_query,
+            "reference_sets": self._reference_sets,
+            "reference_imported": self._reference_imported,
+            "context_decisions": lambda _: [],
+        }
+        """P1 is equal without prior decisions offline, so none are read."""
+
+    def _describe_any(self, params: Row) -> list[Row]:
+        name = params["objectName"].lower()
+        rows = [
+            {
+                "rank": 1,
+                "name": k,
+                "description": m.get("description"),
+                "comment": None,
+                "warehouse_comment": None,
+                "columns": [],
+                "definition": m.get("measure"),
+            }
+            for k, m in self.nodes("Metric").items()
+            if k.lower() == name and m.get("status") == params["ratified"]
+        ] + [
+            {
+                "rank": 2,
+                "name": k,
+                "description": q["description"],
+                "comment": None,
+                "warehouse_comment": None,
+                "columns": [],
+                "definition": q["text"],
+            }
+            for k, q in self.nodes("CertifiedQuery").items()
+            if k.lower() == name
+        ]
+        return rows or self._describe_object(params)
+
+    def _metric_spec(self, params: Row) -> list[Row]:
+        m = self.nodes("Metric")[params["metricName"]]
+        return [
+            {
+                "name": params["metricName"],
+                "source": m["source"],
+                "measure": m["measure"],
+                "filter": m["filter"],
+                "dimensions": m["dimensions"],
+                "dimension_exprs": m["dimensionExprs"],
+            }
+        ]
+
+    def _certified_query(self, params: Row) -> list[Row]:
+        q = self.nodes("CertifiedQuery")[params["queryName"]]
+        return [{"name": params["queryName"], **q}]
+
+    def _reference_sets(self, _: Row) -> list[Row]:
+        return [
+            {
+                "name": k,
+                "kind": s["kind"],
+                "source": s["source"],
+                "key": s["key"],
+                "fields": s["fields"],
+                "columns": s.get("columns"),
+                "join": s.get("join"),
+            }
+            for k, s in self.nodes("ReferenceSet").items()
+        ]
+
+    def _reference_imported(self, params: Row) -> list[Row]:
+        rows = self.nodes("ReferenceRow")
+        key = params["key"]
+        found = [
+            rows[r]
+            for r in self.ends("HAS_ROW:ReferenceSet->ReferenceRow", params["setName"])
+            if key is None or key.lower() in [v.lower() for v in rows[r]["keyValues"]]
+        ]
+        found.sort(key=lambda r: r["ordinal"])
+        return [{"data": r["data"], "ordinal": r["ordinal"]} for r in found][
+            : params["limit"]
+        ]
+
+
+@dataclass(frozen=True)
+class NSide:
+    graph: PairGraph
+
+    @property
+    def tools(self) -> NeoTools:
+        return NeoTools(self.graph)
+
+    def context_keys(
+        self, question: str, role: str, focus: Sequence[str]
+    ) -> frozenset[str]:
+        out = self.tools.get_context(
+            {"question": question, "role": role, "focus": [*focus]}
+        )
+        assert out.error is None, out.error
+        return frozenset(k for k in out.result["knowledge_keys"] if DECISIONS not in k)
+
+    def describe_object(self, name: str) -> Mapping[str, Any]:
+        out = self.tools.describe_object({"object": name})
+        assert out.error is None, out.error
+        result: Mapping[str, Any] = out.result
+        return result
+
+    def metric_query(
+        self,
+        metric: str,
+        dimensions: Sequence[str],
+        filters: Sequence[MetricFilter],
+    ) -> MetricQuery | str:
+        """N's P3 SQL build over the Metric node's spec."""
+        args = {"metric": metric, "role": ROLE, "dimensions": [*dimensions]}
+        given = tool_metric.metric_args(args | {"filters": [vars(f) for f in filters]})
+        [spec] = self.graph._metric_spec({"metricName": metric})
+        try:
+            _, parameters = tool_metric.metric_sql(spec, given)
+        except tool_metric.MetricInputError as exc:
+            return str(exc)
+        assert len(parameters) == len(filters)
+        return MetricQuery(
+            spec["source"],
+            spec["measure"],
+            tuple(dict.fromkeys(dimensions)),
+            tuple(filters),
+        )
+
+    def join_path(
+        self, paths: Sequence[Mapping[str, Any]], start: str, end: str
+    ) -> JoinAnswer:
+        rows = [
+            {
+                "name": p["name"],
+                "from_concept": p["from_concept"],
+                "to_concept": p["to_concept"],
+                "description": p["description"],
+                "steps": p["steps"],
+                "transform": p.get("transform"),
+                "max_depth": p.get("max_depth"),
+            }
+            for p in paths
+        ]
+        graph = PairGraph(self.graph.plan)
+        graph._answers["join_paths"] = lambda _: rows
+        out = NeoTools(graph).join_path({"from": start, "to": end})
+        return _answer(out.result, out.error)
+
+    def certified_sql(self, name: str) -> str:
+        text: str = self.graph.nodes("CertifiedQuery")[name]["text"]
+        return text
+
+    def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
+        """The whole envelope of N's ``get_reference``."""
+        return self.tools.get_reference({"set_name": set_name, "key": key}).to_dict()
