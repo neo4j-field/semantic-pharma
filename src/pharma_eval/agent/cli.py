@@ -17,8 +17,8 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -29,6 +29,7 @@ from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
+    neo_configured,
     neo_graph,
     neo_warehouse,
     refuse_instance_selector,
@@ -51,6 +52,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.config import load_harness_config as load_harness_config
 from pharma_eval.agent.fakes import (
+    DryRunGraph,
     DryRunLLM,
     FakeClock,
     FakeGenieClient,
@@ -63,7 +65,11 @@ from pharma_eval.agent.manifest import check_manifest
 from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
-from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
+from pharma_eval.agent.sql_backends import (
+    SqlBackend,
+    closing_backends,
+    databricks_backend,
+)
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.questions import (
     Question,
@@ -80,6 +86,7 @@ from pharma_eval.records import (
     RunRecord,
     read_runs,
 )
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     EXIT_CONFIG,
@@ -178,6 +185,20 @@ def print_record(record: RunRecord) -> None:
     print(f"{head} cost=${record.cost_usd:.4f} {record.infra_error or end}", flush=True)
 
 
+def _wire_neo(
+    stack: ExitStack,
+    arms: list[Arm],
+    as_of: str,
+    backend: SqlBackend,
+    graph: Callable[[date | None, Warehouse], AbstractContextManager[object]],
+) -> None:
+    """Arm N's graph, with a warehouse on the run's SQL backend, for the live run
+    and the dry run alike [dry-run-n rule 1, arms-wire rule 12]."""
+    if not NEO4J_ARMS.isdisjoint(arms):
+        as_of_date = date.fromisoformat(as_of) if as_of else None
+        stack.enter_context(graph(as_of_date, neo_warehouse(backend)))
+
+
 @contextmanager
 def open_runner(
     plan: Plan, arms: list[Arm], questions: list[Question], as_of: str
@@ -221,10 +242,9 @@ def open_runner(
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        if not NEO4J_ARMS.isdisjoint(arms):
-            as_of_date = date.fromisoformat(as_of) if as_of else None
-            warehouse = neo_warehouse(dbx)
-            stack.enter_context(neo_graph(neo4j_settings(), as_of_date, warehouse))
+        _wire_neo(
+            stack, arms, as_of, dbx, lambda d, w: neo_graph(neo4j_settings(), d, w)
+        )
         yield Runner(
             results_dir=Path("eval/results"),
             harness=harness,
@@ -267,7 +287,12 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         manifest_hash="dry-run",
     )
     schedule = [RunSpec("dryrun", arm, qset.by_id(args.question_id), 1) for arm in arms]
-    runner.run_all(schedule, on_record=print_record)
+    with ExitStack() as stack:
+        graph = DryRunGraph()
+        _wire_neo(
+            stack, arms, qset.as_of, fake_sql, lambda d, w: neo_configured(graph, d, w)
+        )
+        runner.run_all(schedule, on_record=print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
     print(f"validated {len(records)} C4 records in {runner.runs_path}: {dict(by_arm)}")

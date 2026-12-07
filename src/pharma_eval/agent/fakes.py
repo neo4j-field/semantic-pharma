@@ -13,6 +13,8 @@ from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.genie import GenieMessageState, GenieQuery, GenieRows
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
+from pharma_semantic.neo4j.graph import Row
+from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 FAKE_USAGE = Usage(
@@ -176,6 +178,20 @@ def minimal_input(schema: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@dataclass
+class DryRunGraph:
+    """An offline arm N graph that logs each read and returns no rows."""
+
+    reads: list[str] = field(default_factory=list)
+
+    def read(self, query: str, params: Mapping[str, Any] | None = None) -> list[Row]:
+        self.reads.append(query)
+        return []
+
+    def write(self, query: str, params: Mapping[str, Any] | None = None) -> None:
+        raise NotImplementedError("the dry run graph is read-only")
+
+
 class DryRunLLM:
     """Three turns for any arm: list tables, SQL plus each arm tool, then answer."""
 
@@ -209,6 +225,10 @@ class DryRunLLM:
                 for t in tools or []
                 if t["name"] not in self.BASE
             ]
+            if any(t["name"] == "get_reference" for t in tools or []):
+                # N's warehouse path: a set the warehouse holds [dry-run-n seq E1].
+                set_name = load_knowledge().warehouse_sets[0].name
+                uses.append(tool_use("get_reference", {"set_name": set_name}))
             return tool_response(*uses)
         return text_response("Dry run answer: EAST 10 TRx.")
 
