@@ -14,6 +14,7 @@ Branch `op/b3-r4-genie-learning`. Track: phase R4 of `docs/b3/b3-improved.md`, t
 4. **A stable read-back baseline [seq S3 and S1, 2026-12-07]:**
    - Right after the create, the script reads the space twice with `get_space(include_serialized_space=True)`.
    - It hashes a canonical form of each read. The canonical form parses the JSON, sorts the keys, and drops only the fields that change without an edit. List those fields by name in one constant, with the SDK type they come from. Drop nothing else.
+   - [seq S1, 2026-12-07] `serialized_space` is a JSON string inside the response. The canonical form parses it too, sorts its keys, and applies the drop list at both levels by path.
    - It prints `live space sha256 <hex>` only if both canonical hashes are equal. Otherwise it exits nonzero under rule 3.
    - The canonical function lives in one module that R5 and the batch close can import. Only hashes are printed.
 5. **The real data tie [seq M1]:** Remove `raising=False` from the `require_data` stub in `tests/scripts/test_live_fresh_genie.py`. Add one test that runs `fresh_genie.main` with the real `guard.require_data` on a changed data file, and expects a refusal before any workspace call.
@@ -25,12 +26,16 @@ Branch `op/b3-r4-genie-learning`. Track: phase R4 of `docs/b3/b3-improved.md`, t
    - the canonical form keeps a timestamp field, so two reads differ;
    - the double-read equality check removed;
    - the `raising=False` stub put back.
-   The canonical test shows that reordered keys and a changed volatile field give the same hash, and that a changed instruction or table gives a different one. Build the read-back fixture from the SDK's `GenieSpace` type. No live call is made to record it.
+   The canonical test shows that reordered keys, keys reordered inside `serialized_space`, and a changed volatile field all give the same hash. It also shows that a changed instruction or table gives a different one. Build the read-back fixture from the SDK's `GenieSpace` type. No live call is made to record it.
 
 ## Out of scope
 
 - R5's and the batch close's own compare: they recompute the canonical hash from a fresh read-back. A mismatch stops G's block, with no fallback to the permission check, and only hashes go in the run record. That belongs to the R5 runner.
 - The sent-body sha256 stays as it is, as the provenance check. The driver records both hashes in pre-registration 3.
+
+## Recovery if no baseline prints [seq S2]
+
+After a rule 3 failure, the space exists, the env file holds its id, and no baseline was printed. A rerun of `fresh_genie.py` is refused by title, so G cannot run in R5. The G step then stops and goes to the user. The fix is a follow-up branch that corrects the field list and adds a read-only baseline step. That step reads the space whose id is in the env file and prints the baseline. It has its own guard line and its own go. It is never a second create, and nothing is trashed or deleted to retry.
 
 ## Paths
 

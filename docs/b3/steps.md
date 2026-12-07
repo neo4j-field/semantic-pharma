@@ -1286,3 +1286,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Contents:** The learning check, the admin check, the `raising=False` removal with a real-require_data test, and seq's stable read-back baseline.
   - **The baseline:** A canonical hash is taken from two reads after the create, and must be equal on both, or the script refuses. seq AGREEd the S3 change and added S1, the stability rule.
   - **R5 and the batch close:** They use the same canonical function, and a mismatch stops G's block.
+- **seq on r4-genie-learning, 2026-12-07:** seq AGREEs, with two SHOULDs added to the brief.
+  - **S1:** `serialized_space` is canonicalized as JSON too, and the drop list applies at both levels.
+  - **S2:** A recovery is named. If no baseline prints, the G step stops and goes to the user. The fix is a follow-up with a read-only baseline step that has its own guard line and go. It is never a second create, and nothing is trashed.
