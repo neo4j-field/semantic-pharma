@@ -1149,3 +1149,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - `sql_in_d` is taken after the term map.
   - `_first_key` now takes D's first non-null key.
   - Both runners transpile with sqlglot, because DuckDB lacks `NAMED_STRUCT`.
+- **seq on `p7-seed` at `21b44a27`:** AGREE, pending lane C's mutants.
+  - **Comparing `model_view()` is right:** The pair contract is about what the agent gets from each side's tool. D has no `shown`, so the compare is like for like. `to_dict()` has its own tests.
+  - Changes (a) to (c) don't weaken the test. `_first_key` and the sqlglot transpile are fine.
+  - Report note: offline equality is checked in DuckDB's dialect. Spark's TO_JSON number and null forms are checked only live at R5, by the S2 oracle.
+  - **seq S1, should:** For warehouse sets, `_p7_equal` adds one check on N's `to_dict()`. Its `sql` is the statement `StoreRunner` ran, and its `shown` equals `model_view()`'s `sql`. This goes to the builder together with the lane C reviewer's findings.
