@@ -144,6 +144,10 @@ def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> N
     tables = plan.nodes["Table"]
     for status in inputs.kb.table_status:
         assert tables[status.table]["props"]["status"] == status.status
+    # steps.md "Lane C round 3 merged", NIT 2: a table is listed when the status
+    # knowledge has an entry for it, whatever the status says.
+    listed = {t for t, n in tables.items() if n["props"]["statusListed"]}
+    assert listed == {s.table for s in inputs.kb.table_status}
     replaced = {
         (r["start"], r["end"]) for r in plan.rel_rows("REPLACED_BY:Table->Table")
     }

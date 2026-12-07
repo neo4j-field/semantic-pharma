@@ -494,8 +494,12 @@ KEYED_GRAPH = {
     ],
     "context_products": [{"id": "DP-SUP", "name": "Supply", "tables": []}],
     "context_tables": [
-        {"table": "SUPPLY_DEMO.dbo.BOM", "status": "ratified", "description": "c"},
-        {"table": "SUPPLY_DEMO.dbo.OLD", "status": "deprecated", "description": None},
+        {"table": "SUPPLY_DEMO.dbo.BOM", "status": "ratified", "description": "c"}
+        | {"status_listed": True},
+        {"table": "SUPPLY_DEMO.dbo.OLD", "status": "deprecated", "description": None}
+        | {"status_listed": True},
+        {"table": "SUPPLY_DEMO.dbo.NEW", "status": "ratified", "description": None}
+        | {"status_listed": False},
     ],
     "context_decisions": [DECISION],
     "context_certified": [{"name": "trace_supply_exposure"}],
@@ -513,9 +517,12 @@ def test_get_context_gives_each_item_its_knowledge_key() -> None:
     (found,) = result["concepts"]
     assert found["key"] == "concepts:C-Supplier"
     assert found["aligned_with"] == [FHIR | {"key": "standards:HL7 FHIR R5"}]
+    # steps.md "Lane C round 3 merged", NIT 2: a table with an entry in the
+    # status knowledge carries its table_status key, whatever the status says.
     assert [t["keys"] for t in result["tables"]] == [
-        ["table_descriptions:SUPPLY_DEMO.dbo.BOM"],
+        ["table_descriptions:SUPPLY_DEMO.dbo.BOM", "table_status:SUPPLY_DEMO.dbo.BOM"],
         ["table_status:SUPPLY_DEMO.dbo.OLD"],
+        [],
     ]
     assert result["knowledge_keys"] == [
         "business_rules:BR-SUP-01",
@@ -531,6 +538,7 @@ def test_get_context_gives_each_item_its_knowledge_key() -> None:
         "roles:SUPPLY_PLANNER",
         "standards:HL7 FHIR R5",
         "table_descriptions:SUPPLY_DEMO.dbo.BOM",
+        "table_status:SUPPLY_DEMO.dbo.BOM",
         "table_status:SUPPLY_DEMO.dbo.OLD",
         "teams:Supply Chain",
     ]

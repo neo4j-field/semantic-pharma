@@ -356,6 +356,7 @@ class PlanGraph:
                     "status": t.get("status"),
                     "replaced_by": replaced_by[0] if replaced_by else None,
                     "reason": t.get("statusReason"),
+                    "status_listed": t.get("statusListed"),
                     "description": t.get("description"),
                     "comment": t.get("comment"),
                     "columns": self._table_columns(fq, params["ratified"]),
