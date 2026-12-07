@@ -164,6 +164,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
+- [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**
