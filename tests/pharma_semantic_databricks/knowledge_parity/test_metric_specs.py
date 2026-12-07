@@ -1,64 +1,73 @@
-"""The shared metric specs hold what D's metric_specs.py holds (contract P3)."""
+"""D's metric views compile from the shared metric specs (contract P3,
+dbx-layer.md rule 3): D holds no spec of its own."""
 
 from __future__ import annotations
 
-from dataclasses import astuple, fields
+import shutil
 from pathlib import Path
 
 import pytest
 
-from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.metric_specs import (
-    COUNT,
-    DAYS,
-    PERCENT,
-    Dim,
-    MetricSpec,
-    _specs,
-)
+from pharma_semantic.databricks.context import BuildContext, load_context
+from pharma_semantic.databricks.metric_specs import UC_FORMATS
 from pharma_semantic.databricks.metric_views import compile_metric_views
 from pharma_semantic.shared.knowledge import (
     DEFAULT_KNOWLEDGE_DIR,
     KnowledgeError,
     load_knowledge,
 )
-from pharma_semantic.shared.metric_specs import (
-    MetricFormat,
-    SharedMetricSpec,
-    load_metric_specs,
-)
+from pharma_semantic.shared.metric_specs import MetricFormat, load_metric_specs
 
-FORMATS = {MetricFormat.PERCENT: PERCENT, MetricFormat.COUNT: COUNT}
-FORMATS |= {MetricFormat.DAYS: DAYS}
+from ..conftest import FIXTURES
+
 SPEC_FILE = "metric_specs.yaml"
 
 
-def _as_today(spec: SharedMetricSpec) -> MetricSpec:
-    """The shared spec in the shape of D's MetricSpec."""
-    return MetricSpec(
-        source=spec.source,
-        dims=tuple(Dim(*astuple(d)) for d in spec.dimensions),
-        display_name=spec.display_name,
-        synonyms=spec.synonyms,
-        fmt=FORMATS[spec.format],
-        measure=spec.measure,
-        filter=spec.filter,
-        usage=spec.usage,
-        notes=spec.notes,
+def test_each_metric_view_is_its_shared_spec(ctx: BuildContext) -> None:
+    specs = load_metric_specs(ctx.as_of)
+    views = compile_metric_views(ctx)
+    assert [v.name for v in views] == [
+        m.name for model in ctx.kb.semantic_models for m in model.metrics
+    ]
+    for view in views:
+        spec, d = specs[view.name], view.definition
+        assert d["source"] == spec.source, view.name
+        assert d["fields"] == [
+            {
+                "name": f.name,
+                "expr": f.expr,
+                **({"comment": f.comment} if f.comment else {}),
+                "display_name": f.display_name,
+                **({"synonyms": list(f.synonyms)} if f.synonyms else {}),
+            }
+            for f in spec.dimensions
+        ], view.name
+        measure = d["measures"][0]
+        assert measure["display_name"] == spec.display_name
+        assert measure["format"] == UC_FORMATS[spec.format]
+        assert measure.get("synonyms", []) == list(spec.synonyms)
+        assert view.notes == spec.notes
+        assert spec.usage in d["comment"], view.name
+
+
+def test_every_format_has_a_uc_format() -> None:
+    assert set(UC_FORMATS) == set(MetricFormat)
+    assert UC_FORMATS[MetricFormat.PERCENT]["type"] == "percentage"
+    assert UC_FORMATS[MetricFormat.COUNT]["decimal_places"]["places"] == 0
+
+
+def test_a_shared_spec_change_reaches_the_metric_view(tmp_path: Path) -> None:
+    knowledge = tmp_path / "knowledge"
+    shutil.copytree(
+        DEFAULT_KNOWLEDGE_DIR, knowledge, ignore=shutil.ignore_patterns("reference")
     )
-
-
-@pytest.mark.parametrize("as_of", ["2026-09-30", "2025-12-31"])
-def test_each_shared_spec_matches_today_s_metric_spec(as_of: str) -> None:
-    shared, today = load_metric_specs(as_of), _specs(as_of)
-    assert sorted(shared) == sorted(today)
-    for name, spec in today.items():
-        assert shared[name].name == name
-        rebuilt = _as_today(shared[name])
-        for f in fields(MetricSpec):
-            if f.name in ("measure", "filter"):
-                continue  # checked against D's compiled views below
-            assert getattr(rebuilt, f.name) == getattr(spec, f.name), (name, f.name)
+    spec_file = knowledge / SPEC_FILE
+    text = spec_file.read_text()
+    assert "display_name: Paid rate\n" in text
+    spec_file.write_text(text.replace("display_name: Paid rate\n", "display_name: X\n"))
+    ctx = load_context(FIXTURES / "manifest.json", knowledge, FIXTURES)
+    view = next(v for v in compile_metric_views(ctx) if v.name == "paid_rate")
+    assert view.definition["measures"][0]["display_name"] == "X"
 
 
 def test_every_ratified_metric_has_one_spec() -> None:
