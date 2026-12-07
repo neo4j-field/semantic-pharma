@@ -19,9 +19,9 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -37,9 +37,11 @@ from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
+from pharma_semantic.neo4j.tool_context import concept_terms_of
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.certified import load_certified
+from pharma_semantic.shared.concept_match import ConceptTerms, concept_terms
 from pharma_semantic.shared.tool_contract import Platform
 
 from .conftest import FakeGraph, rename_concept
@@ -283,6 +285,26 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
         "Refuse to report it. Use paid_rate instead."
     )
     assert metrics["paid_rate"]["guidance"] is None
+    # Revision 3.5, steps.md "Unratified description ruling" and
+    # "Unratified ratified_by" (NIT 2).
+    assert set(metrics["paid_rate_rep_v1"]) == {
+        "name", "description", "status", "ratified_by", "variant_of", "guidance",
+        "key",
+    }  # fmt: skip
+
+
+def test_the_graph_terms_are_the_shared_concept_terms(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    """neo-layer-3 rule 1 (b3 8a4ee587): get_context feeds lane A's matcher the
+    graph's context_terms rows, so they must hold the words concept_terms(kb)
+    gives. Order inside a field does not change a match."""
+    rows = neo4j_graph.read(cypher.query(cypher.TOOLS_FILE, "context_terms"), {})
+
+    def words(terms: Iterable[ConceptTerms]) -> dict[str, list[list[str]]]:
+        return {t.concept: [sorted(v) for v in astuple(t)[1:]] for t in terms}
+
+    assert words(concept_terms_of(rows)) == words(concept_terms(loaded["inputs"].kb))
 
 
 @dataclass(frozen=True)
@@ -317,6 +339,20 @@ def test_join_describe_and_certified_statements(
     # Revision 3, unratified metrics: P2 serves none of them.
     hidden = tools.describe_object({"object": "paid_rate_rep_v1"})
     assert hidden.result["found"] is False
+    # Round 2 review NIT 3: nor does metric_spec, so P3 runs no SQL for it.
+    spec = tools.query_metric(
+        {"metric": "paid_rate_rep_v1", "role": "MARKET_ACCESS"}, _Ctx()
+    )
+    assert spec.error == "paid_rate_rep_v1 is not a ratified metric"
+    assert runner.calls == []
+    # Contract 3.1, P2 tags and constraints: the shared function's, by exact
+    # knowledge name. Only Databricks tables have keys.
+    assert table.result["constraints"] == []
+    assert table.result["tags"] == {"system.certification_status": "certified"}
+    patient = tools.describe_object({"object": "PHARMA_DEMO.RAW_3P.PATHPT_LVL"})
+    assert patient.result["tags"]["pharma_policy_pol_phi_02"] == "mask"
+    pat_key = [c for c in patient.result["columns"] if c["name"] == "pat_key"]
+    assert pat_key[0]["tags"] == {"pharma_policy_pol_phi_02": "mask"}
     query = tools.describe_object({"object": "shortest_bom_path"})
     assert query.result["type"] == "CERTIFIED_QUERY"
     assert query.result["parameters"] == [
@@ -327,6 +363,9 @@ def test_join_describe_and_certified_statements(
     assert account.result["warehouse_comment"] == (
         "Accounts: IDN > hospital > clinic hierarchy via parent_account_id."
     )
+    assert account.result["constraints"] == [
+        {"type": "PRIMARY KEY", "columns": ["account_id"], "references": None}
+    ]
 
     out = tools.trace_supply_exposure({"supplier_id": "S-104"}, _Ctx())
     assert out.error is None

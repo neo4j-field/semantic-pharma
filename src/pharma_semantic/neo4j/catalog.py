@@ -93,6 +93,7 @@ def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) ->
                 "description": described.description if described else None,
                 "status": status.status if status else RATIFIED,
                 "statusReason": status.reason if status else None,
+                "statusListed": status is not None,
                 "aliases": table_aliases(entry, bare_names[entry.name.lower()] == 1),
             },
         )

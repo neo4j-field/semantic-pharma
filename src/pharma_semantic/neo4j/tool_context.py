@@ -204,11 +204,19 @@ def keyed(item: Row, field: str, name: str = "name") -> dict[str, Any]:
     return {**item, "key": f"{field}:{item[name]}"}
 
 
+UNRATIFIED_FIELDS = ("name", "description", "status", "ratified_by", "variant_of")
+"""All an unratified metric's P1 entry holds besides its guidance and key: no
+expression, measure, source table, filter or SQL (revision 3.5)."""
+
+
 def guided(metric: Row) -> dict[str, Any]:
     """The metric row with its guidance: None when it is ratified, else the
-    instruction to refuse it and use the metric it is a variant of."""
+    instruction to refuse it and use the metric it is a variant of. An
+    unratified metric keeps only ``UNRATIFIED_FIELDS``."""
     variant_of = ", ".join(metric["variant_of"]) or None
     guidance = metric_guidance(metric["status"], variant_of)
+    if metric["status"] != RATIFIED:
+        metric = {k: metric[k] for k in UNRATIFIED_FIELDS}
     return keyed({**metric, "guidance": guidance}, "metrics")
 
 
@@ -235,12 +243,15 @@ def platform_entry(row: Row) -> dict[str, Any]:
 
 def context_table(row: Row) -> dict[str, Any]:
     """The described table with its keys: ``table_descriptions`` when it has
-    a curated description, ``table_status`` when its status is not ratified."""
+    a curated description, ``table_status`` when the status knowledge has an
+    entry for it, whatever the status says (round 3 review NIT 2)."""
     table = row["table"]
     keys = [f"table_descriptions:{table}"] if row.get("description") else []
-    if row.get("status") not in (None, RATIFIED):
+    if row.get("status_listed"):
         keys.append(f"table_status:{table}")
-    return described(row) | {"keys": keys}
+    out = described(row)
+    out.pop("status_listed", None)
+    return out | {"keys": keys}
 
 
 def knowledge_keys(result: dict[str, Any]) -> list[str]:

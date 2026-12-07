@@ -161,6 +161,7 @@ RETURN t.fqName AS table,
        t.status AS status,
        replacement.fqName AS replaced_by,
        t.statusReason AS reason,
+       t.statusListed AS status_listed,
        t.description AS description,
        t.comment AS comment,
        COLLECT {
