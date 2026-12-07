@@ -1,13 +1,20 @@
 """docs/b3/briefs/arm-runtime-inputs.md: each arm's setup, system prompt and tool
 handlers read no repo file outside that arm's pins [seq M1, M2, S1].
 
-Each trace starts at the real ``cli.open_runner`` on fakes, so the setup's config
-reads are traced [seq S1]. Only the live seams are stubbed: credentials, the
-manifest check, the UC governance check, the model client, and the SQL, Neo4j and
-Genie connections. The governance SQL and snapshot.json live under data/, which
-``guard.require_data()`` covers. Then it builds the arm's system prompt as the
-runner does and calls every handler in the arm's registry with an input that
-reaches its success path [seq M1]. N's graph is ``PairGraph`` over the load plan.
+Each trace loads the B3 plan and starts at the real ``cli.open_runner`` on fakes,
+with the harness that plan names, so the setup's config reads are traced [seq S1,
+review MUST-1]. Only the live seams are stubbed: credentials, the manifest check,
+the UC governance check, the model client, and the SQL, Neo4j and Genie
+connections. The deployed governance SQL and snapshot.json live under data/, which
+``guard.require_data()`` covers. The stub for the first still reads the
+hand-written governance SQL, as the live loader does (review SHOULD-1). Then it
+builds the arm's system prompt as the runner does and calls every handler in the
+arm's registry with an input that reaches its success path [seq M1]. N's graph is
+``PairGraph`` over the load plan.
+
+eval/config/arms.yaml is read too, but B3_ARM_PINS in test_tools.py already pins
+it, so ``ALREADY_PINNED`` lets the trace read it and keeps it out of RUNTIME_LAYER
+(rule 9).
 """
 
 from __future__ import annotations
@@ -17,10 +24,16 @@ from pathlib import Path
 
 import pytest
 
+from pharma_eval.agent.plan import load_plan
 from pharma_eval.records import Arm
 
 from .input_trace import traced
-from .test_supply_demo_fence import ALREADY_PINNED, RUNTIME_INPUTS, runtime_files
+from .test_supply_demo_fence import (
+    ALREADY_PINNED,
+    B3_PLAN,
+    RUNTIME_INPUTS,
+    runtime_files,
+)
 
 TABLE = "pharma_demo.raw_3p.rxt_wkly"
 ROLE = "MARKET_ACCESS"
@@ -46,7 +59,7 @@ from pharma_eval.agent import cli, governance_check
 from pharma_eval.agent.arm_adapters import neo_configured
 from pharma_eval.agent.config import HarnessConfig
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend
-from pharma_eval.agent.plan import Plan
+from pharma_eval.agent.plan import load_plan
 from pharma_eval.agent.prompts import system_prompt
 from pharma_eval.agent.registry import ToolContext
 from pharma_eval.agent.sql_backends import QueryResult
@@ -85,11 +98,13 @@ stubs = {"require_environment": lambda *a: None, "require_env": lambda n: "space
              for_principal=lambda *a: FakeGenieClient())}
 for name, stub in stubs.items():
     setattr(cli, name, stub)
-governance_check.load_deployed_governance = lambda path: None
+def deployed(path):
+    governance_check.default_row_filter_exclusions()
+governance_check.load_deployed_governance = deployed
 governance_check.check_governance = lambda *a: None
 HarnessConfig.databricks_endpoint = lambda self: None
 HarnessConfig.databricks_host = lambda self: "host"
-plan = Plan.model_construct(manifest=Path("-"), holdout_dir=Path("-"))
+plan = load_plan(Path(sys.argv[3]))
 n_of = {p.d_tool: p.n_tool for p in TOOL_PAIRS.values()}
 called, errors = [], {}
 with cli.open_runner(plan, [arm], [], "2026-09-30") as runner:
@@ -125,11 +140,12 @@ def _inputs(opened: set[str]) -> set[str]:
 def test_each_arm_reads_no_repo_file_outside_its_pins(root: Path, arm: Arm) -> None:
     """Rules 1, 3, 4, 8 and 9. Every handler the registry holds is called and
     returns no error, and every read falls inside the arm's pinned globs."""
-    opened, out = traced(root, ARM_TRACE, arm.value, json.dumps(ARGS))
+    opened, out = traced(root, ARM_TRACE, arm.value, json.dumps(ARGS), B3_PLAN)
     assert isinstance(out, dict)
     assert out["names"] and sorted(out["called"]) == sorted(out["names"])
     assert out["errors"] == {}
     inputs = _inputs(opened)
-    assert "contracts/tables.json" in inputs
+    harness = load_plan(root / B3_PLAN).harness.as_posix()
+    assert {"contracts/tables.json", B3_PLAN, harness} <= inputs
     allowed = set(runtime_files(root, RUNTIME_INPUTS[arm])) | ALREADY_PINNED
     assert sorted(inputs - allowed) == []
