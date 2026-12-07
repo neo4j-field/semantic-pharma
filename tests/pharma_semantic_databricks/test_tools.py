@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -22,6 +23,7 @@ from pharma_eval.records import Arm
 from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import (
     CERTIFICATION_TAG,
+    JOIN_PATHS_FUNCTION,
     METRICS_SCHEMA,
     TOOLS_SCHEMA,
 )
@@ -451,6 +453,23 @@ def test_p2_names_are_the_run_s_uc_names(monkeypatch: pytest.MonkeyPatch) -> Non
     assert references == [None, "bench_data.core.account", "bench_data.core.territory"]
 
 
+def test_p2_lookup_raises_on_names_that_differ_only_in_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dbx-layer-4 review NIT 2: the case-free lookup never lets one knowledge
+    name hide another that differs only in case."""
+    kb = SimpleNamespace(metrics=lambda: ["paid_rate", "Paid_Rate"])
+    monkeypatch.setattr(tools, "load_knowledge", lambda: kb)
+    monkeypatch.setattr(tools, "_knowledge_tables", lambda kb: [])
+    tools._knowledge_objects.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="differ only in case") as raised:
+            tools._knowledge_objects()
+    finally:
+        tools._knowledge_objects.cache_clear()
+    assert "paid_rate" in str(raised.value) and "Paid_Rate" in str(raised.value)
+
+
 @pytest.mark.parametrize(
     ("obj", "tags"),
     [
@@ -473,17 +492,47 @@ def test_p2_of_a_metric_or_other_object(obj: str, tags: dict[str, str]) -> None:
     assert result["columns"][0]["tags"] == {}
 
 
-def test_p2_names_are_usable_by_run_sql_and_uc_describe(
-    uc: UcExecutor, compiled: Path, plan: dict[str, Any]
+def _linked(paths: list[set[str]], start: str, end: str) -> bool:
+    """Whether approved paths, each given as the tables its steps read, link
+    ``start`` to ``end`` alone or in a chain without a repeat: consecutive
+    paths share a table. The walk reads only the YAML, never P4."""
+    seen, todo = {start}, [start]
+    while todo:
+        table = todo.pop()
+        for tables in paths:
+            if table in tables and (new := tables - seen):
+                seen |= new
+                todo.extend(new)
+    return end in seen
+
+
+def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
+    uc: UcExecutor, compiled: Path, plan: dict[str, Any], ctx: BuildContext
 ) -> None:
-    """steps.md "P2 names usable": for every FK in the plan, each ``object``
-    and ``references`` name D's P2 gives is a table name D's ``run_sql``
-    accepts and ``uc_describe`` finds under the same name."""
+    """Contract revision 3.6, "P2 names usable": for every FK in the plan, each
+    ``object`` and ``references`` name D's P2 gives is a table name D's
+    ``run_sql`` accepts and ``uc_describe`` finds under the same name, and
+    ``uc_join_path`` links the two. P4 is skipped only for an FK whose tables
+    no approved path in ``join_paths.yaml`` links, alone or in a chain, and
+    that skip set is exactly the four FKs N's test asserts (steps.md "P4 skip
+    set"). When single approved paths read both tables, P4 finds them
+    directly: ``chained`` is false and every such path is among the results
+    (contract 3.6, seq's SHOULD)."""
+    from .test_join_path import DuckExecutor  # noqa: PLC0415 - it imports this module
+
     meta = json.loads((compiled / "uc_metadata.json").read_text())
     fks = meta["constraints"]["foreign_keys"]
     steps = [s["sql"] for s in plan["steps"] if s["section"] == "constraints"]
     assert fks and len(fks) == sum(" FOREIGN KEY (" in s for s in steps)
     fence = semantic_fence()
+    functions = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
+    head = f"CREATE OR REPLACE FUNCTION {JOIN_PATHS_FUNCTION}("
+    [create] = [s for s in functions.split(";\n") if head in s]
+    body = create.split("\nRETURN\n", 1)[1].rstrip().rstrip(";")
+    p4 = tools.DatabricksTools(DuckExecutor(body))
+    paths = ctx.kb.join_paths
+    reads = [{s.rpartition(".")[0].casefold() for s in p.steps} for p in paths]
+    skipped = set()
     for fk in fks:
         p2 = _describe(uc, fk["table"])
         refs = [c["references"] for c in p2["constraints"] if c["references"]]
@@ -494,6 +543,23 @@ def test_p2_names_are_usable_by_run_sql_and_uc_describe(
             assert fence.refusal(sql) is None, name
             again = _describe(uc, name)
             assert again["found"] and again["object"] == name, name
+        if not _linked(reads, fk["table"].casefold(), fk["references"].casefold()):
+            short = [n.split(".", 1)[1] for n in (fk["table"], fk["references"])]
+            skipped.add(f"{short[0]}.{fk['column']} -> {short[1]}")
+            continue
+        tool_input = {"from": p2["object"], "to": fk["references"]}
+        out = p4.uc_join_path(tool_input, Ctx())
+        assert out.error is None and out.result["paths"], (tool_input, out.error)
+        ends = {fk["table"].casefold(), fk["references"].casefold()}
+        if direct := {p.name for p, t in zip(paths, reads, strict=True) if ends <= t}:
+            found = {p["name"] for p in out.result["paths"]}
+            assert out.result["chained"] is False and direct <= found, tool_input
+    assert skipped == {
+        "core.prescriber.terr_id -> core.territory",
+        "raw_3p.clmlns_adj.plan_id -> core.payer_spine",
+        "raw_3p.clmlns_adj.prod_ndc11 -> core.product",
+        "raw_3p.rxt_wkly.prod_ndc11 -> core.product",
+    }
 
 
 def test_factory_without_executor_returns_an_error() -> None:
