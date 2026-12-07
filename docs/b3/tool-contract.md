@@ -209,6 +209,20 @@ seq agreed this revision at b3 `09827944`. It changes no tool name or input.
 
 - **Plural row:** The description map gains "Unity Catalog functions" to "certified queries". The test applies it before the singular row, because a plain swap of the singular gives "certified querys". seq checked and approved this row on 2026-12-06.
 
+## Revision 3.8, lane E's cross-layer stops
+
+Lane E wired the cross-layer test at `op/b3-cross-layer` `65cca629`. P1, P3 to P6, P8 and P7's imported sets pass. These rules settle what it found. They change no tool input. seq's check is pending.
+
+- **P2 on D:** D's `uc_describe` still follows the pre-revision-3 shape. Its `type` is `MANAGED`, `METRIC_VIEW` or `FUNCTION`, its `comment` folds in related knowledge, and a metric's `definition` is the whole metric view YAML. Branch `dbx-layer-11` rebuilds D's P2 to revisions 3, 3.1 and 3.6, with `warehouse_comment`. It also gives the test fixture's certified queries a `routines` row, so a certified query is found.
+- **P2 column order:** Both sides list a table's columns in the frozen `tables.json` order.
+- **P2 `object`:** The test compares `object` after the ResourceNames mapping, as P1's physical names are compared.
+- **P2 name:** `uc_describe` becomes `uc_describe_object` in branch `arms-wire`, with its scoring references in `context.py`, `route.py` and `auditor.py`.
+- **P7 warehouse sets:** Both sides return the reference rows, as the pair table says. Today N returns a warehouse set's source table, key, fields and join, and D returns its rows. N's `get_reference` reads a warehouse set's rows on the warehouse with the same columns, order, key filter and row limit as D's compiled function. The key is a named parameter. It runs as the run's principal. R5's equality calls run each P7 warehouse call under each principal, as revision 3.3 does for P3, P5 and P6. Branch `neo-layer-9` builds it.
+- **"Served by" suffix:** `tool_shape` adds " Served by a Unity Catalog function." to each mirrored D tool. N has no such text, so the suffix goes, in branch `arms-wire`.
+- **P2 description:** D: "Describe a Unity Catalog object in the semantic layer: a table, a metric view or a Unity Catalog function, with its comments, tags and definition." After the map, N reads "a table, a metric or a certified query".
+- **P3 description:** The lane B round 2 addendum's text, with the three changes of revision 2's "P3 description" line. D and N: "Run one ratified metric and return the SQL and up to 200 rows. Inputs: metric (the exact metric name), role (your role), optional dimensions (the metric's declared dimensions, in the order you want them as columns) and optional filters, a list of {column, op, value} on declared dimensions with op one of = != < <= > >=. Each value is a string or a number, passed as a string parameter. The columns are the dimensions in order, then the metric. A repeated dimension counts once. An unratified metric, an undeclared dimension or filter column, or an unknown role is an error that runs nothing."
+- **P4 description:** No text existed. D and N: "Get the approved join paths between two concepts or tables, with each path's ordered steps and any transform. A name holding a dot is a table, and any other name is a concept. When no approved path joins them, the error is "no approved join path"."
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.

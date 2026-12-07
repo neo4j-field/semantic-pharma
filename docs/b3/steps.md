@@ -959,3 +959,24 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Merge:** It merged as `e03d5326`. The touched files passed 271 tests, and full mypy was clean on 404 files.
   - **Later:** NIT 7 is that `uc_get_context`'s `try` does not cover `get_context`. NIT 8 is that `_fields` counts only top-level keys.
   - **Ruling, lane E starts now:** D's P1 inputs and description are final with this merge, and `9b` and `10` change only D's internals. So lane E starts `arms-wire` now, in parallel with `9b`. It merges b3 before its last review.
+- **dbx-layer-9b stop:** Lane B built rules 1, 2, 3 and 5 locally, at 245 lines. It stopped on rule 4. `run_sql` refuses the fully qualified and backticked names, but not a bare `context_store()` or a two-part `tools.context_store()`. The existing `join_paths` has the same gap. The fence matches only names that hold `pharma_semantic`, and catching more would need `sql_guard.py`, outside the brief.
+  - **Ruling, option (b):** The bare case is dropped. `sql_backends.py` pins every session's default catalog to `pharma_demo`, and the guard lets through only one SELECT or WITH ... SELECT, so no `USE CATALOG` can run. So a bare or two-part name resolves under `pharma_demo` and cannot reach the layer. Rule 4 is amended to the fully qualified and backticked cases.
+  - **Later:** Teaching `sql_guard.py` to catch the bare and two-part tools names would be belt and braces. It is not needed for validity, given the pin.
+  - **Arm T:** T's `run_sql` is not fenced, so T could call the function fully qualified. T leaves B3 in `arms-wire`, where `arms.yaml` defines only W, K, D, N and G. So no fix goes in here. Lane E's report confirms T is gone.
+- **seq on the dbx-layer-9b stop:** seq agreed that the pin is enough. It checked three things:
+  - every arm's `run_sql` shares one pinned backend;
+  - the data catalog has no `tools` schema;
+  - the fence's full-name match is case-insensitive and word-bounded.
+  seq added a live R5 probe: the short names of `context_store` and `join_paths` must return an error and no rows on W, K, N and D. That line is in the R5 checklist. The Later item for the `sql_guard.py` short-name check names this probe as the reason it can wait.
+- **User go, parallel work:** The user said "yes start a second lane B builder on dbx-layer-10 and have seq start the leak-check script now". `dbx-layer-10` is briefed in `docs/b3/briefs/dbx-layer-10.md`, with these items:
+  - S5: the snapshot hashes the reference load and the tools functions.
+  - S4: the compile report lists Genie's dropped items.
+  - D's P2 gains `warehouse_comment`, which closes the four open gaps.
+  - The 49 Genie-era gaps are checked.
+  - The `60_` decode is dropped, because `dbx-layer-8` closed the join path gaps.
+  It runs in parallel with `9b`. seq starts the R3 leak-check script, offline.
+- **Lane E cross-layer report, `65cca629`:** P1, P3 to P6, P8 and P7's six imported sets pass offline, with 22 passed and 6 strict xfail. Its stops are settled in contract revision 3.8, which waits for seq's check:
+  - D's P2 still has the pre-revision-3 shape. New branch `dbx-layer-11` rebuilds it, and `dbx-layer-10` drops its rule 3.
+  - N's P7 returns a warehouse set's metadata, while D returns rows. New branch `neo-layer-9` makes N return rows.
+  - The P2, P3 and P4 descriptions are now in the contract. `arms-wire` gains rule 10, removing the "Served by" suffix, and rule 11, the `uc_describe_object` rename.
+  - The 655-line diff is accepted, and lane E's stop line is now 900.
