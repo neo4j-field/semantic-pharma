@@ -10,6 +10,13 @@ The branch starts from the tip of `op/b3-arms-wire`. When `arms-wire` merges int
 2. **Logical names in N's tool inputs:** This is `arms-wire` rule 5, as written there. Test it under bench `ResourceNames` and under the defaults. Show that the test fails before the change.
 3. **The R5 calls cover G only if G has a data tool to check.** G has `genie_ask` only, by the user's ruling of 2026-12-06, so the generator writes no G calls.
 
+4. **Every offered tool can run [seq M1]:** Rule 12 found that N's agent was offered three tools that returned "no arm N tool by that name". Add one test over `cli._registries` for every arm W, K, D, N and G:
+    - (a) every tool in the arm's model-facing tool list reaches a handler with a fake runner, with no "no arm ... tool by that name" error;
+    - (b) N's tool names equal the contract's N column, P1 to P8, and D's equal its D column;
+    - (c) G's list is exactly `genie_ask`.
+    Show it fails on a registry with one handler removed.
+5. **Name the P3, P5 and P6 offline equality tests [seq S1]:** In the report, name the existing offline tests that show N's newly reachable `query_metric`, `trace_supply_exposure` and `shortest_bom_path` handlers give the same spec and SQL as D's.
+
 ## Paths
 
 ```paths
