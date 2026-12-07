@@ -1199,3 +1199,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Four branches now run in parallel: `redesign-budget-2` with the budget builder, `dry-run-n` with lane E's builder, `r5-inputs` with lane C's builder, and `arm-pins` with lane A's builder.
   - `arm-pins` moved from lane E to lane A, because lane E is on `dry-run-n`.
   - The plan's R2 rows are ticked.
+- **Merged `redesign-budget-2` `f3c943de` into b3:**
+  - The `semantic` source budget is now 15000, which is the post-R2 size of 14262, plus 5%, rounded up to the next 50. This follows the user's ruling of 2026-12-06.
+  - The diff is two lines in `fast_checks.py`. The driver checked it by hand and recounted 14262 at `09dbf465`. The builder's run had no safety check for part of its work.
+  - CI run 47765213467 at `f3c943de` was green. The fast-check tests pass.
+  - The old `op/b3-redesign-budget` branch, at `cd3c41f9`, is replaced. It goes on the stage-end branch delete list.
