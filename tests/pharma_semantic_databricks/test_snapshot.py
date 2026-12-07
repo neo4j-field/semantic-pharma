@@ -121,17 +121,34 @@ def test_each_sql_part_hashes_every_statement_of_its_plan_section(
         assert parts[part] == hashlib.sha256(text.encode()).hexdigest(), part
 
 
+def _change_a_function(out: Path) -> None:
+    plan = json.loads((out / "deploy_plan.json").read_text())
+    step = next(s for s in plan["steps"] if s.get("section") == "functions")
+    step["sql"] += "\n"
+    (out / "deploy_plan.json").write_text(json.dumps(plan))
+
+
 def test_snapshot_dir_hashes_the_sql_parts_from_the_plan(
     compiled: Path, tmp_path: Path
 ) -> None:
     out = tmp_path / "out"
     shutil.copytree(compiled, out)
     assert snapshot_dir(out) == _snapshot(compiled)
-    plan = json.loads((out / "deploy_plan.json").read_text())
-    step = next(s for s in plan["steps"] if s.get("section") == "functions")
-    step["sql"] += "\n"
-    (out / "deploy_plan.json").write_text(json.dumps(plan))
+    (out / "snapshot.json").unlink()
+    _change_a_function(out)
     assert _moved(_snapshot(compiled), snapshot_dir(out)) == {"functions"}
+
+
+def test_a_plan_that_disagrees_with_the_record_raises(
+    compiled: Path, tmp_path: Path
+) -> None:
+    """A git-ignored plan left by an older compile does not beat the committed
+    record (dbx-layer-10 review SHOULD 1)."""
+    out = tmp_path / "out"
+    shutil.copytree(compiled, out)
+    _change_a_function(out)
+    with pytest.raises(ConfigError, match=r"deploy_plan\.json"):
+        snapshot_dir(out)
 
 
 def test_without_a_plan_snapshot_dir_takes_the_recorded_sql_parts(
