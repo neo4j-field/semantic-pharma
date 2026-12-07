@@ -99,7 +99,8 @@ def test_get_context_returns_the_certified_queries_that_read_its_tables(
     assert bool(out.result["concepts"]) == (question != "zzz qqq"), out.error
     assert out.result["certified_queries"] == [
         {"name": n, "description": QUERIES[n].description,
-         "inputs": [*QUERIES[n].inputs], "text": QUERIES[n].text}
+         "inputs": [*QUERIES[n].inputs], "text": QUERIES[n].text,
+         "key": f"certified_queries:{n}"}
         for n in names
     ]  # fmt: skip
 
