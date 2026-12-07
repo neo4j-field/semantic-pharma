@@ -1282,3 +1282,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - MUST 2 (`require_data` missing) is covered by option (ii).
     - SHOULD 2 goes to branch 2. A read-back "live space sha256" baseline is printed right after the create, and R5 and the batch close compare against it. The sent-body hash stays as the provenance check, and both go in pre-registration 3.
   - **Skipped:** NITs 2, 3 and 5.
+- **r4-genie-learning brief, 2026-12-07:** `docs/b3/briefs/r4-genie-learning.md`.
+  - **Contents:** The learning check, the admin check, the `raising=False` removal with a real-require_data test, and seq's stable read-back baseline.
+  - **The baseline:** A canonical hash is taken from two reads after the create, and must be equal on both, or the script refuses. seq AGREEd the S3 change and added S1, the stability rule.
+  - **R5 and the batch close:** They use the same canonical function, and a mismatch stops G's block.
