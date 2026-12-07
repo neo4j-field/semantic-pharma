@@ -393,8 +393,8 @@ def test_p7_compare_fails_on_a_seeded_row_that_differs(
 ) -> None:
     """p7-seed rule 3: N reads a store where the rows behind D's first key are
     changed, in a transaction rolled back after. N's read has no error and its
-    rows differ from D's, so the pair compare fails on the rows, not on an
-    error [review NIT 1]."""
+    rows differ from D's [review NIT 1], and the pair compare fails on them
+    [review MUST 1]."""
     [ws] = [w for w in ctx.kb.warehouse_sets if w.name == set_name]
     table, _, column = ws.fields[ws.key].rpartition(".")
     target = ResourceNames.from_env().physical(uc_table(table))
@@ -411,6 +411,8 @@ def test_p7_compare_fails_on_a_seeded_row_that_differs(
         n_out = replace(n_side, store=changed).reference(set_name, None)
         assert "error" not in n_out, n_out["error"]
         assert n_out["result"]["rows"] != d_rows, set_name
+        with pytest.raises(AssertionError):
+            _p7_equal(d_side, replace(n_side, store=changed), set_name, None)
     finally:
         changed.execute("ROLLBACK")
     _p7_equal(d_side, n_side, set_name, None)
