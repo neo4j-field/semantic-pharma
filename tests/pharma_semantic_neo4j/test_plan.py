@@ -18,6 +18,7 @@ from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.knowledge_schema import ColumnFacts
 from pharma_semantic.shared.manifest import Manifest
+from pharma_semantic.shared.tags_constraints import tags_and_constraints
 
 from .conftest import FakeGraph, make_inputs, rename_concept
 
@@ -154,6 +155,16 @@ def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> N
     assert replaced == {
         (s.table, s.replaced_by) for s in inputs.kb.table_status if s.replaced_by
     }
+
+
+def test_the_shared_function_knows_every_table_and_metric_node(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    """neo-layer-5 rule 2 (lane C round 4 review NIT 1): P2 looks up a found
+    node's exact name, so ``tags_and_constraints`` accepts every one."""
+    assert keys(plan, "Metric") and keys(plan, "Table")
+    for name in keys(plan, "Table") | keys(plan, "Metric"):
+        tags_and_constraints(inputs.kb, str(name))  # an unknown name raises
 
 
 def test_p2_facts_reach_the_column_and_table_nodes(

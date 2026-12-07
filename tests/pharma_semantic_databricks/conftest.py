@@ -97,6 +97,7 @@ class PlanGraph:
             "context_teams": lambda _: self._named("Team", "description"),
             "context_roles": lambda _: self._named("Role", "team", "description"),
             "describe_object": self._describe_object,
+            "join_paths": self._join_paths,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -301,6 +302,18 @@ class PlanGraph:
                     "definition": None,
                 }
             )
+        return rows
+
+    def _join_paths(self, _: Row) -> list[Row]:
+        concepts = self.nodes("Concept")
+        rows = []
+        for key, j in sorted(self.nodes("JoinPath").items()):
+            (start,) = self.ends("FROM_CONCEPT:JoinPath->Concept", key)
+            (end,) = self.ends("TO_CONCEPT:JoinPath->Concept", key)
+            ends = {"from_concept": concepts[start]["name"]}
+            ends["to_concept"] = concepts[end]["name"]
+            props = {k: j.get(k) for k in ("description", "steps", "transform")}
+            rows.append({"name": key, **ends, **props, "max_depth": j.get("maxDepth")})
         return rows
 
     def _context_products(self, params: Row) -> list[Row]:
