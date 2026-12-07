@@ -226,14 +226,18 @@ def budget_failures(
 
 
 def added_lines(root: Path, base: str) -> tuple[int, int]:
-    """Python source and test lines the branch adds."""
-    out = git(
-        root, "diff", "--numstat", "--no-renames", base, "HEAD", "--", "src", "tests"
-    )
+    """Python source and test lines the branch adds.
+
+    Python under scripts/ counts as source (kit fix, coordinator ruling
+    2026-12-07), so a script with its tests in tests/scripts/ gets a ratio.
+    """
+    paths = ("src", "tests", "scripts")
+    out = git(root, "diff", "--numstat", "--no-renames", base, "HEAD", "--", *paths)
     added = {"src": 0, "tests": 0}
     for line in out.splitlines():
         plus, _, path = line.split("\t")
-        if plus != "-" and (key := package(path)):
+        script = path.startswith("scripts/") and path.endswith(".py")
+        if plus != "-" and (key := package(path) or (script and ("", "src"))):
             added[key[1]] += int(plus)
     return added["src"], added["tests"]
 
