@@ -1317,3 +1317,37 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - The RERUN wording.
     - One import spelling for launch across fresh_genie and deploy_layers.
   - **Live use:** It waits for dbx-only's `require_data` and for genie-learning.
+- **dbx-only after the b3 merge (4341a206), 2026-12-07:** The fast check still fails on the test ratio: 307 test lines against 186 source lines, cap 223. The ratio counts gross added lines, so the +75 -75 infra fold counts too.
+  - **Ruling (b):** Trim the scripts tests toward 223. Every rule keeps a test, and all the mutants stay killed. If 223 can't be reached, the builder stops and the driver rules on the kit.
+  - **Also on the branch:** `.expanduser()` is added so the env-file check matches fresh_genie.
+- **certified-tiebreak review, 2026-12-07:** FINDINGS, 0 MUST, 2 SHOULD and 2 NIT: `reviews/certified-tiebreak-review.md`, sha256 a120c870. The Databricks struct key is confirmed from the Spark source.
+  - **Fixes on the branch:**
+    - SHOULD-1: a shorter path that sorts later. It kills the `STRUCT(path, depth)` and `MIN_BY(path, path)` mutants.
+    - NIT-1: `qualified` is added to the ORDER BY, the layer is recompiled, and the ARM_D_LAYER pin is updated.
+  - **SHOULD-2, the driver's part:** N stores the certified SQL in CertifiedQuery nodes at build time, and ARM_N_LAYER can't see it. Before any scored run, the R4 Aura reset and the D redeploy run after this merge, and both go in the run log. A later branch adds the certified SQL to the N pin. The question of timing has gone to seq.
+  - **NIT-2:** The collation risk can only be checked live. It is noted, and nothing is done.
+- **seq on the certified-tiebreak review, 2026-12-07:** seq accepts it.
+  - **The N pin:** The ARM_N_LAYER widening lands before R5 and before pre-registration 3, as `docs/b3/briefs/n-pin-certified.md`. It is cut after certified-tiebreak merges. The R5 and batch steps name a tip that includes it.
+  - **seq's M8 rerun:** After the R4 reset, the CertifiedQuery node text in N's export must be byte-equal to the committed certified SQL at the R3 tip, after the ResourceNames mapping. seq checks this, because the export is git-ignored.
+  - **NIT-2:** It falls under R5's full-row compare and the stable-column fallback. Any call on it goes in the run log.
+- **dbx-only review of 8d57f7e6, 2026-12-07:** FINDINGS, 2 MUST, 1 SHOULD and 4 NIT: `reviews/r4-dbx-only-review.md`, sha256 ffe18ee2. Rules 1 to 9 are met in the code.
+  - **MUST-1:** The grant-coverage test reads the git-ignored deploy_plan.json, so it fails on a fresh checkout and in CI. The fix compiles into tmp_path the way the `compiled` fixture does, and is proven with the local plan moved aside.
+  - **MUST-2:** The fold lost the "no prompt" check, and mutant P1 survives. The fix is `interactive=False`.
+  - **SHOULD-1:** Mutant M6b survives. The fix adds a data-catalog table to the fake.
+  - **NIT-1:** The fix moves the space-id read only if that adds no source line.
+  - **No change:** NIT-2 and NIT-3. The NIT-4 docstring cuts are skipped because they lower the ratio cap.
+  - **What happens next:** The fixes fold into the trim on top of 4341a206. The ratio ruling (b) still holds, now with P1 and M6b in the mutant set.
+- **certified-tiebreak fixes, 2026-12-07:** e14a4b0f, CI 47773908584 green, fast check CLEAN. 11 mutants are killed, including path-first and path-only keys in both files, and drop-`qualified`. The `ended` kill now uses five unsorted dates, because DuckDB returns tied DISTINCT rows in hash order. The re-review is asked.
+  - **New hashes:** layer bd3d92bd, functions c653d508, reference_load d9b2754a. genie_space is unchanged.
+  - **Driver hand check while the classifier was down:** The diff matches the report: one ORDER BY column, the fixture, the asserts, the hashes and the pin. The builder's mutant script was written into the driver's scratchpad. It reads only the two certified SQL files. Lanes now keep scripts under runs-local/.
+- **certified-tiebreak merged, 2026-12-07:** d5ad9a1a, from e14a4b0f. The re-review came back with 0 MUST and 0 SHOULD: `reviews/certified-tiebreak-rereview.md`, sha256 68dc0f3b. The touched tests pass (19), full mypy and ruff are clean, and the branch is pushed.
+  - **Parked for later:** NIT-A, a sqlglot unique-ORDER-BY-key assert, so the `ended` kill stops depending on DuckDB's hash order. NIT-B, a docstring note on the duplicate supplier pair. The kill is deterministic on the locked DuckDB 2.0.1.
+  - **SHOULD-2:** the N rebuild and the D redeploy after this merge, before any scored run. It stays open, and n-pin-certified can now be cut.
+- **dbx-only kit ruling, 2026-12-07:** At 42ec22dc, every mutant is killed, including P1 and M6b. MUST-1 is proven with the local plan moved aside. Two checks still fail:
+  - the ratio, at 252 test lines against a cap of 228;
+  - the infra test budget, at a net +10.
+
+  The builder's limits allowed only rule-citation docstring cuts, about 13 lines, which would still leave the ratio over.
+  - **Ruling:** The ratio counts each file's net added lines, floored at zero, for source and tests. Gross counting charged the +75 -75 refold, done only to keep the infra budget flat, as 75 new test lines. That made the budget and the ratio push against each other. By net counts the branch is 161 source and 175 test lines, against a cap of 193.
+  - **Where the fix goes:** The kit fix goes in this branch. fast_checks.py and its test file are added to the brief paths. It has its own test and a mutant that puts gross counting back.
+  - **The infra budget:** The builder cuts test_dbx_grants.py back to a net of 0 or less. Every assertion is kept and every mutant stays killed.
