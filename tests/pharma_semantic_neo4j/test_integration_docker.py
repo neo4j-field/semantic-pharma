@@ -307,6 +307,26 @@ def test_the_graph_terms_are_the_shared_concept_terms(
     assert words(concept_terms_of(rows)) == words(concept_terms(loaded["inputs"].kb))
 
 
+def test_listed_tables_carry_their_table_status_key(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    """neo-layer-5 rule 6 (neo-layer-4 recheck NIT 5): the loaded graph gives a
+    table_status key to each table with a status knowledge entry, and only to
+    those, and status_listed stays internal."""
+    listed = {s.table for s in loaded["inputs"].kb.table_status}
+    context = NeoTools(neo4j_graph).get_context(
+        {"question": "Which suppliers are single source for our materials?",
+         "role": "SUPPLY_PLANNER"}
+    )  # fmt: skip
+    assert context.error is None
+    tables = context.result["tables"]
+    assert "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY" in {t["table"] for t in tables} & listed
+    for t in tables:
+        key = f"table_status:{t['table']}"
+        assert (key in t["keys"]) == (t["table"] in listed), t["table"]
+        assert "status_listed" not in t
+
+
 @dataclass(frozen=True)
 class _Principal:
     name: str = "sp-test-supply-planner"
