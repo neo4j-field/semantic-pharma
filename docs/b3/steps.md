@@ -1138,3 +1138,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - seq's M2 goes to the R5 runner: report row counts, treat empty-on-both-sides as weak and disclose the count, stop a call whose seed value is empty live, and never pick a value at run time.
   - The driver records the values file's sha256 in pre-registration 3.
   - seq AGREEs on the generator's 32 calls, with role added per principal at R5.
+- **`arms-wire-2` at `4e8f1a24`:** It adds rule 4 (d), `test_open_runner_gives_n_the_run_warehouse`, and a mutant dropping the warehouse fails it. That brings it to 399 changed lines against `arms-wire`.
+  - Rule 4 (e) found that `cmd_dry_run` never configures a Neo4j graph. So in a dry run every N tool returns "no Neo4j graph is configured", the graph tools as well as the warehouse ones.
+  - Driver ruling: (e) moves to a new brief, `dry-run-n`, because `cli.py` is outside `arms-wire-2`'s paths block and the branch is at its stop line. `dry-run-n` starts after both arms-wire branches merge.
