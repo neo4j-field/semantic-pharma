@@ -1355,3 +1355,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **n-pin-certified merged, 2026-12-07:** from 7d57520e. The review is CLEAN: `reviews/n-pin-certified-review.md`, sha256 5d2611dd. CI run 47775331083 is green. ARM_N_LAYER is 3a57abbc. It covers the 5 .cypher files and the 2 certified .sql files, which is exactly the set `load_certified()` loads. The driver and the reviewer each recomputed it from git objects.
   - **The NUL assert:** It is kept as defence only. Mutant 4 is killed only on a forged tree outside the repo, and the reviewer advised against the tmp_path test.
   - **Open, for seq:** The knowledge YAML and the metric specs also go into the N graph, and no pin covers them.
+- **seq on the N inputs gap, 2026-12-07:** The N inputs get a pin before pre-registration 3, not a stated limit, because N's graph text answers questions directly. The brief is `docs/b3/briefs/n-pin-inputs.md`.
+  - **M1:** The file set comes from a recorded offline build, so a new input fails a test.
+  - **M2:** A test checks, rather than assumes, whether a knowledge byte moves ARM_D_LAYER. If a field D reads fails to move it, the work stops.
+  - **Order:** R5 names a tip that includes this pin. seq's M8 export byte-equality check stays.
