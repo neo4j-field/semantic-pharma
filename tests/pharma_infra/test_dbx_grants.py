@@ -17,6 +17,12 @@ from pharma_infra import cli
 from pharma_infra.core.context import InfraError
 from pharma_infra.core.roles import role_names
 from pharma_infra.databricks import grants
+from pharma_semantic.databricks.common import (
+    CONTEXT_STORE_FUNCTION,
+    JOIN_PATHS_FUNCTION,
+)
+from pharma_semantic.databricks.tools import MIRRORED
+from pharma_settings.resources import DEFAULT_NAMES
 
 ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
 ENV = {"DATABRICKS_WAREHOUSE_ID": "wh-1"}
@@ -498,3 +504,73 @@ def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  
         in err
     )
     assert f"+ genie get-space {SPACE_ID} as " in err
+
+
+BENCH = {
+    **ENV,
+    "PHARMA_DBX_DATA_CATALOG": "bench_data",
+    "PHARMA_DBX_SEMANTIC_CATALOG": "bench_layer",
+    "PHARMA_DBX_FOREIGN_CATALOG": "bench_foreign",
+    "PHARMA_GENIE_SPACE_ID": "space-1",
+}
+PLAN = Path(__file__).resolve().parents[2] / "semantic/databricks/deploy_plan.json"
+
+
+def test_semantic_grants_name_the_semantic_catalog_only(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    """r4-dbx-only rules 3 and 8 [seq M3]: per role, the semantic statements of
+    grants_pharma.sql and run()'s Genie layer-table grant, with no prompt, no
+    warehouse or Genie permission and nothing on the data or foreign catalog."""
+    layer = "bench_layer.ref.dc_service_regions"
+    dbx.existing = {"bench_foreign", layer}
+    ctx = make_ctx(BENCH, workspace=dbx.client(), assume_yes=False, interactive=False)
+    grants.grant_semantic(ctx)
+    for role in ROLES:
+        assert dbx.grants_to(role) == [
+            f"GRANT USE CATALOG, BROWSE ON CATALOG bench_layer TO `{role}`",
+            f"GRANT USE SCHEMA, SELECT ON SCHEMA bench_layer.metrics TO `{role}`",
+            f"GRANT USE SCHEMA, EXECUTE ON SCHEMA bench_layer.tools TO `{role}`",
+            f"GRANT USE SCHEMA ON SCHEMA bench_layer.ref TO `{role}`",
+            f"GRANT SELECT ON TABLE {layer} TO `{role}`",
+        ]
+    assert len(dbx.statements) == 5 * len(ROLES)
+    assert {grants.parse_grant(s).catalog for s in dbx.statements} == {"bench_layer"}
+    assert dbx.acl == dbx.space_acl == []
+
+
+def test_semantic_grants_refuse_an_object_outside_the_semantic_catalog() -> None:
+    """Rule 8: a layer table in the data catalog fails before any statement."""
+    with pytest.raises(InfraError, match="outside pharma_semantic"):
+        grants.semantic_statements(DEFAULT_NAMES, "R", ["pharma_demo.core.account"])
+
+
+def _created(sql: str) -> tuple[str, str] | None:
+    """The kind and name of a CREATE ... FUNCTION or VIEW statement."""
+    words = sql.split()
+    kinds = [w for w in words[1:4] if w in {"FUNCTION", "VIEW"}]
+    if words[:1] != ["CREATE"] or not kinds:
+        return None
+    return kinds[0], words[words.index(kinds[0]) + 1].split("(")[0]
+
+
+def test_every_object_d_reads_through_is_covered_by_a_schema_grant() -> None:
+    """Rule 3: every object of D's compiled layer that reads a table is a tools
+    function under the EXECUTE grant or a metric view under the SELECT grant,
+    so each table it reads is reached with owner rights. Every tools function
+    D's handlers call is one of them."""
+    steps = json.loads(PLAN.read_text(encoding="utf-8"))["steps"]
+    readers = {r for s in steps if s["kind"] == "sql" and (r := _created(s["sql"]))}
+    statements = grants.semantic_statements(DEFAULT_NAMES, "R", [])
+    on_schema = {
+        g.name: g.privileges
+        for g in map(grants.parse_grant, statements)
+        if g.kind == "SCHEMA"
+    }
+    need = {"FUNCTION": "EXECUTE", "VIEW": "SELECT"}
+    assert len(readers) > 10
+    for kind, name in sorted(readers):
+        assert need[kind] in on_schema.get(name.rpartition(".")[0], set()), name
+    called = {tool.fq_function for tool in MIRRORED}
+    called |= {CONTEXT_STORE_FUNCTION, JOIN_PATHS_FUNCTION}
+    assert called <= {name for kind, name in readers if kind == "FUNCTION"}
