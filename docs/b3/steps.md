@@ -1035,3 +1035,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Rule 12's text now names `CAST(:key AS STRING)`.
   - Decision 6 needs no separate reload. R4's live reset reloads the whole graph, and the M8 rerun covers it.
   - seq agrees that the five warehouse-set xfails stay. The seeding branch is not a gate for R3 or R5.
+- **`neo-layer-9` rule 19, `9dda8c47`:** The row_json test is parametrized over all six imported sets, and all six pass with no src change.
+  - CI run `47748282501` on `20b08e3b` failed two jobs. One is the waived line budget. The other is `test_the_fence_leaves_the_arm_d_and_n_layers_unchanged`, because `tools.cypher` moves `ARM_N_LAYER`.
+  - **Ruling:** Under the "Layer pins" line, the pin file joins neo-layer-9's paths, and rule 20 updates `ARM_N_LAYER` only. `ARM_D_LAYER` passes, so D's compiled layer is unchanged.

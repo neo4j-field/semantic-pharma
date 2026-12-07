@@ -38,6 +38,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 ```paths
 tests/pharma_semantic_shared/cross_layer/test_pairs.py
+tests/pharma_eval/test_supply_demo_fence.py
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
 src/pharma_semantic/databricks/functions.py
@@ -58,3 +59,4 @@ Stop and report if the diff passes 700 changed lines. Moved lines count, so repo
 ## Review fixes, seq on `20b08e3b`
 
 19. **row_json over every imported set [seq M2]:** `test_both_sides_write_the_same_row_json` is parametrized over all six `IMPORTED_SETS`, not only `approved_substitutes`. Each case must pass.
+20. **Layer pin [steps.md "Layer pins"]:** The `reference_imported` change in `semantic/neo4j/tools.cypher` moves `ARM_N_LAYER` in `tests/pharma_eval/test_supply_demo_fence.py`. Update that constant only, in one commit that cites the "Layer pins" line. `ARM_D_LAYER` stays as it is.
