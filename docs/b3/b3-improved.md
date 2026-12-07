@@ -151,6 +151,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [ ] `arms.yaml` defines W, K, D, N and G, and arm T is gone.
 - [ ] The item parity test, the mirror check and the cross-layer tests pass.
 - [ ] seq's leak check runs once on the compiled D layer, N's export, K's text and the Genie space content. Any leak is handled by Decision 10.
+- [ ] The check runs only after `dbx-layer-10` merges, so D's snapshot covers `sql/` [seq F1]. At R3 it checks N's offline load plan. The M8 rerun after the R4 reset checks N's new export [seq F2].
 - [ ] Full gates pass on the tip: pytest, ruff, the format check and mypy.
 
 **R4, live**
@@ -175,6 +176,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] It pins by hash: the pool `e97d495f`, the scorer `61b00c95`, `extract.py` `fb50d78a`, the fact prompts `690f8ff8`, the Sonnet harness and the score columns [M6].
 - [ ] It discloses that the layers and K changed after the pool froze, by builders without pool access; that the pool was aimed using W's dev misses; that 2.3 was superseded before any pool run; and that D is not B2's D.
 - [ ] It fixes the leak rule of Decision 10 before the check runs.
+- [ ] It records the sha256 of seq's leak-check script and of its group D output [seq F1].
 - [ ] A script checks that every pool question's as-of date equals the data manifest's date and prints only the result, so K's prompt holds one date [lane A review S1].
 - [ ] Any checked artifact that changed after R3 is checked again by the same script [M8]. Pre-registration 3 records each checked artifact's hash, and each equals its frozen snapshot.
 - [ ] The seed is committed, the driver runs the draw, and the ids and their hash are logged.

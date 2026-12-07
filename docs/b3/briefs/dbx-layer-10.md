@@ -4,13 +4,13 @@ Branch `op/b3-dbx-layer-10`, built by a second lane B builder, in parallel with 
 
 ## Goal
 
-D's layer snapshot covers everything D's agent can read, the compile report lists what Genie's limits drop, D's P2 serves the warehouse comment as N's does, and D's item parity list has no open gap.
+D's layer snapshot covers everything D's agent can read, the compile report lists what Genie's limits drop, and D's item parity list has no open gap except the four `warehouse_metadata` gaps that `dbx-layer-11` closes.
 
 ## Acceptance rules
 
 1. **S5, the snapshot:** `layer_snapshot` also hashes D's reference load, the `ref` and `memory` rows, and every compiled `tools` function body. So a change to `join_paths.yaml`, the certified queries or any store table changes the snapshot a run records. Move the `ARM_D_LAYER` pin in `tests/pharma_eval/test_supply_demo_fence.py` with it. A test changes one store row and one tools function body and checks that the snapshot moves each time.
 2. **S4, the dropped items:** `compile.py` calls lane D's `genie.dropped_items(ctx.kb, space)` after `build_space` and writes the list into `compile_report.json` and `compile_report.md`. Use the physical space, per lane D's SHOULD 1. A test checks that the committed report's count equals the function's count on the committed space. Lane D measured 33 of 195.
-3. **D's P2 `warehouse_comment`:** As contract P2, revision 3. It is the table's comment in `warehouse_metadata.yaml`, given only when it differs from `comment`, and null otherwise. It mirrors N's `tool_describe.py`. Then remove the four `warehouse_metadata` open gaps from `item_parity.yaml`. The item parity test must read D's P2 results for those items, as contract line "Table comments in P2" says, and not the load files.
+3. **D's P2 `warehouse_comment`:** Moved to `dbx-layer-11` by contract revision 3.8, with the rest of D's P2. Leave `uc_describe`, `describe_result` and `describe_sql` as they are, and leave the four `warehouse_metadata` gaps open.
 4. **The 49 Genie-era gaps:** Show, with the item parity test's output, whether any of the 49 gaps from the Genie-era D layer is still open. Close each one that is still open, with a citation. If none is open, say so in your report with the test output.
 5. **The `60_` literal decode:** Not needed. `dbx-layer-8` closed the two join path gaps through `ref.join_paths`. Do not build it.
 6. **Recompile:** Recompile, and report the new snapshot id and the compile report's count changes.

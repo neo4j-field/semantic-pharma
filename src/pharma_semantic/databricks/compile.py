@@ -123,7 +123,12 @@ def _layer(
     domain_tags = pages.domain_tag_statements(domain_list)
     mv_statements = metric_views.metric_view_statements(views)
     fn_statements = functions.function_statements(
-        [*fns, functions.docs_function(), functions.join_paths_function(ctx)],
+        [
+            *fns,
+            functions.docs_function(),
+            functions.join_paths_function(ctx),
+            functions.context_store_function(),
+        ],
         "functions",
     )
 
