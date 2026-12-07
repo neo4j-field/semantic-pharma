@@ -5,7 +5,7 @@ describe_object and join_path, and by run_sql, which reads every such table."""
 from __future__ import annotations
 
 import functools
-from typing import Any
+from collections.abc import Iterable
 
 import pytest
 
@@ -44,12 +44,8 @@ def tools(module_inputs: BuildInputs, graph: PlanGraph) -> NeoTools:
 def fks(tools: NeoTools, graph: PlanGraph) -> list[FK]:
     """Each FK P2 gives for a plan table, as its (object, references)."""
     p2s = [ok(tools.describe_object({"object": t})) for t in graph.nodes("Table")]
-    out = [
-        (p["object"], c["references"])
-        for p in p2s
-        for c in p["constraints"]
-        if c["type"] == "FOREIGN KEY"
-    ]
+    cs = [(p["object"], c) for p in p2s for c in p["constraints"]]
+    out = [(o, c["references"]) for o, c in cs if c["type"] == "FOREIGN KEY"]
     assert out, "the plan holds no FK, so the walk checks nothing"
     return out
 
@@ -58,8 +54,8 @@ def _names(fks: list[FK]) -> list[str]:
     return sorted({n for fk in fks for n in fk})
 
 
-def _reads(path: dict[str, Any]) -> set[str]:
-    return {split_column(step)[0] for step in path["steps"]}
+def _reads(steps: Iterable[str]) -> set[str]:
+    return {split_column(step)[0] for step in steps}
 
 
 def test_describe_object_finds_every_p2_name(tools: NeoTools, fks: list[FK]) -> None:
@@ -69,22 +65,28 @@ def test_describe_object_finds_every_p2_name(tools: NeoTools, fks: list[FK]) -> 
 
 
 def test_join_path_finds_the_paths_that_read_each_p2_name(
-    tools: NeoTools, graph: PlanGraph, fks: list[FK]
+    tools: NeoTools, graph: PlanGraph, fks: list[FK], module_inputs: BuildInputs
 ) -> None:
-    """A name finds each path that reads it, and an FK finds directly each path
-    that reads both of its tables."""
+    """Contract 3.6, seq's SHOULD: skip only an FK no approved path or chain links."""
     paths = graph.read(cypher.query(cypher.TOOLS_FILE, "join_paths"))
-    asks = [
-        (n, p["to_concept"], {p["name"]})
-        for n in _names(fks)
-        for p in paths
-        if n in _reads(p)
-    ]
-    assert asks
-    asks += [(a, b, {p["name"] for p in paths if {a, b} <= _reads(p)}) for a, b in fks]
-    for start, end, want in (ask for ask in asks if ask[2]):
+    hits = [(n, p) for p in paths for n in _reads(p["steps"]) if n in _names(fks)]
+    asks = [(n, p["to_concept"], {p["name"]}) for n, p in hits]
+    yaml = {j.name: _reads(j.steps) for j in module_inputs.kb.join_paths}
+    nets: list[set[str]] = []  # the tables each chain of approved paths links
+    for r in yaml.values():
+        nets = [c for c in nets if not c & r] + [r.union(*(c for c in nets if c & r))]
+    skip = {fk for fk in fks if not any(set(fk) <= c for c in nets)}
+    fk_asks = [(a, b, {j for j, r in yaml.items() if {a, b} <= r}) for a, b in fks]
+    assert skip == {
+        ("pharma_demo.core.prescriber", "pharma_demo.core.territory"),
+        ("pharma_demo.raw_3p.clmlns_adj", "pharma_demo.core.payer_spine"),
+        ("pharma_demo.raw_3p.clmlns_adj", "pharma_demo.core.product"),
+        ("pharma_demo.raw_3p.rxt_wkly", "pharma_demo.core.product"),
+    }
+    for start, end, want in asks + [ask for ask in fk_asks if ask[:2] not in skip]:
         out = ok(tools.join_path({"from": start, "to": end}))
-        assert not out["chained"] and want <= {p["name"] for p in out["paths"]}, start
+        names = {p["name"] for p in out["paths"]}
+        assert not (want and out["chained"]) and want <= names, start
 
 
 def test_run_sql_reads_every_p2_name(fks: list[FK]) -> None:
