@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from pharma_semantic.databricks.tools import metric_input
 from pharma_semantic.neo4j.build import BuildInputs
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
@@ -141,7 +142,7 @@ def test_a_value_never_enters_the_sql_text() -> None:
     assert runner.parameters == [{"f0": values[0], "f1": values[1], "f2": values[2]}]
 
 
-@pytest.mark.parametrize("value", [7, -3, 10**20, 1.5, 1e16, -0.0, float("inf")])
+@pytest.mark.parametrize("value", [7, -3, 10**20, 1.5, 1e16, -0.0])
 def test_a_number_value_goes_as_its_json_text(value: float) -> None:
     """Revision 3.4: every value binds as a STRING parameter, and a number's
     text is ``json.dumps``, so both sides send the same text."""
@@ -153,16 +154,29 @@ def test_a_number_value_goes_as_its_json_text(value: float) -> None:
     assert runner.parameters == [{"f0": json.dumps(value)}]
 
 
-def test_an_empty_filter_column_runs_no_sql_and_says_so() -> None:
-    """Round 2 review NIT 1: an empty column is not declared, and the error
-    names it as empty."""
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_a_non_finite_value_runs_no_sql(value: float) -> None:
+    """neo-layer-5 rule 3 (lane B round 2 review N1): P3 rejects inf and NaN
+    with ``allow_inf_nan=False``, so neither reaches the warehouse."""
     runner = FakeRunner()
-    out, _ = call(args(filters=[{"column": "", "op": "=", "value": "S1"}]), runner)
+    filters = [{"column": "supplier", "op": "=", "value": value}]
+    out, _ = call(args(filters=filters), runner)
+    assert out.result is None and runner.calls == []
+    finite = "input 'filters.0.value.float': Input should be a finite number"
+    assert str(out.error).endswith(finite)
+
+
+def test_an_empty_filter_column_runs_no_sql_and_says_so() -> None:
+    """neo-layer-5 rule 4 (lane B round 2 review N2): the filter column has
+    ``min_length=1``, so an empty one gets D's error text."""
+    runner = FakeRunner()
+    filters = [{"column": "", "op": "=", "value": "S1"}]
+    out, _ = call(args(filters=filters), runner)
     assert runner.calls == []
-    assert out.error == (
-        "late_ship_rate does not declare an empty name; its dimensions are: "
-        "supplier, order_month"
-    )
+    with pytest.raises(ValueError) as d:
+        metric_input(args(filters=filters))
+    empty = "input 'filters.0.column': String should have at least 1 character"
+    assert out.error == str(d.value) == empty
 
 
 def test_a_dimension_named_twice_groups_once() -> None:

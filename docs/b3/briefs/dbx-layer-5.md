@@ -22,6 +22,8 @@ Branch `op/b3-dbx-layer-5`. This is the fifth branch of the lane in `docs/b3/bri
 10. **Case collision [dbx-layer-4 review NIT 2]:** The case-free knowledge-name lookup raises when two names differ only in case, and a test shows it.
 11. **Tests first, visibly [dbx-layer-4 review P1]:** Commit each test before its code, so the history shows red before green.
 
+**Ruling, P1 stop:** Items 1 to 8 move to `dbx-layer-7`, after `dbx-layer-6` loads the P1 knowledge into D's layer and `neo-layer-7` moves N's P1 row shaping into `shared/`. This branch merges with items 9 to 11. See the "D's P1 stop" line in `docs/b3/steps.md`.
+
 The 8 Databricks gap items, the 49 Genie-era gaps, S5's `tools.join_paths` snapshot, the S4 `dropped_items` wiring, the two join paths and the recompile go to `dbx-layer-6`.
 
 ## Paths

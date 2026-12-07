@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Any
 
@@ -542,6 +543,15 @@ def test_get_context_gives_each_item_its_knowledge_key() -> None:
         "table_status:SUPPLY_DEMO.dbo.OLD",
         "teams:Supply Chain",
     ]
+
+
+def test_status_listed_stays_internal() -> None:
+    """neo-layer-5 rule 5 (neo-layer-4 recheck NIT 4): the graph's
+    status_listed flag feeds the key and reaches no served table, listed or not."""
+    question = {"question": "supplier S-104 ship date", "role": "SUPPLY_PLANNER"}
+    result = ok(NeoTools(FakeGraph(KEYED_GRAPH)).get_context(question))
+    assert len(result["tables"]) == 3
+    assert "status_listed" not in json.dumps(result, default=str)
 
 
 @pytest.mark.parametrize("question", ["supplier", "hello"])
