@@ -32,6 +32,7 @@ COMMITTED = REPO / "semantic" / "databricks"
 
 Row = dict[str, Any]
 JOIN_PATH_FIELDS = ("description", "transform", "steps", "platforms")
+COLUMN_FIELDS = ("name", "description", "comment", "unit", "status")
 
 
 @pytest.fixture(scope="session")
@@ -92,6 +93,10 @@ class PlanGraph:
             "context_tables": self._context_tables,
             "context_decisions": self._context_decisions,
             "context_certified": self._context_certified,
+            "context_platforms": self._context_platforms,
+            "context_teams": lambda _: self._named("Team", "description"),
+            "context_roles": lambda _: self._named("Role", "team", "description"),
+            "describe_object": self._describe_object,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -229,6 +234,71 @@ class PlanGraph:
                         for s, t, e in self.plan.concept_rels
                         if key in (s, e)
                     ],
+                    "aligned_with": self._aligned_with(key),
+                }
+            )
+        return rows
+
+    def _aligned_with(self, concept: Any) -> list[Row]:
+        terms = self.nodes("StandardTerm")
+        standards = self.nodes("Standard")
+        rows = [
+            {"standard": std, **standards[std], "term": terms[t]["term"]}
+            for t in self.ends("ALIGNED_WITH:Concept->StandardTerm", concept)
+            for std in self.ends("IN_STANDARD:StandardTerm->Standard", t)
+        ]
+        return sorted(rows, key=lambda r: (r["standard"], r["term"]))
+
+    def _context_platforms(self, _: Row) -> list[Row]:
+        rows = [
+            {
+                "name": d["platform"],
+                "description": d["description"],
+                "physical_names": d["physicalNames"],
+            }
+            for d in self.nodes("Database").values()
+            if d.get("description") is not None
+        ]
+        return sorted(rows, key=lambda r: r["name"])
+
+    def _named(self, label: str, *fields: str) -> list[Row]:
+        nodes = sorted(self.nodes(label).items())
+        return [{"name": k, **{f: n.get(f) for f in fields}} for k, n in nodes]
+
+    def _describe_object(self, params: Row) -> list[Row]:
+        """The Table branch only; the parity tests describe tables."""
+        name = params["objectName"].lower()
+        assert not any(
+            k.lower() == name
+            for label in ("Metric", "CertifiedQuery")
+            for k in self.nodes(label)
+        ), f"PlanGraph models describe_object for tables only: {name}"
+        columns = self.nodes("Column")
+        rows = []
+        for fq, t in self.nodes("Table").items():
+            if fq.lower() != name:
+                continue
+            keys = self.ends("HAS_COLUMN:Table->Column", fq)
+            cols = [
+                columns[k] for k in sorted(keys, key=lambda k: columns[k]["ordinal"])
+            ]
+            rows.append(
+                {
+                    "rank": 0,
+                    "name": fq,
+                    "description": t.get("description"),
+                    "comment": t.get("comment"),
+                    "warehouse_comment": t.get("warehouseComment"),
+                    "columns": [
+                        {
+                            **{k: c.get(k) for k in COLUMN_FIELDS},
+                            "data_type": c.get("dataType"),
+                            "not_null": c.get("notNull"),
+                            "allowed_values": c.get("allowedValues") or [],
+                        }
+                        for c in cols
+                    ],
+                    "definition": None,
                 }
             )
         return rows

@@ -93,6 +93,40 @@ def test_no_dimension_and_no_filter_gives_one_total() -> None:
     assert out.error is None
 
 
+def test_columns_are_the_given_dimensions_once_then_the_metric() -> None:
+    """Revision 3.3 [seq S2]: the dimensions in the order given, repeats
+    dropped, then one value column named after the metric."""
+    runner = FakeRunner()
+    dims = ["order_month", "supplier", "order_month"]
+    call(args(dimensions=dims), runner, SPEC | {"filter": None})
+    select = runner.calls[0][0].split("\n", 1)[0]
+    assert select == (
+        "SELECT DATE_TRUNC('MONTH', order_dt) AS `order_month`, "
+        "supplier_nm AS `supplier`, AVG(late) AS `late_ship_rate`"
+    )
+    assert runner.calls[0][0].endswith("ORDER BY `order_month`, `supplier`")
+
+
+def test_the_role_argument_never_changes_the_run() -> None:
+    """Revision 3.3 [seq S1]: P3 runs as the run's principal. A role argument
+    other than the run's role changes neither the SQL nor the principal."""
+    runs = []
+    for role in ("SUPPLY_PLANNER", "field_sales"):
+        runner = FakeRunner()
+        graph = FakeGraph(
+            {
+                "metric_spec": [SPEC],
+                "policy_roles": [ROLE, {"role": "FIELD_SALES"}],
+            }
+        )
+        tools = NeoTools(graph, warehouse=Warehouse(runner, (RunnerError,)))
+        out = tools.warehouse_registry()["query_metric"](args(role=role), Ctx())
+        assert out.error is None
+        runs.append((runner.calls, runner.parameters, out.result))
+    assert runs[0] == runs[1]
+    assert runs[0][0][0][1] == Ctx().principal
+
+
 def test_a_value_never_enters_the_sql_text() -> None:
     """Revision 3.1's binding principle: a quote, a backslash or a marker-like
     value reaches the runner only as a parameter."""
