@@ -29,6 +29,7 @@ SERIALIZED = json.dumps({"instructions": {"sql_functions": []}, "version": 2})
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 OTHER = GenieSpace(space_id=OLD_ID, title=DEFAULT_NAMES.genie_title, parent_path=PARENT)
 CERTIFIED = ("shortest_bom_path", "check_policy", "trace_supply_exposure")
+Env = dict[str, str | None]
 Run = tuple[object, list[str], Path]
 Runner = Callable[..., Run]
 
@@ -42,7 +43,7 @@ class Workspace:
 
     def __init__(self, spaces: list[GenieSpace], fail_grant: bool = False) -> None:
         self.genie = self.permissions = self
-        self.spaces, self.fail_grant = spaces, fail_grant
+        self.spaces, self.fail_grant, self.new_id = spaces, fail_grant, NEW_ID
         self.calls: list[str] = []
         self.created: dict[str, str] = {}
         self.granted: list[tuple[str | None, PermissionLevel | None]] = []
@@ -58,7 +59,9 @@ class Workspace:
     def create_space(self, warehouse_id: str, serialized: str, **kw: str) -> GenieSpace:
         self.calls.append("create_space")
         self.created = {"warehouse_id": warehouse_id, "serialized": serialized, **kw}
-        return GenieSpace(space_id=NEW_ID, title=kw["title"])
+        return GenieSpace.from_dict(
+            {"space_id": self.new_id or None, "title": kw["title"]}
+        )
 
     def update(
         self, kind: str, space_id: str, access_control_list: list[AccessControlRequest]
@@ -82,12 +85,16 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     """Run main on a fake. ``refuse`` names the guard check that refuses."""
 
     def runner(
-        ws: Workspace, env: dict[str, str] | None = None, refuse: str = "", **body: str
+        ws: Workspace, env: Env | None = None, refuse: str = "", **body: str
     ) -> Run:
         env_file = tmp_path / "pharma.env"
         env_file.write_text(f"A=1\nPHARMA_GENIE_SPACE_ID={OLD_ID}\nB=2\n")
-        settings = {"DATABRICKS_WAREHOUSE_ID": "wh-bench", "GENIE_PARENT_PATH": PARENT}
+        settings: Env = {
+            "DATABRICKS_WAREHOUSE_ID": "wh-bench",
+            "GENIE_PARENT_PATH": PARENT,
+        }
         settings |= {"PHARMA_GENIE_SPACE_ID": OLD_ID, "PHARMA_ENV_FILE": str(env_file)}
+        merged = {k: v for k, v in (settings | (env or {})).items() if v is not None}
         steps: list[str] = []
 
         def check(name: str) -> Callable[[], None]:
@@ -95,8 +102,9 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
         def create(**kw: object) -> Context:
             steps.append("settings")
-            return Context(env=settings | (env or {}), make_workspace=lambda e: ws)
+            return Context(env=merged, make_workspace=lambda e: ws)
 
+        monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", env_file)
         monkeypatch.setattr(script.guard, "require_ready", check("ready"))
         monkeypatch.setattr(script.guard, "require_data", check("data"), raising=False)
         monkeypatch.setattr(script.Context, "create", create)
@@ -110,25 +118,29 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("env", "parents", "refuse", "steps"),
+    ("env", "parents", "says"),
     [
-        ({}, [], "ready", []),
-        ({}, [], "data", ["ready"]),
-        ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, [], "", ["settings"]),
-        ({}, ["/Shared/b3"], "", ["settings"]),
-        ({"GENIE_PARENT_PATH": ""}, ["/Users/x"], "", ["settings"]),
-        ({"PHARMA_GENIE_SPACE_TITLE": TITLE}, [], "", ["settings"]),
+        ({}, [], "ready"),
+        ({}, [], "data"),
+        ({"PHARMA_ENV_FILE": None}, [], "must name launch.LIVE_ENV_FILE"),
+        ({"PHARMA_ENV_FILE": "/nonexistent/b3-live.env"}, [], "must name launch.LIVE"),
+        ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, [], "the shared warehouse"),
+        ({}, ["/Shared/b3"], "already exists"),
+        ({"GENIE_PARENT_PATH": ""}, ["/Users/x"], "already exists"),
+        ({"PHARMA_GENIE_SPACE_TITLE": TITLE}, [], "benchmark Genie space's title"),
     ],
 )
 def test_refusals_before_any_write(
-    run: Runner, env: dict[str, str], parents: list[str], refuse: str, steps: list[str]
+    run: Runner, env: Env, parents: list[str], says: str
 ) -> None:
-    """Rules 1, 2 and 11: guard, then data, then each refusal before any write."""
+    """Rules 1, 2, 11 and the env-file pin: guard, then data, then each refusal,
+    by its text, before any write."""
     ws = Workspace([*map(_space, [*parents, "/Users/y"]), OTHER])
-    code, done, env_file = run(ws, env, refuse)
-    assert code not in {0, None}
-    assert done == (["ready", "data", *steps] if steps == ["settings"] else steps)
-    assert set(ws.calls) <= {"list_spaces"}
+    code, done, env_file = run(ws, env, says)
+    assert says in str(code)
+    full = ["ready", "data", "settings"]
+    assert done == (full[: full.index(says)] if says in full else full)
+    assert set(ws.calls) <= ({"list_spaces"} if says == "already exists" else set())
     assert f"PHARMA_GENIE_SPACE_ID={OLD_ID}" in env_file.read_text()
 
 
@@ -184,3 +196,14 @@ def test_a_failure_after_the_create_says_where_the_id_is(
     assert "space exists and the env file holds its id" in str(code)
     assert NEW_ID not in "".join(capsys.readouterr()) + str(code)
     assert read_env_file(env_file)["PHARMA_GENIE_SPACE_ID"] == NEW_ID
+
+
+def test_a_create_with_no_id_stops_before_the_env_write(run: Runner) -> None:
+    """Review SHOULD 1: no id means no env write and no grant; find it by title."""
+    ws = Workspace([])
+    ws.new_id = ""
+    code, _, env_file = run(ws)
+    assert "Find the space by its title" in str(code)
+    assert "env file holds" not in str(code)
+    assert ws.calls == ["list_spaces", "create_space"]
+    assert f"PHARMA_GENIE_SPACE_ID={OLD_ID}" in env_file.read_text()

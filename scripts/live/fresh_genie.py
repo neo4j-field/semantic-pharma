@@ -2,7 +2,8 @@
 
 The rules are docs/b3/briefs/r4-fresh-genie.md. The script takes no arguments.
 It calls guard.require_ready() and guard.require_data() first, then refuses,
-before any write, the shared warehouse 1ad956697a680c71, a title equal to the
+before any write, a PHARMA_ENV_FILE that is unset or names another file than
+launch.LIVE_ENV_FILE, the shared warehouse 1ad956697a680c71, a title equal to the
 benchmark space's, a body that lists one of lane D's store functions and a
 space that already has this title (in GENIE_PARENT_PATH when that is set).
 
@@ -21,6 +22,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 # Python puts this script's folder on sys.path, so guard imports by its bare
 # name. Mypy's package bases name it scripts.live.guard instead.
@@ -42,17 +44,27 @@ from pharma_semantic.databricks.compile import build_plan
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.shared.cli_common import DEFAULT_DEV_QUESTIONS
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_settings import ENV_FILE_VAR
 from pharma_settings.resources import (
     DEFAULT_NAMES,
     ResourceNames,
     same_workspace_path,
 )
 
+if TYPE_CHECKING:
+    from scripts.b2 import launch
+else:
+    # launch lives in scripts/b2, which is not on sys.path for a live script.
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "b2"))
+    import launch
+
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 STORE_FUNCTIONS = (TABLE_DOCS_FUNCTION, JOIN_PATHS_FUNCTION, CONTEXT_STORE_FUNCTION)
 POST_CREATE = "The space exists and the env file holds its id."
+RERUN = "A rerun refuses by title."
+NO_ID = f"Find the space by its title, {TITLE}. The env file is unchanged."
 
 
 @dataclass(frozen=True)
@@ -83,6 +95,16 @@ def _refuse(reason: str) -> None:
     sys.exit(f"fresh Genie refused: {reason}")
 
 
+def _require_live_env_file(named: str) -> None:
+    """Refuse unless the env file is the one the harness loads, so the new id
+    lands where arm G reads it."""
+    if (
+        not named
+        or Path(named).expanduser().resolve() != launch.LIVE_ENV_FILE.resolve()
+    ):
+        _refuse(f"{ENV_FILE_VAR} must name launch.LIVE_ENV_FILE")
+
+
 def _same_title(ws: WorkspaceClient, parent: str) -> bool:
     token: str | None = None
     while True:
@@ -104,6 +126,7 @@ def main() -> None:
     guard.require_data()
     print("data check passed")
     ctx = Context.create(dry_run=False, assume_yes=False)
+    _require_live_env_file(ctx.get(ENV_FILE_VAR))
     try:
         ctx.require_env(WAREHOUSE_ENV)
     except InfraError as err:
@@ -133,8 +156,10 @@ def main() -> None:
             parent_path=parent or None,
         )
     except (DatabricksError, InfraError, ValueError) as err:
-        sys.exit(f"fresh Genie failed before the create: {err}")
+        sys.exit(f"fresh Genie failed at or before the create: {err}. {RERUN}")
     space_id = space.space_id or ""
+    if not space_id:
+        sys.exit(f"fresh Genie: the create returned no space id. {NO_ID}")
     print("space created")
     digest = hashlib.sha256(body.serialized.encode()).hexdigest()
     print(f"serialized space sha256 {digest}")
