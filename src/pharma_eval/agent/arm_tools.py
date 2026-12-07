@@ -23,7 +23,7 @@ from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
-    ARM_N_TOOL_SCHEMAS,
+    TOOL_PAIRS,
     ToolResult,
     ToolSchema,
 )
@@ -55,15 +55,25 @@ def load_factory(impl: str) -> Callable[[str], ToolHandler]:
 
 
 def tool_shape(name: str, mirrors: str | None) -> ToolSchema:
-    if name in ARM_D_FIXED_TOOL_SCHEMAS:
-        return ARM_D_FIXED_TOOL_SCHEMAS[name]
-    source = mirrors or name
-    if source not in ARM_N_TOOL_SCHEMAS:
+    """The schema of genie_ask, or of a pair's D or N tool. A D tool must name
+    its pair's N tool in ``mirrors``, and only a D tool may."""
+    shapes: dict[str, tuple[ToolSchema, str | None]] = {
+        "genie_ask": (ARM_D_FIXED_TOOL_SCHEMAS["genie_ask"], None)
+    }
+    for pair in TOOL_PAIRS.values():
+        shapes[pair.d_tool] = (pair.d, pair.n_tool)
+        shapes[pair.n_tool] = (pair.n, None)
+    if name not in shapes:
         raise ConfigError(f"no input schema for tool {name}")
-    description, schema = ARM_N_TOOL_SCHEMAS[source]
+    shape, n_tool = shapes[name]
+    if mirrors != n_tool:
+        raise ConfigError(f"tool {name} must mirror {n_tool}, not {mirrors}")
     if mirrors:
-        description = f"{description} Served by a Unity Catalog function."
-    return ToolSchema(description, schema)
+        return ToolSchema(
+            f"{shape.description} Served by a Unity Catalog function.",
+            shape.input_schema,
+        )
+    return shape
 
 
 @dataclass

@@ -14,7 +14,7 @@ import duckdb
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ArmToolConfig, load_arms_config
+from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.prompts import system_prompt
 from pharma_eval.agent.sql_guard import check_read_only, semantic_fence
 from pharma_eval.records import Arm
@@ -37,7 +37,6 @@ from pharma_semantic.shared.tags_constraints import FACTS
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
-    ARM_N_TOOLS,
     ROW_LIMIT,
     TIMEOUT_S,
     TOOL_PAIRS,
@@ -217,9 +216,9 @@ def _domain_objects(domain: dict[str, Any]) -> list[str]:
     return [*domain["tables"], *domain["metric_views"]]
 
 
-def _arm_d_tools(arm: str = "D") -> dict[str, str | None]:
-    arms = yaml.safe_load(ARMS.read_text())["arms"][arm]["tools"]
-    return {t["name"]: t.get("mirrors") for t in arms if t["name"] != "genie_ask"}
+def _arm_d_tools() -> dict[str, str | None]:
+    arms = yaml.safe_load(ARMS.read_text())["arms"]["D"]["tools"]
+    return {t["name"]: t.get("mirrors") for t in arms}
 
 
 def test_tool_names_are_the_contract_pairs() -> None:
@@ -255,8 +254,7 @@ def test_p3_and_p4_handlers_check_the_contract_inputs(
 
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
     for tool in tools.MIRRORED:
-        mirrors = _arm_d_tools()[tool.tool]
-        assert mirrors == (tool.function if tool.function in ARM_N_TOOLS else None)
+        assert _arm_d_tools()[tool.tool] == tool.function
 
 
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
@@ -689,7 +687,7 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
+def test_the_b2_arms_are_pinned() -> None:
     arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
     pins = {
         arm: (
@@ -699,8 +697,3 @@ def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
         for arm in B2_ARM_PINS
     }
     assert pins == B2_ARM_PINS
-    base, tuned = arms[Arm.DATABRICKS], arms[Arm.TUNED]
-    extra = ArmToolConfig("uc_get_context", base.tools[1].impl)
-    assert tuned.tools == (*base.tools, extra)
-    line = f"- uc_get_context: {ARM_D_FIXED_TOOL_SCHEMAS['uc_get_context'].description}"
-    assert line in system_prompt("databricks_tuned")

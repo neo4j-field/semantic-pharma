@@ -9,6 +9,12 @@
 # Base tool names and platform names stay, because every arm has them.
 tools:
   - get_context
+  - describe_object
+  - query_metric
+  - join_path
+  - shortest_bom_path
+  - uc_query_metric
+  - uc_join_path
   - trace_supply_exposure
   - get_lead_times
   - get_reference

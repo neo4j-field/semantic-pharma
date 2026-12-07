@@ -88,7 +88,8 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     out, genie = [], lambda *_: ToolResult(None)
-    for arm, reg in _registries(arms, list(arms), base, genie).items():
+    shared = [a for a in arms if a is not Arm.GENIE]  # G swaps two lines (M3)
+    for arm, reg in _registries(arms, shared, base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
         prompt = system_prompt(arms[arm].prompt, "2031-01-15")
         out.append(
@@ -273,7 +274,7 @@ def test_dry_run_cli(
     assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
     [d] = [r for r in records if r.arm is Arm.DATABRICKS]
     system = json.loads((tmp_path / d.transcript_path).read_text())["system"]
-    assert ("\n- genie_ask: " in system) is (drop is None)
+    assert "\n- genie_ask: " not in system  # arms-wire rule 1: D has no genie_ask
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")

@@ -47,7 +47,7 @@ KEYS = ("id", "name", "table")
 
 def test_the_results_schema_names_every_arm() -> None:
     arm = SCHEMA["properties"]["arm"]
-    assert arm["enum"] == [a.value for a in Arm] == ["W", "D", "N", "T", "K"]
+    assert arm["enum"] == [a.value for a in Arm] == ["W", "D", "N", "K", "G"]
     assert all(f"{a.value} " in arm["description"] for a in Arm)
 
 
@@ -136,9 +136,9 @@ def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
     sql, genie, neo = Service.DATABRICKS_SQL, Service.GENIE, Service.NEO4J
     expected = {
         Arm.WAREHOUSE: ({sql: one}, "none"),
-        Arm.DATABRICKS: ({sql: every, genie: one}, D_LAYER),
+        Arm.DATABRICKS: ({sql: every}, D_LAYER),
         Arm.NEO4J: ({sql: one, neo: one}, "none"),
-        Arm.TUNED: ({sql: every, genie: one}, D_LAYER),
+        Arm.GENIE: ({genie: one}, "none"),
         Arm.KNOWLEDGE: ({sql: one}, knowledge_snapshot("2025-12-31")),
     }
     got = {
