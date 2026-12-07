@@ -26,11 +26,14 @@ D_TOOL_PREFIX = "uc_"
 PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
     (D_TOOL_PREFIX, ""),
     ("Unity Catalog object", "knowledge graph node"),
+    ("Unity Catalog functions", "certified queries"),
     ("Unity Catalog function", "certified query"),
     ("metric view", "metric"),
 )
 """The contract's platform-term map, D term to N term. A mirrored pair's text must be
-equal once the D side's terms are swapped for these. A new row needs seq's check."""
+equal once the D side's terms are swapped for these. A plural row comes before its
+singular, or the swap gives "certified querys" (contract revision 3.7). A new row
+needs seq's check."""
 
 
 def to_n_terms(text: str) -> str:
