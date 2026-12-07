@@ -4,6 +4,8 @@ fake graph and the run's warehouse over its fake SQL backend, and stays offline.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -11,8 +13,10 @@ import pytest
 
 from pharma_eval.agent import arm_adapters, cli
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.fakes import DryRunLLM, FakeSqlBackend
+from pharma_eval.agent.fakes import DryRunGraph, DryRunLLM, FakeSqlBackend
+from pharma_eval.agent.registry import ToolContext
 from pharma_eval.records import read_runs
+from pharma_semantic.neo4j.config import Neo4jSettings
 from pharma_semantic.shared.knowledge import load_knowledge
 
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
@@ -59,3 +63,25 @@ def test_dry_run_n_reaches_a_fake_graph_and_the_fake_warehouse(
     assert [c["envelope"].get("error") for c in reference] == [None]
     [backend] = backends
     assert {"set_name": WAREHOUSE_SET, "key": None} in backend.parameters
+
+
+def test_neo_graph_configures_n_inside_the_block_and_clears_it_after(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review S1, rule 4: the real neo_graph, on an offline graph, configures N
+    through neo_configured and clears it when the block exits."""
+    graph = DryRunGraph()
+
+    @contextmanager
+    def connect(settings: Neo4jSettings) -> Iterator[DryRunGraph]:
+        yield graph
+
+    monkeypatch.setattr(arm_adapters, "connect_graph", connect)
+    settings = Neo4jSettings("neo4j://offline", "user", "unused")
+    get_context = arm_adapters.neo_tool("get_context")
+    args = {"question": "dry-run", "role": "dry-run"}
+    with arm_adapters.neo_graph(settings):
+        inside = get_context(args, ctx)
+    after = get_context(args, ctx)
+    assert graph.reads and UNWIRED[0] not in (inside.error or "")
+    assert after.error == f"get_context: {UNWIRED[0]}"
