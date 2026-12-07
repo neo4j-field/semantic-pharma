@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,9 @@ from pharma_semantic.databricks.functions import compile_functions
 from pharma_semantic.databricks.joins import join_edges
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.knowledge_schema import ColumnFacts
 from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_semantic.shared.tags_constraints import FACTS
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -451,6 +453,31 @@ def test_p2_of_every_table_is_n_s_p2(uc: UcExecutor, arm_n: NeoTools) -> None:
         assert d == n | {"object": uc_table(n["object"])}, table["fq_name"]
     account = _describe(uc, ACCOUNT)
     assert account["warehouse_comment"] not in (None, account["comment"])
+
+
+def test_p2_serves_a_column_s_lane_a_facts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Contract revision 3, "Output shapes": a column has lane A's
+    ``allowed_values``, ``unit`` and ``status`` when the shared knowledge
+    declares them, and not otherwise (dbx-layer-11 review SHOULD 1). No
+    committed table declares a fact yet, so the knowledge is patched."""
+    kb = load_knowledge()
+    facts = ColumnFacts(allowed_values=("A", "B"), unit="USD", status="certified")
+    patched = tuple(
+        replace(d, facts={"account_id": facts}) if d.table == ACCOUNT else d
+        for d in kb.table_descriptions
+    )
+    monkeypatch.setattr(
+        tools, "load_knowledge", lambda: replace(kb, table_descriptions=patched)
+    )
+    result = _describe(FakeExecutor(Rows(["table_type"], [[MANAGED]])), ACCOUNT)
+    by_name = {c["name"]: c for c in result["columns"]}
+    served = {k: by_name["account_id"].get(k) for k in FACTS}
+    assert served == {
+        "allowed_values": ["A", "B"],
+        "unit": "USD",
+        "status": "certified",
+    }
+    assert not set(FACTS) & set(by_name["account_nm"])
 
 
 def test_p2_of_a_metric_or_certified_query_is_its_shared_spec(uc: UcExecutor) -> None:
