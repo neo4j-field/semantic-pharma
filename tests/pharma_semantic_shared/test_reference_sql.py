@@ -11,7 +11,7 @@ list and one envelope on both sides.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,11 @@ from pharma_semantic.neo4j.reference import compile_reference
 from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge
-from pharma_semantic.shared.reference_sql import row_json
+from pharma_semantic.shared.reference_sql import (
+    ReferenceInputError,
+    reference_input,
+    row_json,
+)
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, ROW_LIMIT, ToolResult
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -360,6 +364,52 @@ def test_the_pair_warehouse_checks_the_bound_call(
     untyped = PAIR_CALL.replace("CAST(:key AS STRING)", ":key")
     with pytest.raises(AssertionError):
         executor.execute(untyped, None, 10, 10, parameters=parameters)
+
+
+def test_both_sides_write_a_non_ascii_row_the_same(ctx: BuildContext) -> None:
+    """Rule 23, mutant R1: a row with a non-ASCII value keeps the character on
+    both sides. N's node data is row_json(row) and D's reference_rows hold the
+    same text."""
+    [spec] = [s for s in KB.imported_sets if s.name == "approved_substitutes"]
+    [field_name] = [f for f in spec.fields if f not in spec.key][:1]
+    first, *rest = ctx.reference[spec.name]
+    row = first | {field_name: "Café Ölmühle"}
+    local = replace(ctx, reference=ctx.reference | {spec.name: [row, *rest]})
+    plan = LoadPlan()
+    compile_reference(plan, local.kb, local.reference)
+    [props] = [
+        r["props"]
+        for r in plan.nodes["ReferenceRow"].values()
+        if r["props"]["set"] == spec.name and r["props"]["ordinal"] == 1
+    ]
+    assert props["data"] == row_json(row)
+    assert "Café Ölmühle" in props["data"]
+    [insert] = [
+        s.sql
+        for s in load_statements(local)
+        if s.sql.startswith("INSERT INTO pharma_semantic.ref.reference_rows ")
+    ]
+    values = (spec.name, "|".join(props["keyValues"]), props["data"])
+    assert "(" + ", ".join(map(sql_literal, values)) + ")" in insert
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        ({"set_name": "channels", "key": 5}, "input 'key' must be a string"),
+        ({"set_name": ""}, "missing required input 'set_name'"),
+        ({"set_name": None}, "missing required input 'set_name'"),
+        ({"set_name": 3}, "input 'set_name' must be a string"),
+    ],
+)
+def test_reference_input_refuses_bad_inputs(
+    args: dict[str, object], error: str
+) -> None:
+    """Rule 23, mutants S4 and S10: a key that is not a string and an empty
+    set name are refused with the shared error text."""
+    with pytest.raises(ReferenceInputError) as caught:
+        reference_input(args)
+    assert str(caught.value) == error
 
 
 def test_row_json_keeps_text_as_written() -> None:

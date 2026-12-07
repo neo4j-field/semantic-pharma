@@ -73,6 +73,38 @@ def test_get_reference_truncates_after_the_order() -> None:
     assert out.meta.truncated is False
 
 
+def test_get_reference_filters_the_key_before_the_cut() -> None:
+    """Rule 23, mutant N4: of ROW_LIMIT + 1 rows the key matches only the one
+    that sorts last. D filters first, so it returns that row, uncut."""
+    rows = [_row(f"K{i:03}") for i in range(ROW_LIMIT)] + [_row("ZZZ")]
+    out = NeoTools(FakeGraph({"reference_imported": rows})).get_reference(
+        {"set_name": "lead_times", "key": "zzz"}
+    )
+    result = ok(out)
+    assert [r["key_value"] for r in result["rows"]] == ["ZZZ"]
+    assert (result["row_count"], result["truncated"]) == (1, False)
+
+
+def test_get_reference_orders_by_key_then_row_json() -> None:
+    """Rule 23, mutant N10: D orders by key value before row_json, and row_json
+    only breaks a tie within one key."""
+    rows = [
+        _row("C", data={"b": 2}),
+        _row("B", data={"a": 1}),
+        _row("C", data={"b": 1}),
+        _row("A", data={"z": 1}),
+    ]
+    out = NeoTools(FakeGraph({"reference_imported": rows})).get_reference(
+        {"set_name": "lead_times"}
+    )
+    assert [(r["key_value"], r["row_json"]) for r in ok(out)["rows"]] == [
+        ("A", row_json({"z": 1})),
+        ("B", row_json({"a": 1})),
+        ("C", row_json({"b": 1})),
+        ("C", row_json({"b": 2})),
+    ]
+
+
 def test_get_reference_keys_match_the_joined_key_without_case() -> None:
     """D matches ``LOWER(key_value) = LOWER(key)`` on the parts joined by ``|``."""
     rows = [_row("MAT-1", "DC-1"), _row("LACRIVIA"), _row("MAT-1")]
