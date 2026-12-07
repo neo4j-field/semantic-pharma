@@ -32,7 +32,7 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.snapshot import layer_snapshot
+from pharma_semantic.databricks.snapshot import layer_snapshot, sql_parts
 from pharma_semantic.shared.tags_constraints import tags_and_constraints
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -260,6 +260,10 @@ def _layer(
         physical_space,
         json.loads(names.physical(dump_json(uc_dump))),
         {v.name: names.physical(v.yaml_text) for v in views},
+        sql_parts(
+            (s.section, s.sql)
+            for s in map(physical_statement, [*loads, *fn_statements])
+        ),
     )
 
     report: dict[str, Any] = {
