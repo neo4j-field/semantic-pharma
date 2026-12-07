@@ -1441,3 +1441,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Step 3, Aura reset:** The identity gate passed on the recorded id. 134 statements ran, and the snapshot is a9f7f3e3…, equal to the sha256 of the committed semantic/neo4j/snapshot/layer.cypher.
   - **Pre-registration 3 line:** The deployed layer 571d233f is in the default catalogs pharma_demo, pharma_semantic and supply_demo by the user's ruling, with warehouse 1ad956697a680c71 refused.
   - **Next:** seq reruns M8 on N's new export, then R5.
+- **seq's M8 rerun after R4, 2026-12-07:** PASS by ruling. The result is in seq's scratch result file, sha256 `1bf52b98…`.
+  - **D:** A fresh compile gives `571d233f…`, and `data/semantic/databricks/snapshot.json`, the copy the runner reads, holds the same value.
+  - **N:** The new export's hash equals the logged `a9f7f3e3…`. seq read the export directly, not through the repo's loader. The two certified queries stored in the graph are byte for byte the committed files.
+  - **Leak check:** The same 17 value hits as R3, all traced, none a leak under rule 4. Only N's hashes moved: group N is `2bf5588a…` and all checked files `26308844…`. Pre-registration 3 records these in place of R3's values.
+  - **Rerun rule:** seq reruns the check before the batch if N's export, `data/semantic/databricks`, `semantic/`, `src/` or `contracts/` changes.
+  - **Next:** The user paused B3 at R5. No R5 runner exists yet. The plan for R5 to R8 is in `b3-improved.md`, `a2ee83ca`.
