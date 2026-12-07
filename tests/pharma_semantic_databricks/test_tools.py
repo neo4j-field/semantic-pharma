@@ -515,9 +515,9 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
     ``uc_join_path`` links the two. P4 is skipped only for an FK whose tables
     no approved path in ``join_paths.yaml`` links, alone or in a chain, and
     that skip set is exactly the four FKs N's test asserts (steps.md "P4 skip
-    set"). When one approved path reads both tables, P4 finds it directly:
-    ``chained`` is false and that path is among the results (contract 3.6,
-    seq's SHOULD)."""
+    set"). When single approved paths read both tables, P4 finds them
+    directly: ``chained`` is false and every such path is among the results
+    (contract 3.6, seq's SHOULD)."""
     from .test_join_path import DuckExecutor  # noqa: PLC0415 - it imports this module
 
     meta = json.loads((compiled / "uc_metadata.json").read_text())
@@ -553,7 +553,7 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
         ends = {fk["table"].casefold(), fk["references"].casefold()}
         if direct := {p.name for p, t in zip(paths, reads, strict=True) if ends <= t}:
             found = {p["name"] for p in out.result["paths"]}
-            assert out.result["chained"] is False and direct & found, tool_input
+            assert out.result["chained"] is False and direct <= found, tool_input
     assert skipped == {
         "core.prescriber.terr_id -> core.territory",
         "raw_3p.clmlns_adj.plan_id -> core.payer_spine",
