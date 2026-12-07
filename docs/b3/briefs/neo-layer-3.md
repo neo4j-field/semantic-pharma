@@ -13,6 +13,8 @@ Branch `op/b3-neo-layer-3`, the third branch of the lane in `docs/b3/briefs/neo-
 3. **Item parity:** `test_item_parity.py` reads N's and D's P2 results for the `warehouse_metadata` items, per revision 3.3 "Table comments in P2".
 4. **P2 tags and constraints:** N calls `pharma_semantic.shared.tags_constraints.tags_and_constraints` after `op/b3-p2-shared` merges into b3. Merge b3 into this branch to get it. Never rebase once pushed.
 
+5. **Test graph:** `tests/pharma_semantic_databricks/conftest.py` changes only to give `PlanGraph` answers for the new N reads: the platforms, the organization block, `aligned_with`, and `describe_object` for the four `warehouse_metadata` tables.
+
 ## Paths
 
 ```paths
@@ -20,6 +22,7 @@ src/pharma_semantic/neo4j/
 semantic/neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py
+tests/pharma_semantic_databricks/conftest.py
 tests/pharma_eval/test_supply_demo_fence.py
 ```
 
