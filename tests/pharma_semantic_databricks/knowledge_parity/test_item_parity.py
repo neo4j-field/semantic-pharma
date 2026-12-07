@@ -14,7 +14,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlglot import exp
 
-from pharma_semantic.databricks import uc_metadata
+from pharma_semantic.databricks import tools, uc_metadata
 from pharma_semantic.databricks.common import CompileError, uc_table
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
@@ -23,6 +23,7 @@ from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR, load_knowledge
 
 from ..conftest import REPO
+from ..test_tools import MANAGED, Ctx, FakeExecutor, Rows
 from .conftest import NO_CONCEPT, ROLE
 
 KEYS = ("id", "name", "table")
@@ -107,9 +108,16 @@ def _lines(texts: Iterable[str]) -> tuple[str, ...]:
 
 @pytest.fixture(scope="module")
 def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
-    """The UC docs, the metric views, the functions and reference sets. Arm D
-    has no Genie in B3, so the Genie space is not read. The reference load's
-    strings count too as Databricks reads them, backslash escapes undone."""
+    """The UC docs, the metric views, the functions and reference sets, and
+    uc_describe for each warehouse_metadata table (revision 3.3, "Table
+    comments in P2"). Arm D has no Genie in B3, so the Genie space is not read.
+    The reference load's strings count too as Databricks reads them, backslash
+    escapes undone."""
+    p2 = tools.DatabricksTools(FakeExecutor(Rows(["table_type"], [[MANAGED]])))
+    tables = sorted({m.table for m in ctx.kb.warehouse_metadata})
+    calls = [p2.uc_describe({"object": uc_table(t)}, Ctx()) for t in tables]
+    assert all(c.error is None and c.result["found"] for c in calls)
+    described = [v for c in calls for v in _leaves(c.result)]
     sql = compiled / "sql"
     files = [*(compiled / "metric_views").glob("*.yaml"), *sql.glob("60_*.sql")]
     rows = [v for r in uc_metadata.doc_rows(ctx) for v in r if v]
@@ -118,7 +126,8 @@ def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
     assert load != raw, f"the reference load has no ref.{P1_ONLY}"
     trees = (t for text in load for t in sqlglot.parse(text, "databricks"))
     loads = [s.this for t in trees if t for s in t.find_all(exp.Literal) if s.is_string]
-    return _lines([*rows, *loads, *load, *(p.read_text() for p in files)])
+    texts = (p.read_text() for p in files)
+    return _lines([*rows, *loads, *load, *texts, *described])
 
 
 def _without_p1_only(text: str) -> str:

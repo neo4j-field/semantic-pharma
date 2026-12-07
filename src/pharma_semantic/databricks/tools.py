@@ -3,8 +3,8 @@ tool per UC function.
 
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
-``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
-``SELECT`` for the layer's table docs. ``uc_get_context`` (contract P1) reads D's
+``ToolResult``. ``uc_describe`` (contract P2) reads only the object's UC type and
+takes the rest from the shared knowledge. ``uc_get_context`` (contract P1) reads D's
 ref and memory tables through the compiled ``context_store`` function in one
 ``SELECT`` and shapes them as N's ``get_context``.
 ``uc_join_path`` (contract P4) reads the approved join paths from the compiled
@@ -26,10 +26,10 @@ from __future__ import annotations
 
 import functools
 import json
-import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise, permutations, product
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -39,7 +39,6 @@ from pharma_semantic.databricks.common import (
     CONTEXT_STORE_FUNCTION,
     JOIN_PATHS_FUNCTION,
     METRICS_SCHEMA,
-    TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
     sql_str,
     uc_table,
@@ -59,16 +58,16 @@ from pharma_semantic.shared.context_shape import (
     platform_entry,
     prior_decisions,
 )
+from pharma_semantic.shared.contracts import TABLES_CONTRACT
 from pharma_semantic.shared.knowledge import (
     load_knowledge,
     role_names,
     unknown_role_error,
 )
-from pharma_semantic.shared.knowledge_schema import RATIFIED
+from pharma_semantic.shared.knowledge_schema import RATIFIED, ColumnFacts
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_semantic.shared.tags_constraints import (
-    TagsAndConstraints,
-    _knowledge_tables,
+    object_description,
     tags_and_constraints,
 )
 from pharma_semantic.shared.tool_contract import (
@@ -82,7 +81,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolMeta,
     ToolResult,
 )
-from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.resources import ResourceNames
 
 
 class QueryRows(Protocol):
@@ -131,6 +130,11 @@ class Param:
     name: str
     json_type: str
     required: bool
+
+    @property
+    def type(self) -> str:
+        """The input type, as the shared ``object_description`` reads it."""
+        return self.json_type
 
 
 @dataclass(frozen=True)
@@ -189,13 +193,6 @@ _UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", Tru
 then the tool joins ``TOOL_NAMES`` and ``handlers``."""
 UC_QUERY_METRIC = "uc_query_metric"
 """Contract P3. It joins ``TOOL_NAMES`` and ``handlers`` as ``uc_join_path`` does."""
-
-_NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-FOREIGN_CATALOGS = frozenset({DEFAULT_NAMES.foreign_catalog})
-"""UC catalogs that Databricks reads through a read-only foreign catalog. Their
-tables hold no UC comments, so ``uc_describe`` reads their table docs. These are
-the catalogs of the ``federated_namespace`` values in platforms.yaml."""
 
 
 def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
@@ -381,69 +378,144 @@ def metric_sql(given: MetricInput) -> tuple[str, dict[str, str]]:
     return "\n".join(lines), parameters
 
 
-def _name_parts(obj: str) -> list[str]:
-    parts = obj.strip().split(".")
-    if len(parts) != 3 or not all(_NAME_PART.match(p) for p in parts):
-        raise ToolInputError("object must be a full name such as catalog.schema.name")
-    return parts
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
 
-def _fact_selects(where: Sequence[str]) -> list[str]:
-    """The ``describe_sql`` fact ``SELECT``s."""
-    rel, fn = where
-    return [
-        "SELECT 'object' AS section, table_name AS name, table_type AS data_type, "
-        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
-        f"FROM system.information_schema.tables WHERE {rel}",
-        "SELECT 'column', column_name, full_data_type, comment, is_nullable, "
-        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
-        "SELECT 'definition', table_name, NULL, NULL, view_definition, 0 "
-        f"FROM system.information_schema.views WHERE {rel}",
-        "SELECT 'function', routine_name, full_data_type, comment, "
-        "routine_definition, 0 FROM system.information_schema.routines "
-        f"WHERE {fn}",
-        "SELECT 'parameter', parameter_name, full_data_type, comment, "
-        "parameter_default, ordinal_position "
-        f"FROM system.information_schema.parameters WHERE {fn}",
-    ]
+class _FrozenColumn(_Frozen):
+    name: str
+    type: str
+    nullable: Literal["YES", "NO"]
+    comment: str | None
 
 
-def describe_sql(obj: str) -> str:
-    """One ``SELECT`` that gathers the UC metadata of a table, view or function.
+class _FrozenTable(_Frozen):
+    fq_name: str
+    comment: str | None
+    columns: tuple[_FrozenColumn, ...]
 
-    Each row is one fact: ``(section, name, data_type, comment, value)``.
-    """
-    cat, sch, name = (sql_str(p.lower()) for p in _name_parts(obj))
-    rel = f"table_catalog = {cat} AND table_schema = {sch} AND table_name = {name}"
-    fn = (
+
+class _FrozenTables(_Frozen):
+    tables: tuple[_FrozenTable, ...]
+
+
+@functools.cache
+def _frozen_tables() -> dict[str, _FrozenTable]:
+    """The frozen ``contracts/tables.json`` by knowledge name, read once."""
+    path = Path(__file__).resolve().parents[3] / "contracts" / TABLES_CONTRACT
+    frozen = _FrozenTables.model_validate_json(path.read_text(encoding="utf-8"))
+    return {t.fq_name: t for t in frozen.tables}
+
+
+P2Name = tuple[int, str, str]
+"""A P2 object's rank in ``TYPES``, its UC name and its exact knowledge name."""
+_P2_RANKS = {"METRIC_VIEW": 1, "FUNCTION": 2}
+"""Contract revision 3.1, "P2 type": the P2 rank of each UC type ``type_sql``
+returns. Any other UC table type is a TABLE."""
+
+
+def p2_lookup(named: Iterable[P2Name]) -> dict[str, P2Name]:
+    """Contract revision 3, "P2": each UC name in lower case to its first entry,
+    so a table wins a tie. Two names of one rank that differ only in case raise,
+    so neither hides the other (dbx-layer-4 review NIT 2)."""
+    out: dict[str, P2Name] = {}
+    for entry in named:
+        seen = out.setdefault(entry[1].lower(), entry)
+        if seen[0] == entry[0] and seen != entry:
+            raise ValueError(
+                f"knowledge names differ only in case: {seen[2]}, {entry[2]}"
+            )
+    return out
+
+
+@functools.cache
+def _p2_names() -> dict[str, P2Name]:
+    """What N's ``describe_object`` finds: the frozen tables, the ratified
+    metrics and the certified queries."""
+    kb = load_knowledge()
+    ratified = {m.name for m in kb.metric_links if m.status == RATIFIED}
+    named = [(0, uc_table(t), t) for t in _frozen_tables()]
+    named += [(1, f"{METRICS_SCHEMA}.{m}", m) for m in kb.metrics() if m in ratified]
+    named += [(2, t.fq_function, t.function) for t in MIRRORED if t.certified]
+    return p2_lookup(named)
+
+
+def type_sql(uc: str) -> str:
+    """One ``SELECT`` of the object's UC table type, or ``FUNCTION``. It reads
+    no UC comment: P2's text comes from the shared knowledge [revision 3, 3.6]."""
+    physical = ResourceNames.from_env().physical(uc.lower())
+    cat, sch, name = (sql_str(p) for p in physical.split("."))
+    return (
+        "SELECT table_type FROM system.information_schema.tables WHERE "
+        f"table_catalog = {cat} AND table_schema = {sch} AND table_name = {name}\n"
+        "UNION ALL SELECT 'FUNCTION' FROM system.information_schema.routines WHERE "
         f"specific_catalog = {cat} AND specific_schema = {sch} "
         f"AND specific_name = {name}"
     )
-    return (
-        "SELECT section, name, data_type, comment, value FROM (\n  "
-        + "\n  UNION ALL ".join(_fact_selects((rel, fn)))
-        + "\n) AS facts ORDER BY section, ord, name"
-    )
 
 
-def is_foreign_object(obj: str) -> bool:
-    """Whether the object sits in a foreign catalog."""
-    return _name_parts(obj)[0].lower() == ResourceNames.from_env().foreign_catalog
+_NO_ROW: dict[str, Any] = {"comment": None, "warehouse_comment": None}
+_NO_ROW |= {"columns": [], "definition": None}
 
 
-def docs_sql(obj: str) -> str:
-    """One ``SELECT`` of the layer's table docs for a foreign catalog object.
+def _table_row(table: str) -> dict[str, Any]:
+    """Revisions 3, 3.6 and 3.8: the curated description, else the frozen
+    comment, the ``warehouse_metadata.yaml`` comment, and the frozen columns
+    in order with lane A's facts, as N's catalog builds its Table node."""
+    kb = load_knowledge()
+    frozen = _frozen_tables()[table]
+    described = next((d for d in kb.table_descriptions if d.table == table), None)
+    meta = kb.metadata_of(table)
+    columns = []
+    for c in frozen.columns:
+        facts = (described.facts.get(c.name) if described else None) or ColumnFacts()
+        columns.append(
+            {
+                "name": c.name,
+                "data_type": c.type,
+                "not_null": c.nullable == "NO",
+                "description": described.columns.get(c.name) if described else None,
+                "comment": c.comment,
+                "allowed_values": list(facts.allowed_values),
+                "unit": facts.unit,
+                "status": facts.status,
+            }
+        )
+    return {
+        "description": described.description if described else None,
+        "comment": frozen.comment,
+        "warehouse_comment": meta.comment if meta else None,
+        "columns": columns,
+        "definition": None,
+    }
 
-    The docs come through a function that reads them with its owner's rights.
-    Each row is ``(name, comment)``. A row with a null name is the table
-    description.
-    """
-    full = ".".join(p.lower() for p in _name_parts(obj))
-    function = ResourceNames.from_env().physical(TABLE_DOCS_FUNCTION)
-    return (
-        "SELECT column_name AS name, comment "
-        f"FROM {function}({sql_str(full)}) ORDER BY name"
-    )
+
+def p2_description(entry: P2Name, names: ResourceNames) -> dict[str, Any]:
+    """Contract P2 of a found object through the shared ``object_description``
+    (dbx-layer-11 rule 10). A metric's ``definition`` is its shared spec's
+    measure, a certified query's its shared SQL text with its shared inputs
+    [revisions 3, 3.1]. Names are the run's UC names (steps.md "Lane C round 4
+    review")."""
+    rank, uc, name = entry
+    head = {"rank": rank, "name": names.physical(uc)}
+    if rank == 2:
+        query = certified_query(name)
+        [tool] = [t for t in MIRRORED if t.function == name]
+        definition = names.physical(query.text)
+        row = _NO_ROW | head | {"description": query.description}
+        return object_description(uc, row | {"definition": definition}, tool.params)
+    kb = load_knowledge()
+    if rank == 1:
+        measure = load_metric_specs(_SPEC_DATE)[name].measure
+        body = {"description": kb.metrics()[name].description, "definition": measure}
+        row = _NO_ROW | body
+    else:
+        row = _table_row(name)
+    out = object_description(uc, row | head, facts=tags_and_constraints(kb, name))
+    for key in out["constraints"]:
+        if key["references"]:
+            key["references"] = names.physical(uc_table(key["references"]))
+    return out
 
 
 Store = dict[str, list[dict[str, Any]]]
@@ -735,145 +807,6 @@ def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[st
     return result | {"knowledge_keys": knowledge_keys(result)}
 
 
-def describe_result(
-    obj: str,
-    columns: list[str],
-    rows: list[list[Any]],
-    doc_columns: Sequence[str] = (),
-    doc_rows: Sequence[Sequence[Any]] = (),
-) -> dict[str, Any]:
-    """Fold the fact rows of ``describe_sql`` and the doc rows of ``docs_sql``
-    into one description.
-
-    A table or column with no UC comment takes its text from the doc rows, so a
-    foreign catalog table reads like a commented managed table. The object is
-    found when either statement returned a row.
-    """
-    facts = [dict(zip(columns, row, strict=True)) for row in rows]
-    doc_facts = [dict(zip(doc_columns, row, strict=True)) for row in doc_rows]
-    docs = {
-        None if f["name"] is None else str(f["name"]).lower(): f["comment"]
-        for f in doc_facts
-    }
-    out: dict[str, Any] = {
-        "object": obj,
-        "type": None,
-        "comment": None,
-        "tags": {},
-        "columns": [],
-        "constraints": [],
-        "definition": None,
-        "parameters": [],
-    }
-    by_column: dict[str, dict[str, Any]] = {}
-    for f in facts:
-        match f["section"]:
-            case "object":
-                out["type"] = f["data_type"]
-                out["comment"] = f["comment"]
-            case "function":
-                out["type"] = "FUNCTION"
-                out["comment"] = f["comment"]
-                out["returns"] = f["data_type"]
-                out["definition"] = f["value"]
-            case "column":
-                col = {
-                    "name": f["name"],
-                    "type": f["data_type"],
-                    "nullable": f["value"],
-                    "comment": f["comment"],
-                    "tags": {},
-                }
-                by_column[f["name"]] = col
-                out["columns"].append(col)
-            case "table_tag":
-                out["tags"][f["name"]] = f["value"]
-            case "column_tag":
-                column, _, tag = str(f["name"]).partition(".")
-                if column in by_column:
-                    by_column[column]["tags"][tag] = f["value"]
-            case "constraint":
-                out["constraints"].append({"name": f["name"], "type": f["data_type"]})
-            case "definition":
-                out["definition"] = f["value"]
-            case "parameter":
-                out["parameters"].append(
-                    {
-                        "name": f["name"],
-                        "type": f["data_type"],
-                        "default": f["value"],
-                        "comment": f["comment"],
-                    }
-                )
-    out["found"] = bool(facts) or bool(doc_facts)
-    if out["found"] and out["type"] != "FUNCTION":
-        if not out["comment"]:
-            out["comment"] = docs.get(None) or out["comment"]
-        for col in out["columns"]:
-            if not col["comment"]:
-                col["comment"] = docs.get(str(col["name"]).lower()) or col["comment"]
-    return out
-
-
-NO_TAGS = TagsAndConstraints((), (), (), ())
-"""The P2 tags and constraints of a UC object that is no knowledge table or
-metric, such as a certified query's function."""
-
-
-@functools.cache
-def _knowledge_objects() -> dict[str, tuple[str, str]]:
-    """P2's case-free lookup: each knowledge table's and metric's UC name in
-    lower case, to that UC name and the exact knowledge name. Two names that
-    differ only in case raise, so neither hides the other (dbx-layer-4 review
-    NIT 2)."""
-    kb = load_knowledge()
-    named = [(uc_table(t), t) for t in _knowledge_tables(kb)]
-    named += [(f"{METRICS_SCHEMA}.{m}", m) for m in kb.metrics()]
-    out: dict[str, tuple[str, str]] = {}
-    for uc, name in named:
-        if (seen := out.setdefault(uc.lower(), (uc, name))) != (uc, name):
-            raise ValueError(f"knowledge names differ only in case: {seen[1]}, {name}")
-    return out
-
-
-def with_shared_tags(obj: str, out: dict[str, Any]) -> dict[str, Any]:
-    """P2's ``object``, tags and constraints from ``tags_and_constraints``.
-
-    Contract revision 3.1, "P2 tags and constraints", in N's shape: tags as
-    ``{key: value}`` on the object and each column, then the primary key, if
-    any, and each foreign key. ``object`` and each ``references`` are D's UC
-    names through ``uc_table``, in the run's catalogs (steps.md "Lane C round 4
-    review"). Any other UC object gets no tags and no constraints.
-    """
-    names = ResourceNames.from_env()
-    given = names.logical(".".join(_name_parts(obj)).lower())
-    uc, known = _knowledge_objects().get(given, (obj, None))
-    facts = NO_TAGS if known is None else tags_and_constraints(load_knowledge(), known)
-    column_tags: dict[str, dict[str, str]] = {}
-    for t in facts.column_tags:
-        column_tags.setdefault(t.column.lower(), {})[t.key] = t.value
-    primary = {"type": "PRIMARY KEY", "columns": [*facts.primary_key]}
-    keys = [primary | {"references": None}] if facts.primary_key else []
-    keys += [
-        {
-            "type": "FOREIGN KEY",
-            "columns": [f.column],
-            "references": names.physical(uc_table(f.references)),
-        }
-        for f in facts.foreign_keys
-    ]
-    columns = [
-        {**c, "tags": column_tags.get(str(c["name"]).lower(), {})}
-        for c in out["columns"]
-    ]
-    return out | {
-        "object": obj if known is None else names.physical(uc),
-        "tags": {t.key: t.value for t in facts.tags},
-        "columns": columns,
-        "constraints": keys,
-    }
-
-
 class NoJoinPathError(LookupError):
     """No approved join path links the two ends (contract P4, step 3)."""
 
@@ -1060,43 +993,30 @@ class DatabricksTools:
         return handler
 
     def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
-        """Describe a table, view or function from the UC information schema.
-
-        A foreign catalog object holds no UC comments, so a second statement
-        reads its table docs. When that statement fails, for example because
-        the docs function is missing, the result keeps the UC facts and says
-        in ``docs_unavailable`` why the docs are missing.
-        """
-        try:
-            _check_input(tool_input, _UC_DESCRIBE_PARAMS)
-            obj = str(tool_input["object"]).strip()
-            sql = describe_sql(obj)
-        except ToolInputError as exc:
-            return ToolResult(
-                result=None, meta=ToolMeta(platform=Platform.DATABRICKS), error=str(exc)
-            )
+        """Contract P2 in revision 3's shape (dbx-layer-11). The object is found
+        case-free among the knowledge tables, ratified metrics and certified
+        queries. An unknown name is ``found: false`` and runs no SQL. One
+        ``SELECT`` checks that UC holds the object as its P2 type [revision 3.1,
+        "P2 type"]; the rest comes from the shared knowledge."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
-            facts = self._execute(sql, ctx, meta)
+            _check_input(tool_input, _UC_DESCRIBE_PARAMS)
+        except ToolInputError as exc:
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        if not (obj := tool_input["object"].strip(INPUT_WHITESPACE)):
+            return ToolResult(result=None, meta=meta, error="object is required")
+        names = ResourceNames.from_env()
+        entry = _p2_names().get(names.logical(obj.lower()))
+        if entry is None:
+            return ToolResult(object_description(obj, None), meta)
+        try:
+            out = self._execute(type_sql(entry[1]), ctx, meta)
         except self.error_types as exc:
             return ToolResult(result=None, meta=meta, error=str(exc))
-        doc_columns, doc_rows, unavailable = self._docs(obj, ctx, meta)
-        out = describe_result(obj, facts.columns, facts.rows, doc_columns, doc_rows)
-        if out["found"]:
-            out = with_shared_tags(obj, out)
-        return ToolResult({**out, "truncated": meta.truncated, **unavailable}, meta)
-
-    def _docs(
-        self, obj: str, ctx: Context, meta: ToolMeta
-    ) -> tuple[list[str], list[list[Any]], dict[str, str]]:
-        """The table docs of a foreign catalog object, or why they are missing."""
-        if not is_foreign_object(obj):
-            return [], [], {}
-        try:
-            docs = self._execute(docs_sql(obj), ctx, meta)
-        except self.error_types as exc:
-            return [], [], {"docs_unavailable": str(exc)}
-        return docs.columns, docs.rows, {}
+        if entry[0] not in {_P2_RANKS.get(str(r[0]), 0) for r in out.rows}:
+            return ToolResult(object_description(obj, None), meta)
+        result = p2_description(entry, names) | {"truncated": meta.truncated}
+        return ToolResult(result, meta)
 
     def uc_get_context(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
         """Contract P1 from D's store in one statement, in N's ``get_context``
@@ -1200,7 +1120,6 @@ def tool_handler(name: str) -> Handler:
 
 
 __all__ = [
-    "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
     "UC_JOIN_PATH",
@@ -1217,12 +1136,12 @@ __all__ = [
     "approved_paths",
     "choose_paths",
     "configure",
-    "describe_result",
-    "is_foreign_object",
     "join_paths_sql",
     "known_role",
     "metric_input",
     "metric_sql",
+    "p2_description",
+    "p2_lookup",
     "ratified_dimensions",
     "tool_handler",
 ]

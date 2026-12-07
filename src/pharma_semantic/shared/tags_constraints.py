@@ -9,7 +9,9 @@ primary and foreign keys, on Databricks tables only. Names are knowledge names.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any, Protocol
 
 from .knowledge import KnowledgeBase, Policy, restricts_table, split_column
 from .manifest import DATABRICKS_PREFIX
@@ -216,18 +218,108 @@ def tags_and_constraints(kb: KnowledgeBase, name: str) -> TagsAndConstraints:
     )
 
 
+TYPES = ("TABLE", "METRIC", "CERTIFIED_QUERY")
+"""P2's object type for each ``rank`` of a described row."""
+FACTS = ("allowed_values", "unit", "status")
+"""Lane A's column facts, each given only when the shared knowledge declares it."""
+NO_TAGS = TagsAndConstraints((), (), (), ())
+"""A certified query's tags and constraints: it is no table or metric."""
+
+
+class DescribeInput(Protocol):
+    """A certified query's input in the shared input schema."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def type(self) -> str: ...
+    @property
+    def required(self) -> bool: ...
+
+
+def _column(col: Mapping[str, Any], facts: TagsAndConstraints) -> dict[str, Any]:
+    tags = {t.key: t.value for t in facts.column_tags if t.column == col["name"]}
+    return {
+        "name": col["name"],
+        "type": col["data_type"],
+        "nullable": "NO" if col["not_null"] else "YES",
+        "comment": col["description"] or col["comment"],
+        "tags": tags,
+    } | {k: col[k] for k in FACTS if col[k]}
+
+
+def constraints(facts: TagsAndConstraints) -> list[dict[str, Any]]:
+    """The primary key, if any, then each foreign key in the shared order."""
+    primary = {"type": "PRIMARY KEY", "columns": [*facts.primary_key]}
+    keys = [primary | {"references": None}] if facts.primary_key else []
+    return keys + [
+        {"type": "FOREIGN KEY", "columns": [f.column], "references": f.references}
+        for f in facts.foreign_keys
+    ]
+
+
+def object_description(
+    obj: str,
+    row: Mapping[str, Any] | None,
+    inputs: Sequence[DescribeInput] = (),
+    facts: TagsAndConstraints = NO_TAGS,
+) -> dict[str, Any]:
+    """Contract revision 3, "P2": the description of ``row``, the first match
+    for ``obj``, or a result with ``found`` false when nothing matched. Both
+    arms call it (dbx-layer-11 rule 10). ``row`` holds ``rank``, ``name``,
+    ``description``, ``comment``, ``warehouse_comment``, ``columns`` and
+    ``definition``. ``inputs`` are a certified query's inputs in the shared
+    input schema, and ``facts`` the object's shared tags and constraints."""
+    out: dict[str, Any] = {
+        "object": obj,
+        "type": None,
+        "comment": None,
+        "warehouse_comment": None,
+        "tags": {},
+        "columns": [],
+        "constraints": [],
+        "definition": None,
+        "parameters": [],
+        "found": row is not None,
+        "truncated": False,
+    }
+    if row is None:
+        return out
+    comment = row["description"] or row["comment"]
+    frozen = row["warehouse_comment"]
+    return out | {
+        "object": row["name"],
+        "type": TYPES[row["rank"]],
+        "comment": comment,
+        "warehouse_comment": frozen if frozen != comment else None,
+        "tags": {t.key: t.value for t in facts.tags},
+        "columns": [_column(c, facts) for c in row["columns"]],
+        "constraints": constraints(facts),
+        "definition": row["definition"],
+        "parameters": [
+            {"name": i.name, "type": i.type, "required": i.required} for i in inputs
+        ],
+    }
+
+
 __all__ = [
     "CERTIFICATION_TAG",
     "CERTIFIED",
     "DEPRECATED",
+    "FACTS",
     "JOIN_PATH_KEYS",
+    "NO_TAGS",
     "POLICY_TAG_PREFIX",
+    "TYPES",
     "ColumnTag",
+    "DescribeInput",
     "ForeignKey",
     "JoinPathKey",
     "Tag",
     "TagsAndConstraints",
     "UnknownNameError",
+    "constraints",
+    "object_description",
     "policy_tag_key",
     "table_policies",
     "tags_and_constraints",
