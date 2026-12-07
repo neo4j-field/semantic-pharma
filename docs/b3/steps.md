@@ -1104,3 +1104,13 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - It named the Docker test file in a pytest `--ignore` flag. Nothing ran, so it is logged only.
     - The rule 27 transcript must hold `to_dict()`, which arms-wire rule 13 already requires.
   - The lane C reviewer rechecks `903f3121..103dcdf9`, and the driver checks rule 29's diff itself.
+- **Merged `neo-layer-9` `d387b921` into b3 as `adb6689b`:**
+  - Lane C reviewer round 2: FINDINGS, MUST 0. SHOULD R2-1 was fixed by rule 31. NIT R2-1 was ruled by rule 32, and NIT R2-2 by rule 33. seq gave AGREE on 103dcdf9 and on rule 29.
+  - CI 47754492027 passed Tests 0 to 4. Checks failed only the waived line budget.
+  - On the merged tip: the touched tests gave 748 passed and 6 xfailed. These are the five warehouse P7 pair sets and P1's description case, which arms-wire owns.
+  - The Docker tests (`-m docker`) gave 12 passed, and `docker ps` was empty before and after.
+  - Full mypy is clean on 412 files, and ruff is clean.
+  - **Later:**
+    - The bench-name case for `test_the_auditor_passes_a_warehouse_p7_call` (seq nit).
+    - Rule 33: a failed warehouse statement's error text reaches the model, and it is an R3 item.
+    - Rule 24's items.
