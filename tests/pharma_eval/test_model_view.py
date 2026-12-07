@@ -20,7 +20,7 @@ from pharma_eval.agent.config import Principal, load_arms_config
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Arm, Role
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.shared.knowledge import load_knowledge
@@ -107,6 +107,16 @@ def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) ->
     assert seen["sql"] == N_REFERENCE_SHOWN
     assert "shown" not in seen
     assert sent_sql[1] not in block["content"]
+
+
+def test_n_warehouse_refuses_a_write_before_the_backend(
+    backend: FakeSqlBackend,
+) -> None:
+    """Review S1 (a): N's warehouse runs the same read-only guard as D."""
+    runner = arm_adapters.neo_warehouse(backend).runner
+    with pytest.raises(SqlExecutionError):
+        runner.execute("DELETE FROM x", PRINCIPAL, 1, 1)
+    assert backend.calls == []
 
 
 def test_model_view_is_to_dict_less_shown_on_every_arm_tool(
