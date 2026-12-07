@@ -980,3 +980,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - N's P7 returns a warehouse set's metadata, while D returns rows. New branch `neo-layer-9` makes N return rows.
   - The P2, P3 and P4 descriptions are now in the contract. `arms-wire` gains rule 10, removing the "Served by" suffix, and rule 11, the `uc_describe_object` rename.
   - The 655-line diff is accepted, and lane E's stop line is now 900.
+- **seq's leak-check script:** The script is written and passes its 8 offline tests. It is in scratch, not git, with sha256 `b7c750b0…`. A dry run on b3 `4401a637` gives 17 hits, which seq rules on at R3 on the checked tip. Builders see only counts.
+  - F1, MUST: D's snapshot does not cover `sql/`. This is `dbx-layer-10` rule 1. The R3 check waits for it, and pre-registration 3 records the script's hash and its group D output.
+  - F2: N's export changes only at the R4 reset. R3 checks the offline load plan, and the M8 rerun checks the export.
+  - F3 and F4 are notes. K's hash moved as `b52f2a61` expects. G's prompt is checked once `arms-wire` lands.
