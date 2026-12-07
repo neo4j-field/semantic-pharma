@@ -27,7 +27,8 @@ that package cuts lines.
   fails when its count rises and ends over its budget. The WARN_ONLY budgets
   only warn, under "line budgets (warning)", and never fail. When the branch adds
   source lines, the lines it adds may hold at most TEST_RATIO test lines per
-  source line.
+  source line. Source lines count gross; test lines count each file's net
+  added lines, floored at zero (kit ruling, b3 bba4f7b2, with seq's review).
 - Tests: with no flag, or with --no-pytest, pytest does not run here. The
   CI test shards run the full suite on the pushed tip. --full runs it here.
 - Scope fence, on op/b3-<name> branches only: every changed path must be in
@@ -226,19 +227,23 @@ def budget_failures(
 
 
 def added_lines(root: Path, base: str) -> tuple[int, int]:
-    """Python source and test lines the branch adds.
+    """Python source lines the branch adds, and test lines it adds net per file.
 
     Python under scripts/ counts as source (kit fix, coordinator ruling
     2026-12-07), so a script with its tests in tests/scripts/ gets a ratio.
+    Test lines count net per file, floored at zero, so a test refold adds none;
+    source lines count gross, so a source refold still sets a cap (kit ruling,
+    b3 bba4f7b2, with seq's review).
     """
     paths = ("src", "tests", "scripts")
     out = git(root, "diff", "--numstat", "--no-renames", base, "HEAD", "--", *paths)
     added = {"src": 0, "tests": 0}
     for line in out.splitlines():
-        plus, _, path = line.split("\t")
+        plus, minus, path = line.split("\t")
         script = path.startswith("scripts/") and path.endswith(".py")
         if plus != "-" and (key := package(path) or (script and ("", "src"))):
-            added[key[1]] += int(plus)
+            removed = int(minus) if key[1] == "tests" else 0
+            added[key[1]] += max(0, int(plus) - removed)
     return added["src"], added["tests"]
 
 
