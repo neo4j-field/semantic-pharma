@@ -112,8 +112,8 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 |---|---|---|
 | R0, decide | The user answers the open questions, and seq reviews this design | Complete. seq gave AGREE at `6390ae0a` |
 | R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | Complete |
-| R2, build | Lanes A to E merge with tests first, each reviewed. The item parity list is empty | In progress |
-| R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | Pending |
+| R2, build | Lanes A to E merge with tests first, each reviewed. The item parity list is empty | Complete at `b56d06b1` |
+| R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | In progress: `redesign-budget-2`, `dry-run-n`, `r5-inputs` and `arm-pins` |
 | R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Pending |
 | R5, smoke | One dev pass on all five arms shows every tool works. It records tool errors only, and no pool question runs | Pending |
 | R6, pre-register | Pre-registration 3 is READY. The plan files, cap and guard patch are set, G's subset is drawn, the dry run passes, and `b3-batch` is tagged | Pending |
@@ -137,18 +137,18 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [x] seq agrees with the contract: AGREE at `1b36dbd7`, with N2 for lane E's brief. The briefs are `redesign-common.md`, `redesign-budget.md`, `knowledge-gaps.md`, `dbx-layer.md`, `neo-layer.md`, `genie-arm.md`, `arms.md` and `lane-review.md` in `docs/b3/briefs/`.
 
 **R2, budget**
-- [ ] `op/b3-redesign-budget` raises the `semantic` source budget from 11858 to 13300, and merges before any lane. The source is exactly at its budget today, so every lane would fail the fast check without it.
+- [x] `op/b3-redesign-budget` raises the `semantic` source budget from 11858 to 13300, and merges before any lane. The source is exactly at its budget today, so every lane would fail the fast check without it.
 
 **R2, build**
 - [x] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item. Merged as `dd4a742c` after review and recheck.
 - [x] Lane B: D has the metric tool, the join path tool, richer `uc_describe` and the certified query functions. D has no Genie. The last branch, `dbx-layer-11`, merged as `2ea2d0c1` after review, seq's check and the Docker tests. `dbx-layer-10` added the S4 dropped items to the compile report.
 - [x] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`. Merged in six rounds, the last as `3388a554`, after review. `neo-layer-7` moves N's P1 row shaping into `shared/` for D's P1. It serves lane B. `neo-layer-9` (P7 parity, the model-facing `shown` text, and the term map under the run's names) merged as `adb6689b` after two reviews, seq's check and the Docker tests.
 - [x] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures. Merged as `0dc66b45`. The dropped-item list reaches the compile report in lane B round 2.
-- [ ] Lane E: `arms.yaml` and the agent wiring for every arm. The cross-layer tests pass on every mirrored pair.
-- [ ] Every lane: tests first, a reviewer pass, and its fixes merged.
+- [x] Lane E: `arms.yaml` and the agent wiring for every arm. The cross-layer tests pass on every mirrored pair. `arms-wire` merged as `2410d814` and `arms-wire-2` as `b56d06b1`, each after review and a fix check.
+- [x] Every lane: tests first, a reviewer pass, and its fixes merged.
 
 **R3, integrate**
-- [ ] `arms.yaml` defines W, K, D, N and G, and arm T is gone.
+- [x] `arms.yaml` defines W, K, D, N and G, and arm T is gone. Done in `arms-wire`.
 - [ ] The item parity test, the mirror check and the cross-layer tests pass.
 - [ ] seq's leak check runs once on the compiled D layer, N's export, K's text and the Genie space content. Any leak is handled by Decision 10.
 - [ ] Lane E adds `B3_ARM_PINS` for W, K, D, N and G, in the same shape as the B2 pin test: each system prompt's sha256 and each `arms.yaml` entry's sha256. A prompt change after R3 then fails CI. An R4 or R5 fix updates the pins in the open, which triggers the M8 rerun [seq 3.9 S1].

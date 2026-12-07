@@ -1195,3 +1195,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - CI at `a58704d1` passed Tests 0 to 4; Checks failed only on the waived test ratio.
   - No Neo4j layer source changed, so there was no Docker run.
   - All R2 code branches are now merged. Next come `dry-run-n`, `r5-inputs` and the line-budget branch, all in R3.
+- **R3 started, 2026-12-07:**
+  - Four branches now run in parallel: `redesign-budget-2` with the budget builder, `dry-run-n` with lane E's builder, `r5-inputs` with lane C's builder, and `arm-pins` with lane A's builder.
+  - `arm-pins` moved from lane E to lane A, because lane E is on `dry-run-n`.
+  - The plan's R2 rows are ticked.
