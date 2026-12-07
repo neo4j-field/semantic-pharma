@@ -1257,3 +1257,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The bug:** `via_material` could come from a different tied row than `example_path`. That is a wrong-answer bug, not only noise.
   - **Order:** It merges before seq's R3 leak check and before the user applies the R4 patches. If R3 has run by then, seq reruns its M8 on the new tip.
   - **R5:** P5 and P6 compare full rows after the merge. The stable-column compare is kept only as a fallback, stated in pre-registration 3.
+- **R4 branches, 2026-12-07:**
+  - **r4-fresh-genie, branch 1:** Pushed at efabb874, 382 changed lines. Mutants 1 to 5 were killed. The fast-check kit fix is on this branch. The only failure is the scope fence, because the kit files were not in the brief. The brief paths are now updated.
+  - **r4-dbx-only:** Local tip 68a472a2, 622 changed lines. All 8 mutants were killed, including seq's three. It fails the line budgets:
+    - infra src would go from 7788 to 7866 against a budget of 7800;
+    - infra tests would go from 11619 to 11695, and they were already over.
+  - **Driver ruling:** Cut to fit the budgets. Raising the infra budgets is the user's call, and the overnight ruling raised only `semantic`. If cutting would drop a rule's test, the builder stops and the question goes to `future-operator-questions.md`.
+  - **Merge order flips:** r4-fresh-genie merges first, then r4-dbx-only, then r4-genie-learning and certified-tiebreak. The patches go on after all of them.
