@@ -169,6 +169,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
 - [ ] At least one P3 equality call filters on a dimension whose declared expression is not a raw column, such as a quarter [seq, revision 3.4 check].
 - [ ] P1 equality runs live under each principal in `principals.yaml`: one D P1 call and one N P1 call per principal. Each pair compares the whole result value for value after `ResourceNames`, not only the key sets. A difference is a Decision 9 tool error. Only a live read finds a bad load or a role with no grant on the new reference tables. It costs warehouse time only [seq M2, "D's P1 stop"].
+- [ ] The equality calls run each P7 warehouse-set call under each of the four principals. Each also runs N's SELECT directly as the principal, as a third result. On a difference, the principal's rights govern: D is fixed to refuse, and N is never widened [contract 3.8, seq M3 and S2].
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**
@@ -176,6 +177,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] It pins by hash: the pool `e97d495f`, the scorer `61b00c95`, `extract.py` `fb50d78a`, the fact prompts `690f8ff8`, the Sonnet harness and the score columns [M6].
 - [ ] It discloses that the layers and K changed after the pool froze, by builders without pool access; that the pool was aimed using W's dev misses; that 2.3 was superseded before any pool run; and that D is not B2's D.
 - [ ] It fixes the leak rule of Decision 10 before the check runs.
+- [ ] It cites contract 3.8's P7 rights rule: on a P7 difference, the principal's rights govern, D is fixed to refuse, and N is never widened [seq M3].
 - [ ] It records the sha256 of seq's leak-check script and of its group D output [seq F1].
 - [ ] A script checks that every pool question's as-of date equals the data manifest's date and prints only the result, so K's prompt holds one date [lane A review S1].
 - [ ] Any checked artifact that changed after R3 is checked again by the same script [M8]. Pre-registration 3 records each checked artifact's hash, and each equals its frozen snapshot.

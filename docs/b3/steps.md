@@ -985,3 +985,20 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - F2: N's export changes only at the R4 reset. R3 checks the offline load plan, and the M8 rerun checks the export.
   - F3 and F4 are notes. K's hash moved as `b52f2a61` expects. G's prompt is checked once `arms-wire` lands.
 - **Merge of `dbx-layer-9b` at `f10c6b06`, as `4c631dc9`:** Lane B's review said AGREE, with 15 of 18 mutants caught. After the merge, the touched tests passed 358, the snapshot pin test passed 16, and full mypy was clean on 405 files. The review's SHOULD 1 and NIT 1 are test-only fixes, and they go to `dbx-layer-11` rule 12. NIT 2, about which function the commit cites as precedent for owner's rights, goes to Later. `dbx-layer-10` now merges b3 in and recompiles, per its rule 7.
+- **seq on revision 3.8: AGREE.** The review file is in scratch, sha256 `b510e68b…`. Its items are folded into the contract, the plan and the briefs:
+  - P7 M1, M2 and S1: N runs D's SELECT text, built by shared code, and one shared function normalises the inputs. These are in `neo-layer-9` rules 1 to 4.
+  - P7 M3: The principal's rights govern any P7 difference. This is in contract 3.8, the R5 checklist and the R6 checklist.
+  - P7 S2: R5 adds a third result, N's SELECT run directly as the principal.
+  - The P2 and P4 texts are revised as seq suggested.
+  - The rename's scorers accept the old name for B2 records [S3].
+  - seq accepted the `9b` merge. Its C1 caller-function list goes to `dbx-layer-11` rule 12.
+  `neo-layer-9`, `dbx-layer-11` and lane E's descriptions may build now.
+- **seq confirms the 3.8 fold-in at `83c42720`:** `neo-layer-9` may build. The contract line before R5 is enough for M3, and pre-registration 3 cites it by commit hash. seq's M1 nit, allowing only the key-binding swap, is added to `neo-layer-9` rule 1.
+- **`dbx-layer-10` report, `54809c47`:** The S5 snapshot covers the reference load and every tools function body. The snapshot is now `7fa662bc…`. The S4 compile report lists 33 items that Genie drops. None of the 49 Genie-era gaps is open, and item parity passes 195. CI test shards are green, and only the waived checks fail. The branch is with lane B's reviewer. `semantic/databricks/README.md` line 149, which says the snapshot has three parts, goes to Later.
+- **`neo-layer-9` stop, before any code:** The shared builder needs D's join edges and three helpers from `common.py`. D's branch also reads the set name from the function. Rulings in `neo-layer-9` rules 11 to 14:
+  - `joins.py` and `common.py` join the paths, and the edge data moves to shared.
+  - The builder takes both the set-name and key expressions. The test allows only those two swaps.
+  - D's `uc_get_reference` gets its own handler. It gives N's unknown-set error and binds its inputs as named parameters, as contract 3.1 says.
+  - The stop line is 700, with moves counted.
+- **seq AGREE on `neo-layer-9` rules 11 to 13 and `dbx-layer-10`'s F1 fix:** seq asked for three offline checks, added as `neo-layer-9` rules 15 to 17: a typed STRING NULL key, one shared set list, and the same envelope with no SQL on N. The envelope check is also lane E rule 11. Before `dbx-layer-10` merges, seq wants one more test: a one-byte change in a reference-load file, and separately in a tools function including `context_store`, must move the snapshot. That test goes to lane B's reviewer.
+- **`dbx-layer-10` review, DISAGREE on one test-only MUST:** The review is `dbx-layer-10-review.md`, sha256 `60575f33…`. The code is right: every one-byte change the reviewer tried moves the snapshot. But four `sql_parts` mutants pass every behavior test. MUST 1 asks for tests on the `context_store` body and on a reference-load file, which is seq's merge condition. It also asks for a per-section check against an independent hash. SHOULD 1: a stale git-ignored `deploy_plan.json` must raise an error. NIT 1 asks for a BENCH-names compile with 33 dropped items. Rule 2's "physical space" means the logical GenieBuild space, as lane D's SHOULD 1 describes, so the builder's choice stands. The fixes went back to the builder.
