@@ -99,6 +99,7 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         "Mirrors trace_supply_exposure.",
         # A certified query's name inside a longer literal is not its row.
         "'Use trace_supply_exposure first.'",
+        "-- Mirrors 'trace_supply_exposure'.",
     ):
         assert _findings(text), text
     for text in (

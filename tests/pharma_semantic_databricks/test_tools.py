@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import json
 import re
@@ -38,7 +37,6 @@ from pharma_semantic.shared.tool_contract import (
     TIMEOUT_S,
     TUNED_D_TOOLS,
     Platform,
-    ToolResult,
 )
 
 ARMS = Path(__file__).resolve().parents[2] / "eval" / "config" / "arms.yaml"
@@ -224,14 +222,6 @@ def _domain_objects(domain: dict[str, Any]) -> list[str]:
     return [*domain["tables"], *domain["metric_views"]]
 
 
-def _context(uc: UcExecutor, objects: list[str]) -> ToolResult:
-    uc.calls.clear()
-    out = tools.configure(uc).handlers()["uc_get_context"]({"objects": objects}, Ctx())
-    tools._configured = None
-    assert out.error is None, out.error
-    return out
-
-
 def _arm_d_tools(arm: str = "D") -> dict[str, str | None]:
     arms = yaml.safe_load(ARMS.read_text())["arms"][arm]["tools"]
     return {t["name"]: t.get("mirrors") for t in arms if t["name"] != "genie_ask"}
@@ -346,13 +336,11 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
         ("uc_describe", {"object": "core.account"}, ""),
         ("uc_describe", {"object": "a.b.c; DROP TABLE x"}, ""),
-        ("uc_get_context", {"objects": []}, "1 to 8"),
-        ("uc_get_context", {"objects": [ACCOUNT] * 9}, "1 to 8"),
-        ("uc_get_context", {"objects": [ACCOUNT, "core.account"]}, "full name"),
-        ("uc_get_context", {"objects": ["a.b.c; DROP TABLE x"]}, "full name"),
-        ("uc_get_context", {"objects": ACCOUNT}, "list of strings"),
-        ("uc_get_context", {"objects": [1]}, "list of strings"),
-        ("uc_get_context", {"objects": [ACCOUNT]}, "domain tags"),
+        ("uc_get_context", {"role": "R"}, "question is required"),
+        ("uc_get_context", {"question": "", "role": "R"}, "question is required"),
+        ("uc_get_context", {"question": "Q"}, "role is required"),
+        ("uc_get_context", {"question": "Q", "role": "R", "focus": "F"}, "strings"),
+        ("uc_get_context", {"objects": [ACCOUNT]}, "unknown input fields: objects"),
     ],
 )
 def test_bad_input_returns_an_error_without_sql(
@@ -592,66 +580,6 @@ def test_factory_rejects_unknown_names() -> None:
         tools.tool_handler("genie_ask")
 
 
-def test_uc_get_context_describes_each_object_in_one_select(
-    uc: UcExecutor, compiled: Path
-) -> None:
-    out = _context(uc, [TERRITORY, BOM, ACCOUNT])
-    assert len(uc.calls) == 2
-    assert uc.calls[1] == tools.docs_sql(BOM)
-    for sql in uc.calls:
-        check_read_only(sql)
-    assert [s.principal for s in out.meta.sql] == ["sp-supply-planner"] * 2
-    assert out.result["truncated"] is False
-    objects = out.result["objects"]
-    assert [o["object"] for o in objects] == [TERRITORY, BOM, ACCOUNT]
-    meta = json.loads((compiled / "uc_metadata.json").read_text())
-    comments = {t["uc_name"]: t["comment"] for t in meta["tables"]}
-    assert [o["comment"] for o in objects] == [comments[o["object"]] for o in objects]
-    assert objects[2]["constraints"] == [{"name": "account_pk", "type": "PRIMARY KEY"}]
-    assert objects[2]["tags"][CERTIFICATION_TAG] == meta["certification"][ACCOUNT]
-
-
-def test_uc_get_context_lists_fk_joins_between_the_objects(uc: UcExecutor) -> None:
-    out = _context(uc, [PRESCRIBER, ACCOUNT, PRODUCT])
-    assert out.result["joins"] == (f"{PRESCRIBER}.account_id = {ACCOUNT}.account_id",)
-    assert _context(uc, [PRODUCT, ACCOUNT]).result["joins"] == ()
-
-
-def test_uc_get_context_lists_metric_views_of_the_object_domains(
-    uc: UcExecutor, compiled: Path
-) -> None:
-    meta = json.loads((compiled / "uc_metadata.json").read_text())
-    assert tools.configure(uc).domain_tags == {d["tag_key"] for d in meta["domains"]}
-    tools._configured = None
-    objects = [ACCOUNT, IC_ATTAINMENT]
-    domains = [d for d in meta["domains"] if set(_domain_objects(d)) & set(objects)]
-    names = {v for d in domains for v in d["metric_views"]} - {IC_ATTAINMENT}
-    days_of_supply = f"{METRICS_SCHEMA}.days_of_supply"
-    assert meta["certification"][days_of_supply] == meta["certification"][ACCOUNT]
-    assert names and days_of_supply not in names
-    comments = {
-        f"{METRICS_SCHEMA}.{p.stem}": yaml.safe_load(p.read_text())["comment"]
-        for p in (compiled / "metric_views").glob("*.yaml")
-    }
-    expected = tuple({"name": n, "comment": comments[n]} for n in sorted(names))
-    assert _context(uc, objects).result["metric_views"] == expected
-
-
-def test_uc_get_context_adds_no_knowledge(uc: UcExecutor) -> None:
-    held: list[list[Any]] = [
-        uc.con.execute(f"FROM uc.{t}").fetchall() for t in UC_SCHEMA
-    ]
-    known = {v for rows in [*held, *uc.docs.values()] for r in rows for v in r}
-    known |= {".".join(r[:3]) for r in held[0]}
-    objects = [PRESCRIBER, ACCOUNT, TERRITORY, BOM, IC_ATTAINMENT]
-    result = _context(uc, objects).result
-    assert result["joins"]
-    for edge in result["joins"]:
-        assert set(edge.split(" = ")) <= {".".join(r[3:7]) for r in held[-1]}, edge
-    rest = {k: v for k, v in result.items() if k != "joins"}
-    assert set(_strings(rest)) - known - set(objects) - set(UC_VALUES) == set()
-
-
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -671,14 +599,3 @@ def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
     assert tuned.tools == (*base.tools, extra)
     line = f"- uc_get_context: {ARM_D_FIXED_TOOL_SCHEMAS['uc_get_context'].description}"
     assert line in system_prompt("databricks_tuned")
-
-
-def test_uc_context_is_a_frozen_dataclass() -> None:
-    fields = [f.name for f in dataclasses.fields(tools.UcContext)]
-    assert fields == ["objects", "joins", "metric_views", "truncated"]
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        tools.UcContext((), (), (), False).joins = ()  # type: ignore[misc]
-    capped = FakeExecutor(Rows(["obj"], [], truncated=True))
-    tagged = tools.DatabricksTools(capped, (), frozenset({"pharma_demo_core"}))
-    out = tagged.uc_get_context({"objects": [ACCOUNT]}, Ctx())
-    assert out.result["truncated"] is True
