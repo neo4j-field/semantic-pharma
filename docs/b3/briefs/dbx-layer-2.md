@@ -10,6 +10,14 @@ Round 2 also serves the join paths `Prescription to TherapeuticMarket` and `Supp
 
 Round 2 gives each P1 item the knowledge key in the list on the "P1 key list" line in `docs/b3/steps.md`, the same list lane C builds, and the sorted `knowledge_keys` list.
 
+Round 2 also builds to revisions 3.3 and 3.4 and these rulings in `docs/b3/steps.md`:
+- P3, P5 and P6 run as the run's principal, never as the `role` argument, with a test. P3's columns follow 3.3's order. P3 binds every value as a STRING parameter, with a number's text from `json.dumps`, and filters on the metric view's dimension.
+- The "P1 key list" line, and the "Platform text" line: the platforms' descriptions pass the same ResourceNames mapping as their physical names.
+- The p2-shared recheck NIT: a test that the knowledge table set equals the manifest's tables.
+- D's P2 calls `tags_and_constraints` with the exact knowledge name, after its case-free lookup.
+
+`tests/pharma_semantic_databricks/conftest.py` is also in lane C's paths, for `PlanGraph` answers only. Change it only if a D test needs it, and say so in the report.
+
 This file exists because the fast check's scope fence reads the brief named after the branch.
 
 ## Paths
@@ -40,4 +48,6 @@ semantic/databricks/snapshot.json
 semantic/databricks/uc_metadata.json
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_eval/test_supply_demo_fence.py
+tests/pharma_semantic_databricks/
+tests/pharma_semantic_shared/
 ```

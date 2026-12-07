@@ -23,6 +23,8 @@ semantic/neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py
 tests/pharma_semantic_databricks/conftest.py
+tests/pharma_semantic_databricks/test_certified.py
+tests/pharma_semantic_neo4j/test_arm_neutral_text.py
 tests/pharma_eval/test_supply_demo_fence.py
 ```
 
