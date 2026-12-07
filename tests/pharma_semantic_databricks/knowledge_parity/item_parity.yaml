@@ -23,16 +23,6 @@ main_text:
 # Items a layer does not carry yet but could: an fnmatch pattern and a platform.
 # A pair that matches no missing item fails, so a fix removes its pairs.
 # dbx-layer-8 closed the two join_paths gaps: ref.join_paths holds every path.
-open_gaps:
-  # Each table below has a curated description, so P1's shaping drops its
-  # warehouse comment on both arms. N serves the comment through P2's
-  # warehouse_comment. D's P2 has none yet (dbx-layer-10), and d_hay leaves out
-  # ref.catalog_tables, which D's agent reads only through P1.
-  # account: curated description; D's P2 has no warehouse_comment yet.
-  - {pattern: "warehouse_metadata:pharma_demo.core.account", platform: databricks}
-  # call_act: curated description; D's P2 has no warehouse_comment yet.
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_act", platform: databricks}
-  # call_plan: curated description; D's P2 has no warehouse_comment yet.
-  - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: databricks}
-  # territory: curated description; D's P2 has no warehouse_comment yet.
-  - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: databricks}
+# dbx-layer-11 closed the four warehouse_metadata gaps: D's P2 serves
+# warehouse_comment, and d_hay reads it.
+open_gaps: []
