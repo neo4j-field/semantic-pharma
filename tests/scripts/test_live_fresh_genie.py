@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
 NEW_ID = "01f1new0space0id"
 OLD_ID = "01f1old0space0id"
-PARENT = "/Workspace/Shared/b3"
+PARENT = "/Workspace/Users/svc/b3"
 SERIALIZED = json.dumps({"instructions": {"sql_functions": []}, "version": 2})
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 OTHER = GenieSpace(space_id=OLD_ID, title=DEFAULT_NAMES.genie_title, parent_path=PARENT)
@@ -42,6 +42,7 @@ SCIM = ["groups.list"] * len(BENCHMARK_ROLES) + ["service_principals.list"] * le
 POST_CREATE = "space exists and the env file holds its id"
 Env = dict[str, str | None]
 Run = tuple[object, list[str], Path]
+Found = tuple[int, int]
 Runner = Callable[..., Run]
 
 
@@ -49,25 +50,29 @@ def _space(parent: str) -> GenieSpace:
     return GenieSpace(space_id=OLD_ID, title=TITLE, parent_path=parent)
 
 
-def _entry(name: str | None, level: object, kind: str) -> iam.AccessControlResponse:
-    permission = iam.Permission(permission_level=PermissionLevel(level))
+def _entry(
+    name: str | None, level: object, kind: str, inherited: bool = False
+) -> iam.AccessControlResponse:
+    permission = iam.Permission(inherited, permission_level=PermissionLevel(level))
     return iam.AccessControlResponse(all_permissions=[permission], **{kind: name})
 
 
 class Scim:
     """Fake SCIM groups or service principals: Workspace.parents maps a name to
-    its groups. A list finds Workspace.found records of one type for both."""
+    its groups, and a list finds ``found`` records."""
 
     def __init__(self, ws: "Workspace", api: str) -> None:
-        self.ws, self.api = ws, api
+        self.ws, self.api, self.found = ws, api, 1
 
-    def list(self, filter: str, attributes: str) -> list[iam.ServicePrincipal]:
+    def list(self, filter: str, attributes: str) -> list[object]:
         self.ws.calls.append(f"{self.api}.list")
         name = filter.split('"')[1]
         up = [iam.ComplexValue(value=g) for g in self.ws.parents.get(name, [])]
+        if self.api == "groups":
+            return [iam.Group(display_name=name, groups=up)] * self.found
         app = f"app-{name}"
         found = iam.ServicePrincipal(application_id=app, display_name=name, groups=up)
-        return [found] * self.ws.found
+        return [found] * self.found
 
     def get(self, id: str) -> iam.Group:
         self.ws.calls.append("groups.get")
@@ -88,7 +93,7 @@ class Workspace:
         self.granted: list[tuple[str | None, PermissionLevel | None]] = []
         self.acl = [_entry("operator@x", "CAN_MANAGE", "user_name")]
         self.parents: dict[str, list[str]] = {}
-        self.found, self.reads = 1, [READ, READ]
+        self.reads = [READ, READ]
 
     def list_spaces(self, page_token: str | None = None) -> GenieListSpacesResponse:
         self.calls.append("list_spaces")
@@ -179,7 +184,8 @@ def run(script: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ({"PHARMA_ENV_FILE": None}, [], "must name launch.LIVE_ENV_FILE"),
         ({"PHARMA_ENV_FILE": "/nonexistent/b3-live.env"}, [], "must name launch.LIVE"),
         ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, [], "the shared warehouse"),
-        ({}, ["/Shared/b3"], "already exists"),
+        ({}, ["/Users/svc/b3"], "already exists"),
+        ({"GENIE_PARENT_PATH": "/Shared/b3"}, [], "under /Workspace/Shared"),
         ({"GENIE_PARENT_PATH": ""}, ["/Users/x"], "already exists"),
         ({"PHARMA_GENIE_SPACE_TITLE": TITLE}, [], "benchmark Genie space's title"),
     ],
@@ -228,6 +234,7 @@ def test_create_grant_id_hidden_hash_printed(
     printed and no tracked file changed."""
     before = script.guard.git("status", "--porcelain")
     ws = Workspace([_space("/Users/x"), OTHER])
+    ws.acl.append(_entry("admins", "CAN_MANAGE", "group_name"))
     code, _, env_file = run(ws)
     assert (code, script.TITLE) == (0, TITLE)
     writes = ["create_space", "permissions.update"]
@@ -241,8 +248,9 @@ def test_create_grant_id_hidden_hash_printed(
     digest = hashlib.sha256(SERIALIZED.encode()).hexdigest()
     live = script.genie_baseline.space_sha256(READ)
     lines = [f"serialized space sha256 {digest}", f"live space sha256 {live}"]
-    lines += ["operator@x: CAN_MANAGE", f"{ROLE}: CAN_RUN"]
+    lines += ["a user: CAN_MANAGE", "admins: CAN_MANAGE", f"{ROLE}: CAN_RUN"]
     assert set(lines) <= set(printed.splitlines())
+    assert "@" not in printed
     saved = read_env_file(env_file)
     assert saved == {"A": "1", "PHARMA_GENIE_SPACE_ID": NEW_ID, "B": "2"}
     assert script.guard.git("status", "--porcelain") == before
@@ -272,24 +280,30 @@ def test_a_create_with_no_id_stops_before_the_env_write(run: Runner) -> None:
 @pytest.mark.parametrize(
     ("held", "parents", "found", "says"),
     [
-        (_entry(ROLE, "CAN_MANAGE", "group_name"), {}, 1, f"{ROLE}: CAN_MANAGE"),
-        (_entry(f"app-{SP}", "CAN_EDIT", "service_principal_name"), {}, 1, "CAN_EDIT"),
-        (_entry("t", "CAN_EDIT", "group_name"), {SP: ["in"], "in": ["t"]}, 1, "t: CAN"),
-        (None, {SP: ["in"], "in": ["admins"]}, 1, f"{SP} is a workspace admin"),
-        (None, {ROLE: ["admins"]}, 1, f"{ROLE} is a workspace admin"),
-        (None, {}, 2, f"role group {BENCHMARK_ROLES[0]} found 2 times"),
+        (_entry(ROLE, "IS_OWNER", "group_name"), {}, (1, 1), f"{ROLE}: IS_OWNER"),
+        (_entry("users", "CAN_MANAGE", "group_name", True), {}, (1, 1), "users: CAN"),
+        (_entry("t", "CAN_EDIT", "group_name"), {}, (1, 1), "t: CAN_EDIT"),
+        (_entry(None, "CAN_EDIT", "group_name"), {}, (1, 1), "unnamed: CAN_EDIT"),
+        (_entry(f"app-{SP}", "CAN_EDIT", "service_principal_name"), {}, (1, 1), "EDIT"),
+        (None, {SP: ["in"], "in": ["admins"]}, (1, 1), f"{SP} is a workspace admin"),
+        (None, {ROLE: ["admins"]}, (1, 1), f"{ROLE} is a workspace admin"),
+        (None, {}, (2, 1), f"role group {BENCHMARK_ROLES[0]} found 2 times"),
+        (None, {}, (1, 2), f"role service principal {SP} found 2"),
     ],
-    ids=["group-manages", "sp-edits", "nested-edits", "nested-admin", "admin", "twice"],
+    ids=str.split("owner users unknown unnamed sp nested-admin admin twice sp-twice"),
 )
 def test_the_learning_check_fails_closed(
-    run: Runner, held: object, parents: dict[str, list[str]], found: int, says: str
+    run: Runner, held: object, parents: dict[str, list[str]], found: Found, says: str
 ) -> None:
-    """Learning rules 1 to 3: an editing role principal, directly or through a
-    nested group, a workspace admin, or a role principal not found exactly once
-    exits 1 after the grant, says where the id is and writes nothing more."""
+    """Learning rules 1 to 3 and review MUST-1: any group but admins with an edit
+    level (inherited users included, which SCIM does not list), an unnamed
+    editor, an editing role SP, a workspace admin, directly or nested, or a role
+    principal not found exactly once exits 1 after the grant, says where the id
+    is and writes nothing more."""
     ws = Workspace([])
     ws.acl += [held] if isinstance(held, iam.AccessControlResponse) else []
-    ws.parents, ws.found = parents, found
+    ws.parents = parents
+    ws.groups.found, ws.service_principals.found = found
     code, _, env_file = run(ws)
     assert all(text in str(code) for text in (says, POST_CREATE))
     assert ws.calls.count("permissions.update") == 1 and "get_space" not in ws.calls
