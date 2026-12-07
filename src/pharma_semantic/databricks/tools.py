@@ -569,11 +569,17 @@ metric, such as a certified query's function."""
 @functools.cache
 def _knowledge_objects() -> dict[str, tuple[str, str]]:
     """P2's case-free lookup: each knowledge table's and metric's UC name in
-    lower case, to that UC name and the exact knowledge name."""
+    lower case, to that UC name and the exact knowledge name. Two names that
+    differ only in case raise, so neither hides the other (dbx-layer-4 review
+    NIT 2)."""
     kb = load_knowledge()
     named = [(uc_table(t), t) for t in _knowledge_tables(kb)]
     named += [(f"{METRICS_SCHEMA}.{m}", m) for m in kb.metrics()]
-    return {uc.lower(): (uc, name) for uc, name in named}
+    out: dict[str, tuple[str, str]] = {}
+    for uc, name in named:
+        if (seen := out.setdefault(uc.lower(), (uc, name))) != (uc, name):
+            raise ValueError(f"knowledge names differ only in case: {seen[1]}, {name}")
+    return out
 
 
 def with_shared_tags(obj: str, out: dict[str, Any]) -> dict[str, Any]:
