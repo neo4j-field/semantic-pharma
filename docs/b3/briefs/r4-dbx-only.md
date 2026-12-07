@@ -43,7 +43,11 @@ tests/scripts/test_live_aura.py
 src/pharma_infra/databricks/grants.py
 infra/databricks/sql/grants_pharma.sql
 tests/pharma_infra/test_dbx_grants.py
+scripts/b2/fast_checks.py
+tests/scripts/test_b2_fast_checks.py
 ```
+
+The two kit files were added by the driver's ruling of 2026-12-07 on the test ratio. The ratio counted gross added lines, so the +75 -75 refold of an existing test file, done to keep the infra test budget flat, counted as 75 new test lines. The ratio now counts each file's net added lines, floored at zero, on both the source and the test side.
 
 ## Stop line
 

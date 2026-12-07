@@ -1340,3 +1340,14 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **certified-tiebreak fixes, 2026-12-07:** e14a4b0f, CI 47773908584 green, fast check CLEAN. 11 mutants are killed, including path-first and path-only keys in both files, and drop-`qualified`. The `ended` kill now uses five unsorted dates, because DuckDB returns tied DISTINCT rows in hash order. The re-review is asked.
   - **New hashes:** layer bd3d92bd, functions c653d508, reference_load d9b2754a. genie_space is unchanged.
   - **Driver hand check while the classifier was down:** The diff matches the report: one ORDER BY column, the fixture, the asserts, the hashes and the pin. The builder's mutant script was written into the driver's scratchpad. It reads only the two certified SQL files. Lanes now keep scripts under runs-local/.
+- **certified-tiebreak merged, 2026-12-07:** d5ad9a1a, from e14a4b0f. The re-review came back with 0 MUST and 0 SHOULD: `reviews/certified-tiebreak-rereview.md`, sha256 68dc0f3b. The touched tests pass (19), full mypy and ruff are clean, and the branch is pushed.
+  - **Parked for later:** NIT-A, a sqlglot unique-ORDER-BY-key assert, so the `ended` kill stops depending on DuckDB's hash order. NIT-B, a docstring note on the duplicate supplier pair. The kill is deterministic on the locked DuckDB 2.0.1.
+  - **SHOULD-2:** the N rebuild and the D redeploy after this merge, before any scored run. It stays open, and n-pin-certified can now be cut.
+- **dbx-only kit ruling, 2026-12-07:** At 42ec22dc, every mutant is killed, including P1 and M6b. MUST-1 is proven with the local plan moved aside. Two checks still fail:
+  - the ratio, at 252 test lines against a cap of 228;
+  - the infra test budget, at a net +10.
+
+  The builder's limits allowed only rule-citation docstring cuts, about 13 lines, which would still leave the ratio over.
+  - **Ruling:** The ratio counts each file's net added lines, floored at zero, for source and tests. Gross counting charged the +75 -75 refold, done only to keep the infra budget flat, as 75 new test lines. That made the budget and the ratio push against each other. By net counts the branch is 161 source and 175 test lines, against a cap of 193.
+  - **Where the fix goes:** The kit fix goes in this branch. fast_checks.py and its test file are added to the brief paths. It has its own test and a mutant that puts gross counting back.
+  - **The infra budget:** The builder cuts test_dbx_grants.py back to a net of 0 or less. Every assertion is kept and every mutant stays killed.
