@@ -1337,3 +1337,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **NIT-1:** The fix moves the space-id read only if that adds no source line.
   - **No change:** NIT-2 and NIT-3. The NIT-4 docstring cuts are skipped because they lower the ratio cap.
   - **What happens next:** The fixes fold into the trim on top of 4341a206. The ratio ruling (b) still holds, now with P1 and M6b in the mutant set.
+- **certified-tiebreak fixes, 2026-12-07:** e14a4b0f, CI 47773908584 green, fast check CLEAN. 11 mutants are killed, including path-first and path-only keys in both files, and drop-`qualified`. The `ended` kill now uses five unsorted dates, because DuckDB returns tied DISTINCT rows in hash order. The re-review is asked.
+  - **New hashes:** layer bd3d92bd, functions c653d508, reference_load d9b2754a. genie_space is unchanged.
+  - **Driver hand check while the classifier was down:** The diff matches the report: one ORDER BY column, the fixture, the asserts, the hashes and the pin. The builder's mutant script was written into the driver's scratchpad. It reads only the two certified SQL files. Lanes now keep scripts under runs-local/.
