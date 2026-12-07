@@ -26,6 +26,10 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 13. **D's handler:** `uc_get_reference` gets its own branch in D's `tools.py`, which calls the shared normaliser. For an unknown set it gives N's error text and runs no SQL. It also stops writing inputs into the SQL text: `set_name` and `key` go to the function as named parameters, as contract 3.1 says for P5 and P6 [contract 3.1, seq 3.1 M1]. Update the injection test at `test_tools.py` to the new behavior.
 14. **Rule 1 test source:** The test takes D's branch from a fresh compile, through `compile_functions` and `function_statements`, from the same build `test_committed_compile` uses.
 
+15. **NULL key [seq check 1]:** An empty or missing key binds `:key` as a typed STRING NULL, never an untyped NULL. A test checks that a no-key call's parameter list holds `key` with type STRING and no value, on N and on D's handler.
+16. **One set list [seq check 2]:** Both sides take the known-set list and the unknown-set error text, including its sorted "known sets" list, from the same shared spec. A test checks that the `reference_sets` names in N's offline load plan equal that spec's names.
+17. **Same envelope [seq check 3]:** N's P7 result holds the same fields as D's, after the term map. It never adds the SQL text or any field D lacks, so the agent never sees the join on N only. A test compares the two envelopes' keys for a warehouse set and an imported set.
+
 ## Paths
 
 ```paths

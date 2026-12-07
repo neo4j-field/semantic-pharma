@@ -22,6 +22,8 @@ Every mirrored pair has one schema, and one test that runs both sides and checks
 9. **"Served by" suffix:** `arms-wire` removes it. Not on this branch.
 10. **ci_wait exit 5:** It is expected under the waived budget. Report the CI run's test shards instead.
 
+11. **P7 envelope [seq check 3]:** The P7 pair cases compare the whole result envelope after the term map, not only the rows.
+
 ## Paths
 
 ```paths

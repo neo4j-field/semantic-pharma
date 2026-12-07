@@ -1000,3 +1000,4 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The builder takes both the set-name and key expressions. The test allows only those two swaps.
   - D's `uc_get_reference` gets its own handler. It gives N's unknown-set error and binds its inputs as named parameters, as contract 3.1 says.
   - The stop line is 700, with moves counted.
+- **seq AGREE on `neo-layer-9` rules 11 to 13 and `dbx-layer-10`'s F1 fix:** seq asked for three offline checks, added as `neo-layer-9` rules 15 to 17: a typed STRING NULL key, one shared set list, and the same envelope with no SQL on N. The envelope check is also lane E rule 11. Before `dbx-layer-10` merges, seq wants one more test: a one-byte change in a reference-load file, and separately in a tools function including `context_store`, must move the snapshot. That test goes to lane B's reviewer.
