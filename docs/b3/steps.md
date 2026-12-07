@@ -1020,3 +1020,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Finding:** The builder ran two read-only `git grep` calls against lane E's branch, which breaks the "other branches" rule. No writes were made. It was logged and told not to repeat it.
 - **`dbx-layer-11` merged b3 at `9b8560fe`, local `db9de727`:** The `item_parity.yaml` conflict resolved to `open_gaps: []`. 318 tests passed, mypy is clean, fast_checks is CLEAN, and the compiled output is unchanged.
   - **Finding:** A compound push line, a push piped to `tail` and then a log append, was denied. The builder was told to retry only the plain push form once, and to stop and report if that is denied too. The driver does not push for a builder.
+- **Lane E review, round 1:** The verdict was DISAGREE, with 1 MUST, 1 SHOULD and 6 NITs. The review file is `cross-layer-review.md`, sha256 `66d61d87…`.
+  - M1 and N1 to N3 went to the builder as cross-layer rules 16 and 17. N4 and N5 are Later. N6 is fixed in the brief.
+  - S1 covers two P2 differences with no owner: the SUPPLIER column type, STRING against varchar, and N's null column comments. Both went to the lane B reviewer as part of the `dbx-layer-11` review.
+  - neo-layer-9 keeps the five warehouse-set P7 xfails.
+- **`dbx-layer-11` pushed `db9de727`** with a plain push, which was allowed. It was checked by hand: 8 files, +455 −648, no forbidden paths, 3 commits plus 2 b3 merges. CI run `47748108446` was in progress when it went to the lane B reviewer. It changes N src (`tool_describe.py`), so the Docker tests run before it merges.
