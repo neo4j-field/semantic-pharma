@@ -339,16 +339,16 @@ class PairGraph(PlanGraph):
         ]
 
     def _reference_imported(self, params: Row) -> list[Row]:
+        """The rule 4 query: the key parts and data of every row of one set, in
+        stored order. The key match, order and cut are ``tools.py``'s, so the
+        pair test checks them [neo-layer-9 rule 25]."""
+        assert set(params) == {"setName"}, params
         rows = self.nodes("ReferenceRow")
-        key = params["key"]
-        found = [
-            rows[r]
-            for r in self.ends("HAS_ROW:ReferenceSet->ReferenceRow", params["setName"])
-            if key is None or key.lower() in [v.lower() for v in rows[r]["keyValues"]]
-        ]
-        found.sort(key=lambda r: r["ordinal"])
-        return [{"data": r["data"], "ordinal": r["ordinal"]} for r in found][
-            : params["limit"]
+        has_row = self.plan.rel_rows("HAS_ROW:ReferenceSet->ReferenceRow")
+        return [
+            {"keyValues": rows[r["end"]]["keyValues"], "data": rows[r["end"]]["data"]}
+            for r in has_row
+            if r["start"] == params["setName"]
         ]
 
 
