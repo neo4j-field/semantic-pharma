@@ -1326,3 +1326,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - NIT-1: `qualified` is added to the ORDER BY, the layer is recompiled, and the ARM_D_LAYER pin is updated.
   - **SHOULD-2, the driver's part:** N stores the certified SQL in CertifiedQuery nodes at build time, and ARM_N_LAYER can't see it. Before any scored run, the R4 Aura reset and the D redeploy run after this merge, and both go in the run log. A later branch adds the certified SQL to the N pin. The question of timing has gone to seq.
   - **NIT-2:** The collation risk can only be checked live. It is noted, and nothing is done.
+- **seq on the certified-tiebreak review, 2026-12-07:** seq accepts it.
+  - **The N pin:** The ARM_N_LAYER widening lands before R5 and before pre-registration 3, as `docs/b3/briefs/n-pin-certified.md`. It is cut after certified-tiebreak merges. The R5 and batch steps name a tip that includes it.
+  - **seq's M8 rerun:** After the R4 reset, the CertifiedQuery node text in N's export must be byte-equal to the committed certified SQL at the R3 tip, after the ResourceNames mapping. seq checks this, because the export is git-ignored.
+  - **NIT-2:** It falls under R5's full-row compare and the stable-column fallback. Any call on it goes in the run log.
