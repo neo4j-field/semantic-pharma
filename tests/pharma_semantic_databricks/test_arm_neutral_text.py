@@ -97,6 +97,8 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         "Use get_context first.",
         "Use check_policy before a query.",
         "Mirrors trace_supply_exposure.",
+        # A certified query's name inside a longer literal is not its row.
+        "'Use trace_supply_exposure first.'",
     ):
         assert _findings(text), text
     for text in (
@@ -105,6 +107,8 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         "Use uc_get_reference.",
         "The check_policy function reads it.",
         "Walk the BOM; use the certified query `trace_supply_exposure`.",
+        # The whole literal is the name in its ref.certified_queries row.
+        "'trace_supply_exposure'",
     ):
         assert not _findings(text), text
 
