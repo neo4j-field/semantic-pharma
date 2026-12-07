@@ -506,6 +506,14 @@ def _linked(paths: list[set[str]], start: str, end: str) -> bool:
     return end in seen
 
 
+def test_linked_walks_a_chain_and_refuses_unlinked_tables() -> None:
+    """The chain step decides: ``a`` reaches ``c`` only through ``b``."""
+    paths = [{"a", "b"}, {"b", "c"}, {"x", "y"}]
+    assert _linked(paths, "a", "c") and _linked(paths, "c", "a")
+    assert not _linked(paths, "a", "x")
+    assert not _linked(paths, "a", "lonely") and not _linked(paths, "lonely", "a")
+
+
 def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
     uc: UcExecutor, compiled: Path, plan: dict[str, Any], ctx: BuildContext
 ) -> None:
