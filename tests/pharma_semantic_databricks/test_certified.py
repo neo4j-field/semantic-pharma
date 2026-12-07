@@ -10,7 +10,7 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from pharma_semantic.databricks import functions, joins
+from pharma_semantic.databricks import functions, joins, tools
 from pharma_semantic.databricks.common import TOOLS_SCHEMA
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.tools import (
@@ -165,19 +165,32 @@ def test_each_input_reaches_the_executor_only_as_a_parameter(
         assert out.meta.sql[0].sql == executor.calls[0][0]
 
 
-def test_a_certified_tool_without_its_query_raises() -> None:
-    """Lane B review S2: a missing certified query is a failed read. It raises
-    and runs no SQL, never falling back to a statement with literals."""
+def test_a_certified_tool_without_its_query_raises_when_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lane B review S2 and recheck NIT R2: a missing certified query is a
+    failed read. It raises when the handler is built, so ``configure`` fails
+    before any paid turn, and no SQL runs."""
     [bom] = [t for t in MIRRORED if t.function == "shortest_bom_path"]
     lost = replace(bom, function="lost_query")
     executor = FakeExecutor()
-    handler = DatabricksTools(executor).mirrored(lost)
     with pytest.raises(CertifiedQueryError, match="no certified query named lost"):
-        handler({"material_id": "RM-221", "finished_good": "FG-1001"}, Ctx())
-    assert executor.calls == []
+        DatabricksTools(executor).mirrored(lost)
+    monkeypatch.setattr(tools, "MIRRORED", (*MIRRORED, lost))
+    monkeypatch.setattr(tools, "_configured", None)
+    with pytest.raises(CertifiedQueryError, match="no certified query named lost"):
+        tools.configure(executor)
+    assert executor.calls == [] and tools._configured is None
+    assert certified_queries() is certified_queries(), "parsed once"
+
+
+def test_every_certified_query_s_tool_is_marked_certified() -> None:
+    """Lane B recheck NIT R1: a mirrored tool runs a certified query exactly
+    when its function is one, and every certified query has such a tool."""
     certified = [t.function for t in MIRRORED if t.certified]
     assert certified == ["trace_supply_exposure", "shortest_bom_path"]
-    assert certified_queries() is certified_queries(), "parsed once"
+    assert set(certified) == set(certified_queries())
+    assert all(t.certified for t in MIRRORED if t.function in certified_queries())
 
 
 def test_an_empty_optional_input_is_a_null_parameter() -> None:

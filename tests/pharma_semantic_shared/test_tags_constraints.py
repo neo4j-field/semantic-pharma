@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pharma_semantic.shared.knowledge import KnowledgeBase
+from pharma_semantic.shared.manifest import Manifest
 from pharma_semantic.shared.tags_constraints import (
     CERTIFICATION_TAG,
     JOIN_PATH_KEYS,
@@ -13,6 +14,7 @@ from pharma_semantic.shared.tags_constraints import (
     Tag,
     TagsAndConstraints,
     UnknownNameError,
+    _knowledge_tables,
     tags_and_constraints,
 )
 
@@ -124,6 +126,18 @@ def test_the_exact_names_of_the_case_only_cases_are_known(kb: KnowledgeBase) -> 
     assert tags_and_constraints(kb, "pharma_demo.core.prescriber").primary_key == (
         "prscrbr_me",
     )
+
+
+def test_the_knowledge_table_set_is_the_manifest_s_tables(
+    kb: KnowledgeBase, manifest: Manifest
+) -> None:
+    """p2-shared recheck NIT: the names P2 accepts as tables are exactly the
+    manifest's 43 tables, so no table falls out and no extra name gets in."""
+    tables = {t.fq_name for t in manifest.tables}
+    assert len(tables) == 43
+    assert _knowledge_tables(kb) == tables
+    for name in sorted(tables):
+        tags_and_constraints(kb, name)
 
 
 def test_every_join_path_key_name_is_a_knowledge_join_path(kb: KnowledgeBase) -> None:
