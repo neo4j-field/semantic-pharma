@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -450,6 +451,23 @@ def test_p2_names_are_the_run_s_uc_names(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result["object"] == "bench_data.core.prescriber"
     references = [c["references"] for c in result["constraints"]]
     assert references == [None, "bench_data.core.account", "bench_data.core.territory"]
+
+
+def test_p2_lookup_raises_on_names_that_differ_only_in_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dbx-layer-4 review NIT 2: the case-free lookup never lets one knowledge
+    name hide another that differs only in case."""
+    kb = SimpleNamespace(metrics=lambda: ["paid_rate", "Paid_Rate"])
+    monkeypatch.setattr(tools, "load_knowledge", lambda: kb)
+    monkeypatch.setattr(tools, "_knowledge_tables", lambda kb: [])
+    tools._knowledge_objects.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="differ only in case") as raised:
+            tools._knowledge_objects()
+    finally:
+        tools._knowledge_objects.cache_clear()
+    assert "paid_rate" in str(raised.value) and "Paid_Rate" in str(raised.value)
 
 
 @pytest.mark.parametrize(
