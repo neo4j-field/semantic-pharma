@@ -36,6 +36,13 @@ def _tree(module: str) -> ast.Module:
     return ast.parse(Path(spec.origin).read_text())
 
 
+def _is_module(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:
+        return False
+
+
 def _imports(module: str) -> set[str]:
     """Every module importing ``module`` loads, through this repo's packages."""
     seen: set[str] = set()
@@ -49,7 +56,11 @@ def _imports(module: str) -> set[str]:
                 found |= {a.name for a in n.names}
             elif isinstance(n, ast.ImportFrom):
                 base = "." * n.level + (n.module or "")
-                found.add(importlib.util.resolve_name(base, name.rpartition(".")[0]))
+                base = importlib.util.resolve_name(base, name.rpartition(".")[0])
+                # ``from X import Y`` loads X.Y too when Y is a module.
+                found |= {base} | {
+                    m for a in n.names if _is_module(m := f"{base}.{a.name}")
+                }
         new = {m for m in found - seen if m.split(".")[0] in OWN}
         seen |= found
         todo += [m for m in new if m != name]
@@ -61,7 +72,9 @@ def test_it_reads_rows_only() -> None:
     through what it imports, so D cannot reach the YAML through it."""
     module = "pharma_semantic.shared.context_shape"
     names = {getattr(n, "id", getattr(n, "attr", "")) for n in ast.walk(_tree(module))}
-    assert not names & {"open", "Path", "read_text", "read_bytes", "load_knowledge"}
+    banned = {"open", "Path", "read_text", "read_bytes", "load_knowledge"}
+    banned |= {"import_module", "__import__"}
+    assert not names & banned
     loaders = {"pharma_semantic.shared.knowledge", "yaml", "pharma_semantic.neo4j"}
     reach = _imports(module)
     assert "pharma_semantic.shared.knowledge_schema" in reach and not reach & loaders
