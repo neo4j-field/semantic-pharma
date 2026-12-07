@@ -76,18 +76,21 @@ Stop and report if the diff passes 700 changed lines. Moved lines count, so repo
 
 The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review file's sha256 is `b338a3b5…`. MUST 1, the arm N layer pin, is already fixed by rule 20 at `903f3121`.
 
-22. **No join in N's stamp [review MUST 2]:** For a warehouse reference set, N's `meta.sql` stamp shows D's call shape, `get_reference(...)`, not the warehouse SELECT. The model must never see the join, through `result` or through `meta`.
-    - The change is N's alone. Do not change `loop.py`, the shared contract, or the stamps that N's other tools make.
-    - A test runs a warehouse set, such as `ndc_crosswalk`, through N's handler. It asserts that the whole `to_dict()` content holds no `JOIN` and no table name of the set's source. It also asserts that, for every warehouse set, both with and without a key, N's `meta.sql` statement text equals D's `meta.sql` statement text for the same input, after the 3.9 term map [seq S1]. D's side comes from D's own handler. If D's stand-in has no warehouse tables, use a fake executor. Equality also catches drift in parameter values, the catalog or the row limit.
-    - The real statement is not recorded in the envelope. It can be rebuilt from the committed compile, the set name and the key.
+22. **No join in N's stamp [review MUST 2; revised after seq's STOP, R1 to R4 agreed]:** On a warehouse reference set, the model must never see the join, through `result` or through `meta`. The audit record still keeps the statement that ran. No `pharma_semantic` name may reach N's model or N's `meta.sql`: N is fenced from that name, and the auditor reads every call's `meta.sql`.
+    - **R1, term map:** Add one row to `tool_contract.py`'s term map. D's `pharma_semantic.tools.get_reference`, after ResourceNames, maps to N's `get_reference`. N's P7 `function` is `get_reference`.
+    - **R2, model-hidden field:** `SqlStatement` and `StatementStamp` get an optional `shown: str | None`, which defaults to `None`.
+      - `ToolResult.model_view()` returns `to_dict()` with each `meta.sql` entry's `sql` replaced by `shown` when `shown` is set, and with the `shown` key dropped.
+      - `to_dict()` keeps both `sql` and `shown` [seq C1].
+      - For a warehouse set, N's stamp has `sql` set to the real SELECT, run as the principal. Its `shown` is the mapped call, `SELECT * FROM get_reference(:set_name, CAST(:key AS STRING))`.
+      - Only N's P7 warehouse stamp ever sets `shown` [seq C2].
+    - **Tests:** For every warehouse set, with and without a key, N's `model_view()` holds no `JOIN` and no source table name of the set. Its `meta.sql` text equals D's for the same input after the term map [seq S1]. D's side comes from D's own handler, with a fake executor if D's stand-in has no warehouse tables. `to_dict()` still holds the real SELECT.
+    - Do not change `loop.py`. `arms-wire` switches the loop to `model_view()` alongside rule 12 (R3).
 23. **Test gaps [review SHOULD 1, SHOULD 2, NIT 1]:**
     - Rule 4: a test on N's imported sets that kills the reviewer's mutants N4 (cut before the key filter) and N10 (sort on `row_json` before the key).
     - Rule 18: a test with a row that is not ASCII, which kills mutant R1, the old ASCII-escaping serializer.
     - `reference_input`: tests for a key that is not a string and for an empty `set_name` (mutants S4 and S10).
 24. **Later [review NITs 2 to 4]:** The dead `reference_sets` Cypher statement is already on the Later list. Rule 9's commit order and the `sql_str` backslash test (S13, older than this branch) go to Later. The N graph needs a reload before any live step, because of `ensure_ascii=False`. That is an R3 item.
 25. **The P7 graph fake follows rule 4 [builder report after the b3 merge]:** `PairGraph._reference_imported` in `sides.py` still follows the old Cypher, with `key` and `limit` parameters and an `ordinal` column. Update it to the rule 4 shape. It takes exactly `{"setName": ...}` and fails on a missing or extra parameter. It returns `keyValues` and `data` for that set's rows only, in stored order. It does no key match, sort or cut, so that the order and cut in `tools.py` are what the pair test checks. Change nothing else in `sides.py` beyond this rule and rule 21.
-26. **P7 `function` value [builder question after rules 21 and 25]:** N's P7 `function` is D's full default name, `pharma_semantic.tools.get_reference`. Take it from the existing default names, not from a new literal. It then matches the name in N's `meta.sql` stamp under rule 22, and lane E's pair test stays as it is.
-    - Update the pin at `test_reference_sql.py` and N's unit test to match.
-    - Rule 17's "get_reference" is replaced by this rule.
-    - If the shared default names cannot be imported without changing a file outside this brief's paths, stop and report.
+26. **Withdrawn [seq STOP]:** D's full name in N would raise an auditor fence flag on every N warehouse call. Rule 22 R1 sets N's `function` to `get_reference` through the term map. Change the local rule 26 commit with a new commit on top, and keep the marks that `08474dfb` removed off.
+27. **Auditor test [seq M3, R4]:** Run the real `Auditor` over a fake N transcript holding one warehouse P7 call, both with and without a key, and assert zero fence flags. If the auditor uses `history_calls`, the real statement must match and add no unexplained history row. Add the matching D case.
 

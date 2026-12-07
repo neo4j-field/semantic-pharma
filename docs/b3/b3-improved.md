@@ -175,6 +175,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 
 **R6, pre-register**
 - [ ] Pre-registration 3 holds the arms, both families, G's seed, the snapshots and the caps. It cites 2.3 and seq's READY files, which stay unchanged.
+- [ ] Pre-registration 3 discloses that on a P7 warehouse call, N's agent sees the mapped call, not the SELECT that ran, and that D's agent sees its function call. Neither agent sees the join [seq C4].
 - [ ] It pins by hash: the pool `e97d495f`, the scorer `61b00c95`, `extract.py` `fb50d78a`, the fact prompts `690f8ff8`, the Sonnet harness and the score columns [M6].
 - [ ] It discloses that the layers and K changed after the pool froze, by builders without pool access; that the pool was aimed using W's dev misses; that 2.3 was superseded before any pool run; and that D is not B2's D.
 - [ ] It fixes the leak rule of Decision 10 before the check runs.

@@ -1086,3 +1086,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - A new optional `shown` on the SQL stamp, and a `ToolResult.model_view()` that shows `shown` in place of `sql`.
     - `neo-layer-9` builds the contract part, the N stamp and seq's auditor test (M3).
     - `arms-wire` switches `loop._call` to `model_view()` alongside rule 12.
+- **seq AGREE on R1 to R4** with conditions C1 to C4. The build may start.
+  - `neo-layer-9` rule 22 is rewritten. It holds the term-map row, `shown` and `model_view()`, the N stamp and the tests.
+  - Rule 26 is withdrawn, and rule 27 is seq's auditor test.
+  - `arms-wire` rule 13 switches the loop to `model_view()` alongside rule 12. It carries C1 to C3.
+  - C4 goes to the pre-registration 3 checklist.
+  - seq agreed that D's stamp keeps showing D its own function name.
