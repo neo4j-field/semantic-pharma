@@ -47,7 +47,7 @@ scripts/b2/fast_checks.py
 tests/scripts/test_b2_fast_checks.py
 ```
 
-The two kit files were added by the driver's ruling of 2026-12-07 on the test ratio. The ratio counted gross added lines, so the +75 -75 refold of an existing test file, done to keep the infra test budget flat, counted as 75 new test lines. The ratio now counts each file's net added lines, floored at zero, on both the source and the test side.
+The two kit files were added by the driver's ruling of 2026-12-07 on the test ratio. The ratio counted gross added lines, so the +75 -75 refold of an existing test file, done to keep the infra test budget flat, counted as 75 new test lines. The ratio now counts test lines net per file, floored at zero, and keeps counting source lines gross. Source stays gross after seq's S1: net source would let a source rewrite count 0 and skip the ratio.
 
 ## Stop line
 
