@@ -13,6 +13,15 @@ Every mirrored pair has one schema, and one test that runs both sides and checks
 3. **Rule 8, description and prompt tests:** As `arms.md` rule 8.
 4. **Readings already made:** P4 steps are returned as stored, not reversed. P7 has its own test through the seam, and P8 keeps `test_purpose_agreement.py`. The `uc_` row of the term map is a plain text replace. The lane reviewer checks each one against the contract.
 
+## Rulings on the first report, at `65cca629` [contract 3.8]
+
+5. **Stop line:** The cherry-pick was about 346 lines of reviewed code, so the 655-line diff is accepted. The stop line is now 900.
+6. **Descriptions:** Write the P2, P3 and P4 D texts from contract revision 3.8 into `tool_contract.py`. P2's text names "a Unity Catalog function", so after the map N reads "a certified query". Keep the schema key `uc_describe`; `arms-wire` renames it. Then finish rule 8's pair test for all eight pairs.
+7. **P2:** Add the ResourceNames mapping for `object` and the `tables.json` column order to the test now. Keep P2 strict xfail, with the reason "dbx-layer-11 rebuilds D's P2". After `dbx-layer-11` merges, merge b3 in and remove the mark.
+8. **P7 warehouse sets:** Keep the five cases strict xfail, with the reason "neo-layer-9 returns warehouse rows on N". After `neo-layer-9` merges, merge b3 in and remove the mark.
+9. **"Served by" suffix:** `arms-wire` removes it. Not on this branch.
+10. **ci_wait exit 5:** It is expected under the waived budget. Report the CI run's test shards instead.
+
 ## Paths
 
 ```paths

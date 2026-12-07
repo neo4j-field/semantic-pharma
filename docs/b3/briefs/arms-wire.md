@@ -18,6 +18,9 @@ The arms file defines W, K, D, N and G as the contract's "Arms after R3" table s
 8. **P1 schema ["D's P1 stop" line in `docs/b3/steps.md`]:** `uc_get_context` takes `question`, `role` and an optional `focus`, the same schema as N's `get_context`. Its description is lane B's text: "Get the business context for a question: the entities, metrics, tables, business rules and policies that apply, any related prior decisions, and the Unity Catalog functions that read those tables." It comes from N's description by the platform-term map, and the description test passes on the pair. The test applies contract revision 3.7's plural row before the singular. Give the P1 pair test's node id and result in your report. In `arms.yaml`, D's `uc_get_context` gets `mirrors: get_context`. Remove `MAX_CONTEXT_OBJECTS` and the tuned-tool list if nothing else uses them.
 9. **Plan files:** `eval/plans/b3.yaml` lists the pool ids and the sealed folder's path. Read only the keys you need to remove T. Print no plan file. Never open `b3-cal1.yaml` or `b3-cal2.yaml`.
 
+10. **"Served by" suffix [contract 3.8]:** `tool_shape` in `arm_tools.py` stops adding " Served by a Unity Catalog function." to mirrored D tools. Lane E's description pair test then covers the shaped text, not only the schema text.
+11. **P2 name [contract 3.8]:** Rename `uc_describe` to `uc_describe_object` in `tool_contract.py`, D's `tools.py`, `eval/config/arms.yaml`, and the scoring references in `src/pharma_eval/scoring/context.py`, `route.py` and `auditor.py`, with `base_tools.py`'s docstring. Scoring of B2 records is out of scope: a scorer that reads old records accepts both names, with a test.
+
 ## Paths
 
 ```paths
@@ -37,8 +40,13 @@ tests/pharma_semantic_databricks/test_tools.py
 scripts/b2/r5_calls.py
 src/pharma_semantic/databricks/tools.py
 src/pharma_semantic/shared/tool_contract.py
+src/pharma_eval/agent/base_tools.py
+src/pharma_eval/scoring/context.py
+src/pharma_eval/scoring/route.py
+src/pharma_eval/scoring/auditor.py
+tests/pharma_eval/
 ```
 
 ## Stop line
 
-Stop and report if the diff passes 500 changed lines.
+Stop and report if the diff passes 650 changed lines.
