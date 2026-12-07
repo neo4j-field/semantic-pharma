@@ -13,6 +13,7 @@ from typing import Any, cast
 import pyarrow.parquet as pq
 import pytest
 
+from pharma_data.master import Tables
 from pharma_data.spec import TABLES
 from pharma_data.writer import to_arrow, write_all
 from pharma_semantic.neo4j import cli
@@ -172,7 +173,7 @@ def tie(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[ModuleType, Pa
     assert guard.DATA == guard.ROOT / "data"
     assert guard.PINNED == guard.ROOT / "contracts" / "tables.json"
     data = tmp_path / "data"
-    tables = {s.key: {c: [] for c in s.column_names} for s in TABLES}
+    tables: Tables = {s.key: {c: [] for c in s.column_names} for s in TABLES}
     manifest = write_all(tables, {"glossary": [{"term": "x"}]}, 0, data)
     pin = tmp_path / "tables.json"
     pin.write_text(

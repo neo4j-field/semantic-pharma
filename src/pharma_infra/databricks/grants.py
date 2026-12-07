@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
@@ -37,7 +38,7 @@ from pharma_infra.core.roles import role_names
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks.catalogs import catalog_exists, exists
 from pharma_infra.databricks.warehouse import verify_named_warehouse
-from pharma_settings.resources import same_workspace_path
+from pharma_settings.resources import ResourceNames, same_workspace_path
 
 SQL_DIR = INFRA_DIR / "databricks" / "sql"
 GRANTS_PHARMA_SQL = SQL_DIR / "grants_pharma.sql"
@@ -262,26 +263,7 @@ def run(
     verify_named_warehouse(ctx, warehouse)
     if space_id:
         _verify_genie_target(ctx, space_id)
-
-    # Genie reads these tables as the user, so each needs a table grant once
-    # pharma-dbx deploy has created it.
-    space_file, tables = genie_tables()
-    ctx.log(f"Genie table list: {space_file}")
-    if space_file == GENIE_SPACE_FILES[1]:
-        tables = [resources.physical(table) for table in tables]
-    else:
-        catalogs = {
-            resources.data_catalog,
-            resources.semantic_catalog,
-            resources.foreign_catalog,
-        }
-        unexpected = sorted({table.partition(".")[0] for table in tables} - catalogs)
-        if unexpected:
-            raise InfraError(
-                f"{space_file} references unexpected catalogs: "
-                f"{', '.join(unexpected)}. "
-                "Recompile for this environment before grants."
-            )
+    tables = _genie_layer_tables(ctx)
     has_supply = _found(
         ctx,
         catalog_exists(ctx, resources.foreign_catalog),
@@ -290,17 +272,7 @@ def run(
         "Re-run after pharma-infra databricks federation create.",
     )
 
-    found_tables = []
-    for table in layer_tables(tables, resources.semantic_catalog):
-        if _found(
-            ctx,
-            table_exists(ctx, table),
-            f"Table {table}",
-            f"Table {table} not found yet. Skipping its grant. "
-            "Re-run after pharma-dbx deploy.",
-        ):
-            found_tables.append(table)
-
+    found_tables = _existing(ctx, tables)
     for role in ctx.resources.role_groups:
         statements = sql_statements(
             GRANTS_PHARMA_SQL, {"ROLE": role}, resources=ctx.resources
@@ -328,6 +300,112 @@ def run(
         return 0
     _genie_can_run(ctx, space_id)
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
+
+
+def _genie_layer_tables(ctx: Context) -> list[str]:
+    """The semantic tables the Genie space lists, in this environment's names.
+
+    Genie reads these tables as the user, so each needs a table grant once
+    pharma-dbx deploy has created it.
+    """
+    resources = ctx.resources
+    space_file, tables = genie_tables()
+    ctx.log(f"Genie table list: {space_file}")
+    if space_file == GENIE_SPACE_FILES[1]:
+        tables = [resources.physical(table) for table in tables]
+    else:
+        catalogs = {
+            resources.data_catalog,
+            resources.semantic_catalog,
+            resources.foreign_catalog,
+        }
+        unexpected = sorted({table.partition(".")[0] for table in tables} - catalogs)
+        if unexpected:
+            raise InfraError(
+                f"{space_file} references unexpected catalogs: "
+                f"{', '.join(unexpected)}. "
+                "Recompile for this environment before grants."
+            )
+    return layer_tables(tables, resources.semantic_catalog)
+
+
+def _existing(ctx: Context, tables: list[str]) -> list[str]:
+    return [
+        table
+        for table in tables
+        if _found(
+            ctx,
+            table_exists(ctx, table),
+            f"Table {table}",
+            f"Table {table} not found yet. Skipping its grant. "
+            "Re-run after pharma-dbx deploy.",
+        )
+    ]
+
+
+@dataclass(frozen=True)
+class Grant:
+    privileges: frozenset[str]
+    kind: str
+    name: str
+
+    @property
+    def catalog(self) -> str:
+        return self.name.partition(".")[0].strip("`")
+
+
+# Our own grant templates only. sqlglot parses GRANT ... ON CATALOG as an opaque
+# Command, so it cannot name the object.
+_GRANT = re.compile(
+    r"GRANT\s+(?P<privileges>.+?)\s+ON\s+(?P<kind>CATALOG|SCHEMA|TABLE)\s+"
+    r"(?P<name>\S+)\s+TO\s",
+    re.DOTALL,
+)
+
+
+def parse_grant(statement: str) -> Grant:
+    match = _GRANT.match(statement.strip())
+    if match is None:
+        raise InfraError(f"Not a grant on a catalog, schema or table: {statement}")
+    privileges = frozenset(p.strip() for p in match["privileges"].split(","))
+    return Grant(privileges, match["kind"], match["name"])
+
+
+def semantic_statements(
+    resources: ResourceNames, role: str, tables: list[str]
+) -> list[str]:
+    """The grants_pharma.sql statements on the semantic catalog and the layer
+    table grants for one role. Fails when any names another catalog."""
+    catalog = resources.semantic_catalog
+    statements = [
+        s
+        for s in sql_statements(GRANTS_PHARMA_SQL, {"ROLE": role}, resources=resources)
+        if parse_grant(s).catalog == catalog
+    ]
+    for table in tables:
+        statements += sql_statements(
+            GRANTS_LAYER_TABLE_SQL,
+            {"ROLE": role, "LAYER_TABLE": table},
+            resources=resources,
+        )
+    for statement in statements:
+        if (grant := parse_grant(statement)).catalog != catalog:
+            raise InfraError(f"A grant names an object outside {catalog}: {grant.name}")
+    return statements
+
+
+def grant_semantic(ctx: Context) -> None:
+    """Grant each role group what arm D needs on the semantic catalog only.
+
+    The same statements run() grants there, with no prompt, no warehouse or
+    Genie space permission and nothing on the data or foreign catalog.
+    """
+    ctx.require_env("DATABRICKS_WAREHOUSE_ID")
+    warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
+    tables = _existing(ctx, _genie_layer_tables(ctx))
+    for role in ctx.resources.role_groups:
+        for statement in semantic_statements(ctx.resources, role, tables):
+            run_sql(ctx, statement, warehouse_id=warehouse)
 
 
 def _verify_genie_target(ctx: Context, space_id: str) -> None:
