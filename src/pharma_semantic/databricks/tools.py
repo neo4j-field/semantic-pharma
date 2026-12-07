@@ -4,8 +4,8 @@ tool per UC function.
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
 ``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
-``SELECT`` for the layer's table docs. ``uc_get_context`` describes up to eight
-objects in one ``SELECT``, with their joins and the metric views of their domains.
+``SELECT`` for the layer's table docs. ``uc_get_context`` (contract P1) reads D's
+ref and memory tables in one ``SELECT`` and shapes them as N's ``get_context``.
 ``uc_join_path`` (contract P4) reads the approved join paths from the compiled
 ``join_paths`` function and applies the join path rule in Python.
 ``uc_query_metric`` (contract P3) runs ``MEASURE()`` over a ratified metric's
@@ -26,33 +26,45 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise, permutations, product
 from typing import Any, Literal, Protocol
 
-from databricks.sdk.service.catalog import TableType
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_semantic.databricks.common import (
     JOIN_PATHS_FUNCTION,
+    MEMORY_SCHEMA,
     METRICS_SCHEMA,
+    REF_SCHEMA,
     TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
+    ident,
     sql_str,
     uc_table,
 )
-from pharma_semantic.databricks.pages import domain_tag
 from pharma_semantic.shared.certified import (
     CertifiedQuery,
     CertifiedQueryError,
     load_certified,
+)
+from pharma_semantic.shared.concept_match import ConceptTerms, match_concepts
+from pharma_semantic.shared.context_shape import (
+    concept_entry,
+    context_policies,
+    context_table,
+    keyed,
+    knowledge_keys,
+    platform_entry,
+    prior_decisions,
 )
 from pharma_semantic.shared.knowledge import (
     load_knowledge,
     role_names,
     unknown_role_error,
 )
+from pharma_semantic.shared.knowledge_schema import RATIFIED
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_semantic.shared.tags_constraints import (
     TagsAndConstraints,
@@ -63,7 +75,6 @@ from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
     INPUT_WHITESPACE,
-    MAX_CONTEXT_OBJECTS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
@@ -164,7 +175,13 @@ queries."""
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 UC_GET_CONTEXT = "uc_get_context"
-_UC_GET_CONTEXT_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_GET_CONTEXT].input_schema)
+_UC_GET_CONTEXT_PARAMS = (
+    Param("question", "string", True),
+    Param("role", "string", True),
+    Param("focus", "array", False),
+)
+"""Contract P1 inputs, N's ``get_context`` inputs. The handler checks them, as
+tool_contract.py still holds the old schema (dbx-layer-9)."""
 TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
 UC_JOIN_PATH = "uc_join_path"
 _UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
@@ -371,39 +388,21 @@ def _name_parts(obj: str) -> list[str]:
     return parts
 
 
-def _full(cols: str, prefix: str = "") -> str:
-    return f"CONCAT_WS('.', {', '.join(prefix + c for c in cols.split())})"
-
-
-def _tag_selects(where: Sequence[str], lead: Sequence[str]) -> list[str]:
-    """P1's live tag and constraint ``SELECT``s. P2 takes its tags and
-    constraints from the shared knowledge instead (contract revision 3.1)."""
-    (rel, tag), (r, t) = where, lead
+def _fact_selects(where: Sequence[str]) -> list[str]:
+    """The ``describe_sql`` fact ``SELECT``s."""
+    rel, fn = where
     return [
-        f"SELECT {t}'table_tag', tag_name, NULL, NULL, tag_value, 0 "
-        f"FROM system.information_schema.table_tags WHERE {tag}",
-        f"SELECT {t}'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, "
-        f"tag_value, 0 FROM system.information_schema.column_tags WHERE {tag}",
-        f"SELECT {r}'constraint', constraint_name, constraint_type, NULL, NULL, 0 "
-        f"FROM system.information_schema.table_constraints WHERE {rel}",
-    ]
-
-
-def _fact_selects(where: Sequence[str], lead: Sequence[str] = ("",) * 2) -> list[str]:
-    """The ``describe_sql`` fact ``SELECT``s, each after its ``lead`` columns."""
-    (rel, fn), (r, f) = where, lead
-    return [
-        f"SELECT {r}'object' AS section, table_name AS name, table_type AS data_type, "
+        "SELECT 'object' AS section, table_name AS name, table_type AS data_type, "
         "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
         f"FROM system.information_schema.tables WHERE {rel}",
-        f"SELECT {r}'column', column_name, full_data_type, comment, is_nullable, "
+        "SELECT 'column', column_name, full_data_type, comment, is_nullable, "
         f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
-        f"SELECT {r}'definition', table_name, NULL, NULL, view_definition, 0 "
+        "SELECT 'definition', table_name, NULL, NULL, view_definition, 0 "
         f"FROM system.information_schema.views WHERE {rel}",
-        f"SELECT {f}'function', routine_name, full_data_type, comment, "
+        "SELECT 'function', routine_name, full_data_type, comment, "
         "routine_definition, 0 FROM system.information_schema.routines "
         f"WHERE {fn}",
-        f"SELECT {f}'parameter', parameter_name, full_data_type, comment, "
+        "SELECT 'parameter', parameter_name, full_data_type, comment, "
         "parameter_default, ordinal_position "
         f"FROM system.information_schema.parameters WHERE {fn}",
     ]
@@ -427,40 +426,6 @@ def describe_sql(obj: str) -> str:
     )
 
 
-def context_sql(names: Sequence[str], domain_tags: Collection[str]) -> str:
-    """The ``describe_sql`` facts by ``obj``, with ``join`` and ``metric_view`` rows."""
-    if not 1 <= len(names) <= MAX_CONTEXT_OBJECTS:
-        raise ToolInputError(f"objects must hold 1 to {MAX_CONTEXT_OBJECTS} names")
-    named = f" IN ({', '.join(sql_str(n) for n in names)})"
-    rel = "table_catalog table_schema table_name"
-    fn = "specific_catalog specific_schema specific_name"
-    tag = "catalog_name schema_name table_name"
-    full = [_full(c) for c in (rel, fn, tag)]
-    where, lead = [c + named for c in full], [c + " AS obj, " for c in full]
-    rows = _fact_selects(where[:2], lead[:2]) + _tag_selects(where[::2], lead[::2])
-    uc, col = "system.information_schema", f"{rel} column_name"
-    con = "constraint_catalog constraint_schema constraint_name"
-    f, p, v = _full(rel, "f."), _full(rel, "p."), _full(rel, "v.")
-    if not (tags := ", ".join(sql_str(k) for k in sorted(domain_tags))):
-        raise ToolInputError("no data products or domain tags are configured")
-    rows += [
-        f"SELECT DISTINCT NULL, 'join', CONCAT({_full(col, 'f.')}, ' = ', "
-        f"{_full(col, 'p.')}), NULL, NULL, NULL, 0 FROM {uc}.referential_constraints r "
-        f"JOIN {uc}.key_column_usage f ON {_full(con, 'f.')} = {_full(con, 'r.')} "
-        f"JOIN {uc}.key_column_usage p ON {_full(con, 'p.')} = "
-        f"{_full(con, 'r.unique_')} AND p.ordinal_position = "
-        f"f.position_in_unique_constraint WHERE {f}{named} AND {p}{named}",
-        f"SELECT DISTINCT NULL, 'metric_view', {v}, NULL, v.comment, NULL, 0 "
-        f"FROM {uc}.table_tags t JOIN {uc}.table_tags m ON m.tag_name = t.tag_name "
-        f"JOIN {uc}.tables v ON {v} = {_full(tag, 'm.')} WHERE t.tag_name IN ({tags}) "
-        f"AND v.table_type = {sql_str(TableType.METRIC_VIEW.value)} "
-        f"AND {_full(tag, 't.')}{named} AND {v} NOT{named}",
-    ]
-    union = "\n  UNION ALL ".join(rows)
-    head = "SELECT obj, section, name, data_type, comment, value FROM (\n  "
-    return f"{head}{union}\n) AS facts ORDER BY obj, section, ord, name"
-
-
 def is_foreign_object(obj: str) -> bool:
     """Whether the object sits in a foreign catalog."""
     return _name_parts(obj)[0].lower() == ResourceNames.from_env().foreign_catalog
@@ -479,6 +444,331 @@ def docs_sql(obj: str) -> str:
         "SELECT column_name AS name, comment "
         f"FROM {function}({sql_str(full)}) ORDER BY name"
     )
+
+
+CONTEXT_STORE: dict[str, str] = {
+    f"{REF_SCHEMA}.catalog_tables": "table platform description comment "
+    "status_listed columns",
+    f"{REF_SCHEMA}.table_status": "source_table status replaced_by reason",
+    f"{REF_SCHEMA}.policies": "id name effect text source_agreement alternative "
+    "purposes applies_to_roles permits_roles tables columns table_status",
+    f"{REF_SCHEMA}.certified_queries": "name description inputs text tables",
+    f"{REF_SCHEMA}.platforms": "name namespace_prefix schemas description "
+    "federated_namespace",
+    f"{REF_SCHEMA}.semantic_models": "name instructions metrics",
+    f"{REF_SCHEMA}.metric_links": "name measures ratified_by status computed_from "
+    "variant_of",
+    f"{REF_SCHEMA}.business_rules": "id name owner concepts text",
+    f"{REF_SCHEMA}.standards": "key name uri",
+    f"{REF_SCHEMA}.concepts": "id name area definition aligned_with maps_to "
+    "synonyms id_prefixes",
+    f"{REF_SCHEMA}.concept_relationships": "source type target",
+    f"{REF_SCHEMA}.data_products": "id name owner status description tables realizes",
+    f"{REF_SCHEMA}.reports": "name owner description reads metrics",
+    f"{REF_SCHEMA}.teams": "name description",
+    f"{REF_SCHEMA}.roles": "role team description",
+    f"{REF_SCHEMA}.join_paths": "name from_concept to_concept platforms description "
+    "steps transform max_depth",
+    f"{MEMORY_SCHEMA}.prior_decisions": "id question answer role when artifacts_used "
+    "sql",
+}
+"""The store tables P1 reads, each with the columns it reads (dbx-layer-7 rule 2)."""
+
+Store = dict[str, list[dict[str, Any]]]
+"""Each ``CONTEXT_STORE`` table's rows, by bare table name."""
+
+
+class ContextStoreError(LookupError):
+    """D's store did not return every table P1 reads."""
+
+
+def context_sql() -> str:
+    """One ``SELECT`` with one row per ``CONTEXT_STORE`` table: its name and its
+    rows as one JSON array, so the row limit cannot cut a table short."""
+    names = ResourceNames.from_env()
+    selects = []
+    for table, columns in CONTEXT_STORE.items():
+        fields = ", ".join(f"{sql_str(c)}, {ident(c)}" for c in columns.split())
+        selects.append(
+            f"SELECT {sql_str(table.rpartition('.')[2])} AS name, "
+            f"to_json(collect_list(named_struct({fields}))) AS body "
+            f"FROM {names.physical(table)}"
+        )
+    return "\nUNION ALL ".join(selects)
+
+
+def context_store(out: QueryRows) -> Store:
+    """The rows of each table from the ``context_sql`` result, each with all its
+    columns, null when absent: Spark's ``to_json`` leaves out null fields and
+    DuckDB's keeps them (dbx-layer-9 review MUST 2). Struct fields inside a
+    column are not filled: they hold no null, and the null-field test drops
+    nested nulls too. An empty table has a null body on some engines."""
+    bodies = {name: json.loads(body or "[]") for name, body in out.rows}
+    tables = {t.rpartition(".")[2]: c.split() for t, c in CONTEXT_STORE.items()}
+    if out.truncated:
+        raise ContextStoreError("the store result was truncated")
+    if missing := sorted(tables.keys() - bodies.keys()):
+        raise ContextStoreError(f"the store result has no table {missing}")
+    return {
+        t: [{c: row.get(c) for c in columns} for row in bodies[t]]
+        for t, columns in tables.items()
+    }
+
+
+def _by(rows: list[dict[str, Any]], key: str = "name") -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda r: r[key])
+
+
+def _pick(row: dict[str, Any], keys: str) -> dict[str, Any]:
+    return {k: row[k] for k in keys.split()}
+
+
+def context_terms(s: Store) -> list[ConceptTerms]:
+    """The matcher's terms for each concept, sorted by name, as N's
+    ``context_terms`` builds them."""
+    catalog = {t["table"] for t in s["catalog_tables"]}
+    terms = []
+    for c in _by(s["concepts"]):
+        name = c["name"]
+        metrics = [m["name"] for m in _by(s["metric_links"]) if m["measures"] == name]
+        tables = sorted(m["table"] for m in c["maps_to"] if m["table"] in catalog)
+        products = _by(s["data_products"], "id")
+        reports = (r["name"] for r in s["reports"] if set(r["metrics"]) & {*metrics})
+        terms.append(
+            ConceptTerms(
+                name,
+                tuple(c["synonyms"] or ()),
+                tuple(c["id_prefixes"] or ()),
+                tuple(metrics),
+                tuple(t.rpartition(".")[2] for t in tables),
+                tuple(p["name"] for p in products if name in p["realizes"]),
+                tuple(sorted(set(reports))),
+            )
+        )
+    return terms
+
+
+def _table_states(s: Store) -> dict[str, dict[str, Any]]:
+    """Each catalog table's status, knowledge replacement and reason. A table
+    without a table status entry is ratified (dbx-layer-9, table status)."""
+    knowledge = {uc_table(t["table"]): t["table"] for t in s["catalog_tables"]}
+    listed = {r["source_table"]: r for r in s["table_status"]}
+    return {
+        t: {
+            "status": r.get("status") or RATIFIED,
+            "replaced_by": knowledge.get(r.get("replaced_by") or ""),
+            "reason": r.get("reason"),
+        }
+        for t in knowledge.values()
+        for r in [listed.get(t, {})]
+    }
+
+
+def _metric_rows(s: Store, concept: str) -> list[dict[str, Any]]:
+    """The metrics that measure ``concept``, as N's ``context_concepts`` lists them."""
+    models = {m["name"]: (sm, m) for sm in s["semantic_models"] for m in sm["metrics"]}
+    rows = []
+    for link in _by(s["metric_links"]):
+        if link["measures"] != concept:
+            continue
+        model, metric = models[link["name"]]
+        reports = (r["name"] for r in s["reports"] if link["name"] in r["metrics"])
+        rows.append(
+            _pick(link, "name status ratified_by")
+            | _pick(metric, "description expression")
+            | {"model": model["name"], "instructions": model["instructions"]}
+            | {"variant_of": [link["variant_of"]] if link["variant_of"] else []}
+            | {"reported_in": sorted(reports)}
+        )
+    return rows
+
+
+def concept_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
+    """The named concepts with their rules, metrics, mapped columns, join paths,
+    relationships and standard terms (dbx-layer-7 rules 1 and 4)."""
+    catalog = {t["table"]: t["columns"] for t in s["catalog_tables"]}
+    standards = {x["key"]: x for x in s["standards"]}
+    rows = []
+    for c in (c for c in s["concepts"] if c["name"] in names):
+        name = c["name"]
+        maps = (m for m in _by(c["maps_to"], "table") if m["table"] in catalog)
+        aligned = sorted((k, t) for k, t in c["aligned_with"])
+        rows.append(
+            _pick(c, "id name area definition")
+            | {"synonyms": c["synonyms"] or [], "id_prefixes": c["id_prefixes"] or []}
+            | {"metrics": _metric_rows(s, name)}
+            | {
+                "business_rules": [
+                    _pick(r, "id name owner text")
+                    for r in _by(s["business_rules"], "id")
+                    if name in r["concepts"]
+                ],
+                "maps_to": [
+                    {"table": t, "columns": [x for x in catalog[t] if x in cols]}
+                    for t, cols in ((m["table"], m["columns"]) for m in maps)
+                ],
+                "join_paths": [
+                    _pick(j, "name description transform steps platforms max_depth")
+                    for j in _by(s["join_paths"])
+                    if name in (j["from_concept"], j["to_concept"])
+                ],
+                "relationships": [
+                    [r["source"], r["type"], r["target"]]
+                    for r in s["concept_relationships"]
+                    if name in (r["source"], r["target"])
+                ],
+                "aligned_with": [
+                    {"standard": k, **_pick(standards[k], "name uri"), "term": t}
+                    for k, t in aligned
+                ],
+            }
+        )
+    return rows
+
+
+def product_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
+    """The data products that realize a named concept, with the reports that
+    read their tables."""
+    rows = []
+    for p in _by(s["data_products"]):
+        if not set(p["realizes"]) & {*names}:
+            continue
+        reports = _by([r for r in s["reports"] if set(r["reads"]) & set(p["tables"])])
+        rows.append(
+            _pick(p, "id name owner status description")
+            | {"realizes": sorted(p["realizes"]), "tables": sorted(p["tables"])}
+            | {"reports": [_pick(r, "name owner description") for r in reports]}
+        )
+    return rows
+
+
+def table_rows(s: Store, names: Sequence[str]) -> list[dict[str, Any]]:
+    """The named tables and the tables they replace. A ratified table lists each
+    column a ratified metric is computed from or a policy restricts."""
+    catalog = {t["table"]: t for t in s["catalog_tables"]}
+    states = _table_states(s)
+    found = {t for t in names if t in catalog}
+    found |= {t for t, st in states.items() if st["replaced_by"] in found}
+    metrics = [m for m in _by(s["metric_links"]) if m["status"] == RATIFIED]
+    policies = _by(s["policies"], "id")
+    rows = []
+    for fq in sorted(found):
+        t, state = catalog[fq], states[fq]
+        columns = []
+        for col in t["columns"] if state["status"] == RATIFIED else ():
+            full = f"{fq}.{col}"
+            used = [m["name"] for m in metrics if full in (m["computed_from"] or ())]
+            limits = [
+                {"id": p["id"], "effect": p["effect"]}
+                for p in policies
+                if full in (p["columns"] or ())
+            ]
+            if used or limits:
+                columns.append({"column": col, "metrics": used, "policies": limits})
+        row = _pick(t, "table platform description comment status_listed")
+        rows.append(row | state | {"columns": columns})
+    return rows
+
+
+def policy_rows(s: Store) -> list[dict[str, Any]]:
+    """Each policy as N's ``policy_rules`` returns it, sorted by id."""
+    states = sorted(_table_states(s).items())
+    rows = []
+    for p in _by(s["policies"], "id"):
+        named = p["table_status"] or []
+        columns = (c.rpartition(".") for c in sorted(p["columns"] or ()))
+        rows.append(
+            _pick(p, "name effect text source_agreement alternative purposes")
+            | {
+                "policy": p["id"],
+                "table_status": named,
+                "tables": sorted(p["tables"] or ()),
+                "columns": [{"table": t, "column": c} for t, _, c in columns],
+                "status_tables": [
+                    {"table": t, "status": st["status"]}
+                    for t, st in states
+                    if st["status"] in named
+                ],
+                "applies_to": sorted(p["applies_to_roles"] or ()),
+                "permits": sorted(p["permits_roles"] or ()),
+            }
+        )
+    return rows
+
+
+def decision_rows(s: Store) -> list[dict[str, Any]]:
+    """Every prior decision with the artifacts and SQL it used, sorted by id."""
+    return [
+        _pick(d, "id question answer role when")
+        | {"used": d["artifacts_used"] or [], "sql": d["sql"] or []}
+        for d in _by(s["prior_decisions"], "id")
+    ]
+
+
+def platform_rows(s: Store) -> list[dict[str, Any]]:
+    """Each described platform with its schemas' and federated namespace's names."""
+    rows = []
+    for p in _by(s["platforms"]):
+        if p["description"] is None:
+            continue
+        names = [f"{p['namespace_prefix']}.{x}" for x in p["schemas"]]
+        federated = [p["federated_namespace"]] if p["federated_namespace"] else []
+        physical = {"physical_names": names + federated}
+        rows.append({"name": p["name"], "description": p["description"]} | physical)
+    return rows
+
+
+def get_context(s: Store, question: str, role: str, focus: list[str]) -> dict[str, Any]:
+    """P1 over the store rows, shaped by the shared helpers as N shapes it."""
+    terms = context_terms(s)
+    names = list(match_concepts(terms, question, role, focus))
+    roles = [
+        {"name": r["role"], "team": r["team"], "description": r["description"]}
+        for r in _by(s["roles"], "role")
+    ]
+    result: dict[str, Any] = {
+        "platforms": list(map(platform_entry, platform_rows(s))),
+        "organization": {
+            "teams": [keyed(t, "teams") for t in _by(s["teams"])],
+            "roles": [keyed(r, "roles") for r in roles],
+        },
+    }
+    if not names:
+        empty = ("concepts", "data_products", "tables", "prior_decisions")
+        result |= {key: [] for key in (*empty, "certified_queries")}
+        result["policies"] = context_policies(policy_rows(s), [], role)
+        return result | {"knowledge_keys": knowledge_keys(result)}
+    concepts = list(map(concept_entry, concept_rows(s, names)))
+    concepts.sort(key=lambda c: names.index(c["name"]))
+    products = [keyed(p, "data_products", "id") for p in product_rows(s, names)]
+    table_names = sorted(
+        {m["table"] for c in concepts for m in c["maps_to"]}
+        | {t for p in products for t in p["tables"]}
+    )
+    tables = [context_table(row) for row in table_rows(s, table_names)]
+    prefixes = {p for t in terms for p in t.id_prefixes}
+    artifacts = (
+        set(names)
+        | {t["table"] for t in tables}
+        | {p["name"] for p in products}
+        | {m["name"] for c in concepts for m in c["metrics"]}
+    )
+    found = {t["table"] for t in tables}
+    certified = [
+        _pick(q, "name description inputs text")
+        for q in _by(s["certified_queries"])
+        if found & set(q["tables"])
+    ]
+    text = f"{question} {' '.join(focus)}"
+    result |= {
+        "concepts": concepts,
+        "data_products": products,
+        "tables": tables,
+        "policies": context_policies(policy_rows(s), tables, role),
+        "prior_decisions": prior_decisions(text, prefixes, artifacts, decision_rows(s)),
+        "certified_queries": [keyed(q, "certified_queries") for q in certified],
+    }
+    return result | {"knowledge_keys": knowledge_keys(result)}
 
 
 def describe_result(
@@ -620,14 +910,6 @@ def with_shared_tags(obj: str, out: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
-class UcContext:
-    objects: tuple[dict[str, Any], ...]
-    joins: tuple[str, ...]
-    metric_views: tuple[dict[str, Any], ...]
-    truncated: bool
-
-
 class NoJoinPathError(LookupError):
     """No approved join path links the two ends (contract P4, step 3)."""
 
@@ -725,7 +1007,6 @@ class DatabricksTools:
     executor: SqlExecutor
     error_types: tuple[type[Exception], ...] = ()
     """Exception types the executor raises for a failed statement."""
-    domain_tags: frozenset[str] = frozenset()
 
     def _execute(
         self,
@@ -854,26 +1135,20 @@ class DatabricksTools:
         return docs.columns, docs.rows, {}
 
     def uc_get_context(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
-        """Describe objects in one statement, with their joins and metric views."""
+        """Contract P1 from D's store in one statement, in N's ``get_context``
+        shape (dbx-layer-7 rules 1 to 7, dbx-layer-9)."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
         try:
             _check_input(tool_input, _UC_GET_CONTEXT_PARAMS)
-            objects = [o.strip() for o in tool_input["objects"]]
-            names = [".".join(_name_parts(o)).lower() for o in objects]
-            facts = self._execute(context_sql(names, self.domain_tags), ctx, meta)
-        except (ToolInputError,) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
+            for name in ("question", "role"):
+                if not tool_input[name]:
+                    raise ToolInputError(f"{name} is required")
+            store = context_store(self._execute(context_sql(), ctx, meta))
+        except (ToolInputError, ContextStoreError) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
             return ToolResult(result=None, meta=meta, error=str(exc))
-        described = []
-        for obj, name in zip(objects, names, strict=True):
-            doc_columns, doc_rows, unavailable = self._docs(obj, ctx, meta)
-            rows = [r[1:] for r in facts.rows if r[0] == name]
-            out = describe_result(obj, facts.columns[1:], rows, doc_columns, doc_rows)
-            described.append({**out, **unavailable})
-        found = [r for r in facts.rows if r[0] is None]
-        joins = tuple(r[2] for r in found if r[1] == "join")
-        views = tuple({"name": r[2], "comment": r[4]} for r in found if r[1] != "join")
-        context = UcContext(tuple(described), joins, views, meta.truncated)
-        return ToolResult(result=asdict(context), meta=meta)
+        question, role = tool_input["question"], tool_input["role"]
+        focus: list[str] = tool_input.get("focus") or []
+        return ToolResult(result=get_context(store, question, role, focus), meta=meta)
 
     def uc_query_metric(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
         """Contract P3 as the run's principal [revision 3.3, seq S1]: the
@@ -931,11 +1206,9 @@ _configured: DatabricksTools | None = None
 def configure(
     executor: SqlExecutor, error_types: tuple[type[Exception], ...] = ()
 ) -> DatabricksTools:
-    """Set the executor and data product domain tags that ``tool_handler`` uses."""
+    """Set the executor that ``tool_handler`` uses."""
     global _configured
-    names = ResourceNames.from_env()
-    tags = frozenset(domain_tag(p, names) for p in load_knowledge().data_products)
-    built = DatabricksTools(executor, error_types, tags)
+    built = DatabricksTools(executor, error_types)
     built.handlers()  # a missing certified query raises before any paid turn
     _configured = built
     return _configured
@@ -977,7 +1250,6 @@ __all__ = [
     "NoJoinPathError",
     "SqlExecutor",
     "ToolInputError",
-    "UcContext",
     "approved_paths",
     "choose_paths",
     "configure",
