@@ -22,6 +22,26 @@ INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
 
+D_TOOL_PREFIX = "uc_"
+PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
+    (D_TOOL_PREFIX, ""),
+    ("Unity Catalog object", "knowledge graph node"),
+    ("Unity Catalog functions", "certified queries"),
+    ("Unity Catalog function", "certified query"),
+    ("metric view", "metric"),
+)
+"""The contract's platform-term map, D term to N term. A mirrored pair's text must be
+equal once the D side's terms are swapped for these. A plural row comes before its
+singular, or the swap gives "certified querys" (contract revision 3.7). A new row
+needs seq's check."""
+
+
+def to_n_terms(text: str) -> str:
+    """D side text with each platform term swapped for the N side's term."""
+    for d_term, n_term in PLATFORM_TERMS:
+        text = text.replace(d_term, n_term)
+    return text
+
 
 class Platform(StrEnum):
     DATABRICKS = "databricks"
@@ -166,7 +186,9 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     ),
     "uc_describe": ToolSchema(
         "Describe a Unity Catalog object in the semantic layer: a table, a metric view "
-        "or a function, with its comments, tags and definition.",
+        "or a Unity Catalog function. It returns the comment, columns, tags and "
+        "constraints. A metric view adds its definition, and a Unity Catalog function "
+        "adds its inputs and text.",
         _object_schema(
             {
                 "object": {
@@ -206,6 +228,114 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     ),
 }
 """Arm D's tools that do not mirror an arm N tool."""
+
+_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe"]
+_METRIC_FILTER = _object_schema(
+    {
+        "column": {"type": "string", "description": "A declared dimension."},
+        "op": {"type": "string", "enum": ["=", "!=", "<", "<=", ">", ">="]},
+        "value": {"type": ["string", "number"]},
+    },
+    ["column", "op", "value"],
+)
+_QUERY_METRIC = ToolSchema(
+    f"Run one ratified metric and return the SQL and up to {ROW_LIMIT} rows. Inputs: "
+    "metric (the exact metric name), role (your role), optional dimensions (the "
+    "metric's declared dimensions, in the order you want them as columns) and "
+    "optional filters, a list of {column, op, value} on declared dimensions with "
+    "op one of = != < <= > >=. Each value is a string or a number, passed as a "
+    "string parameter. The columns are the dimensions in order, then the metric. "
+    "A repeated dimension counts once. An unratified metric, an undeclared "
+    "dimension or filter column, or an unknown role is an error that runs nothing.",
+    _object_schema(
+        {
+            "metric": {"type": "string", "description": "The exact metric name."},
+            "role": _ROLE,
+            "dimensions": {"type": "array", "items": {"type": "string"}},
+            "filters": {"type": "array", "items": _METRIC_FILTER},
+        },
+        ["metric", "role"],
+    ),
+)
+_JOIN_PATH = ToolSchema(
+    "Get the approved join paths between two concepts or tables, with each path's "
+    "ordered steps and any transform. Two names can be joined by one approved path "
+    "or by a chain of them. A name holding a dot is a table, and any other name is "
+    'a concept. When no approved path joins them, the error is "no approved join '
+    'path".',
+    _object_schema(
+        {
+            "from": {"type": "string", "description": "A concept or a table."},
+            "to": {"type": "string", "description": "A concept or a table."},
+        },
+        ["from", "to"],
+    ),
+)
+
+
+@dataclass(frozen=True)
+class ToolPair:
+    """One contract pair: arm D's tool and arm N's, each with its schema. The
+    descriptions are equal after ``to_n_terms`` and the inputs are the same."""
+
+    d_tool: str
+    n_tool: str
+    d: ToolSchema
+    n: ToolSchema
+
+
+TOOL_PAIRS: dict[str, ToolPair] = {
+    "P1": ToolPair(
+        "uc_get_context",
+        "get_context",
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_get_context"],
+        ARM_N_TOOL_SCHEMAS["get_context"],
+    ),
+    "P2": ToolPair(
+        "uc_describe",
+        "describe_object",
+        _DESCRIBE,
+        ToolSchema(
+            "Describe a knowledge graph node in the semantic layer: a table, a metric "
+            "or a certified query. It returns the comment, columns, tags and "
+            "constraints. A metric adds its definition, and a certified query adds "
+            "its inputs and text.",
+            _DESCRIBE.input_schema,
+        ),
+    ),
+    "P3": ToolPair("uc_query_metric", "query_metric", _QUERY_METRIC, _QUERY_METRIC),
+    "P4": ToolPair("uc_join_path", "join_path", _JOIN_PATH, _JOIN_PATH),
+    "P5": ToolPair(
+        "uc_trace_supply_exposure",
+        "trace_supply_exposure",
+        ARM_N_TOOL_SCHEMAS["trace_supply_exposure"],
+        ARM_N_TOOL_SCHEMAS["trace_supply_exposure"],
+    ),
+    "P6": ToolPair(
+        "uc_shortest_bom_path",
+        "shortest_bom_path",
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_shortest_bom_path"],
+        ARM_D_FIXED_TOOL_SCHEMAS["uc_shortest_bom_path"],
+    ),
+    "P7": ToolPair(
+        "uc_get_reference",
+        "get_reference",
+        ARM_N_TOOL_SCHEMAS["get_reference"],
+        ARM_N_TOOL_SCHEMAS["get_reference"],
+    ),
+    "P8": ToolPair(
+        "uc_check_policy",
+        "check_policy",
+        ARM_N_TOOL_SCHEMAS["check_policy"],
+        ARM_N_TOOL_SCHEMAS["check_policy"],
+    ),
+}
+"""Contract pairs P1 to P8 (docs/b3/tool-contract.md; P2 to P4 texts from
+revision 3.8). A pair whose tool is in the maps above points at that schema.
+P5, P7 and P8 mirror N's schema, and N's ``shortest_bom_path`` reads D's, as
+``databricks/tools.py`` and ``neo4j/tool_warehouse.py`` do. P3 and P4 have no
+entry in the maps yet; arms-wire registers them. P1's D schema is the old
+``uc_get_context`` until arms-wire rule 8."""
 
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
