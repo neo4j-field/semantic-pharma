@@ -265,7 +265,10 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
 
     nothing = tools.get_context({"question": "zzz qqq", "role": "COMP_ANALYST"})
     assert nothing.result["concepts"] == []
-    assert [p["policy"] for p in nothing.result["policies"]] == ["POL-AGT-05"]
+    assert [p["policy"] for p in nothing.result["policies"]] == [
+        "POL-AGT-05",
+        "POL-GOV-04",
+    ]
 
     memory = tools.get_context(
         {"question": "What did we conclude last time about exposure to supplier "

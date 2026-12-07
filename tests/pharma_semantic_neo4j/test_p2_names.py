@@ -67,7 +67,9 @@ def test_describe_object_finds_every_p2_name(tools: NeoTools, fks: list[FK]) -> 
 def test_join_path_finds_the_paths_that_read_each_p2_name(
     tools: NeoTools, graph: PlanGraph, fks: list[FK], module_inputs: BuildInputs
 ) -> None:
-    """Contract 3.6, seq's SHOULD: skip only an FK no approved path or chain links."""
+    """Contract 3.6, seq's SHOULD: skip only an FK no approved path or chain links.
+    The skip groups have no chain-length bound on purpose, so an FK that only a
+    chain longer than P4's limit links fails this test instead of being skipped."""
     paths = graph.read(cypher.query(cypher.TOOLS_FILE, "join_paths"))
     hits = [(n, p) for p in paths for n in _reads(p["steps"]) if n in _names(fks)]
     asks = [(n, p["to_concept"], {p["name"]}) for n, p in hits]
