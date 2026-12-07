@@ -170,6 +170,7 @@ class DSide:
     store: duckdb.DuckDBPyConnection
     uc: UcExecutor
     compiled: Path
+    imported_sets: frozenset[str]
 
     def context_keys(
         self, question: str, role: str, focus: Sequence[str]
@@ -234,12 +235,17 @@ class DSide:
         """The whole envelope of D's ``uc_get_reference`` handler, its call run
         as the asked set's branch of the compiled function, in the function's
         order. An imported set's branch reads ``reference_rows``. A warehouse
-        set's branch needs warehouse tables the store does not hold yet."""
+        set's branch needs warehouse tables the store does not hold yet. Any
+        other set, or a set whose branch is missing, raises (review R2-S1)."""
         body = _function_body(self.compiled, "get_reference")
         inner, order = body.split("SELECT * FROM (\n  ", 1)[1].rsplit("\n)\n", 1)
         branches = inner.split("\n  UNION ALL\n  ")
         own = [b for b in branches if f"'{set_name}' AS set_name" in b]
-        [branch] = own or [b for b in branches if "' AS set_name" not in b]
+        if not own and set_name in self.imported_sets:
+            own = [b for b in branches if "' AS set_name" not in b]
+        if not own:
+            raise ValueError(f"no get_reference branch for set {set_name!r}")
+        [branch] = own
         sql = f"SELECT * FROM (\n  {branch}\n)\n{order}"  # noqa: S608
         sql = sql.replace(":set_name", "$set_name").replace(":key", "$key")
         executor = BranchExecutor(self.store, sql, set_name, key)

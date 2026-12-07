@@ -26,8 +26,10 @@ def d_side(
     store: duckdb.DuckDBPyConnection,  # noqa: F811
     uc: UcExecutor,  # noqa: F811
     compiled: Path,  # noqa: F811
+    ctx: BuildContext,  # noqa: F811
 ) -> DSide:
-    return DSide(store, uc, compiled)
+    imported = frozenset(s.name for s in ctx.kb.imported_sets)
+    return DSide(store, uc, compiled, imported)
 
 
 @pytest.fixture(scope="module")

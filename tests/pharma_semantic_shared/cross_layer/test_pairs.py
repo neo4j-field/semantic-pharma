@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -293,6 +294,22 @@ def test_p7_reference_envelopes_are_equal(
         sql_in_n = {s for s in _strings(n_out) if SQL_TEXT.search(s)}
         assert sql_in_n <= sql_in_d, (set_name, key)
         assert _envelope(d_out) == _envelope(n_out), (set_name, key)
+
+
+@pytest.mark.parametrize("set_name", ["no_such_set", "reject_codes"])
+def test_p7_d_side_has_no_silent_fallback(
+    d_side: DSide, tmp_path: Path, set_name: str
+) -> None:
+    """Cross-layer review round 2 R2-S1: a set with no branch of its own raises
+    and names the set, whether it is unknown or its warehouse branch is gone."""
+    functions = d_side.compiled / "sql" / "60_functions.sql"
+    parts = functions.read_text(encoding="utf-8").split("\n  UNION ALL\n  ")
+    kept = [p for p in parts if f"'{set_name}' AS set_name" not in p]
+    assert len(parts) - len(kept) == (set_name != "no_such_set")
+    (tmp_path / "sql").mkdir()
+    (tmp_path / "sql" / functions.name).write_text("\n  UNION ALL\n  ".join(kept))
+    with pytest.raises(ValueError, match=set_name):
+        replace(d_side, compiled=tmp_path).reference(set_name, None)
 
 
 def test_the_warehouse_sets_are_the_knowledge_s(ctx: BuildContext) -> None:
