@@ -12,9 +12,9 @@ calls but keeps every refusal before the key check.
 With --databricks-only it redeploys arm D's layer and grants it, never touching
 Genie or running the key check. After guard.require_ready() it calls
 guard.require_data(). It then refuses, before any call, when PHARMA_ENV_FILE is
-not the live env file launch.py names, when the data, semantic or foreign
-catalog keeps its default name (so the layer lands only in the bench catalogs),
-and when the warehouse is the shared one. It runs the build phase, the metadata
+not the live env file launch.py names and when the warehouse is the shared one.
+Arm D and the deploy read the same live env file, so their catalogs match by
+construction, default names included. It runs the build phase, the metadata
 phase and the domains with the same absolute paths, then grants each role group
 the semantic-catalog statements of grants.py. Each step prints one line and
 nothing it logs, and a failed step exits nonzero before any later one.
@@ -269,8 +269,8 @@ def _step(name: str, call: Callable[[], object]) -> None:
 
 
 def databricks_only() -> None:
-    """Redeploy and grant arm D's layer in the bench catalogs only. Each catalog
-    must have a name other than its default, so no step reaches the shared ones."""
+    """Redeploy and grant arm D's layer in the catalogs of the live env file.
+    Arm D reads the same file, so their catalogs match by construction."""
     guard.require_data()
     named = os.environ.get(ENV_FILE_VAR)
     if (
@@ -279,14 +279,6 @@ def databricks_only() -> None:
     ):
         sys.exit(f"deploy refused: {ENV_FILE_VAR} is not the live env file")
     ctx = Context.create(dry_run=False, assume_yes=False)
-    names = ctx.resources
-    defaults = [
-        (names.data_catalog, DEFAULT_NAMES.data_catalog),
-        (names.semantic_catalog, DEFAULT_NAMES.semantic_catalog),
-        (names.foreign_catalog, DEFAULT_NAMES.foreign_catalog),
-    ]
-    if any(name == default for name, default in defaults):
-        sys.exit("deploy refused: a catalog keeps its default name")
     try:
         ctx.require_env(WAREHOUSE_ENV)
     except InfraError as err:

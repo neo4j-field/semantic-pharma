@@ -16,6 +16,7 @@ from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
 from pharma_semantic.databricks.deploy import select_steps
+from pharma_settings.resources import DEFAULT_NAMES
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _ENV = {
@@ -308,6 +309,8 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
 
 
 BENCH_ENV = _ENV | {"PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic_b2"}
+# The live env file names no catalog, so the bench catalogs are the defaults.
+LIVE_ENV = {k: v for k, v in _ENV.items() if "CATALOG" not in k}
 READY, LINES = ["guard", "data"], ["checks passed", "deploy build: ok"]
 DEPLOYED = [*READY, "settings", *["deploy"] * 3]
 DONE = [*LINES, "deploy metadata: ok", "deploy domains: ok"]
@@ -320,7 +323,7 @@ class DbxOnly:
         self.case = case
         self.calls: list[str] = []
         self.argv: list[list[str]] = []
-        env = _ENV if case == "default catalog" else BENCH_ENV
+        env = LIVE_ENV if case == "default catalogs" else BENCH_ENV
         shared = {"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}
         self.env = env | (shared if case == "shared warehouse" else {})
 
@@ -346,6 +349,7 @@ class DbxOnly:
 
     def grant(self, ctx: Context, *, semantic_only: bool) -> int:
         self.calls.append("grants" if semantic_only else "all grants")
+        assert self.case != "default catalogs" or ctx.resources == DEFAULT_NAMES
         sys.stderr.write("+ SQL on warehouse wh-bench: GRANT SELECT\n")
         if self.case == "grants fail":
             raise InfraError("GRANT SELECT failed")
@@ -358,7 +362,7 @@ EXPECTED = {  # Each case's calls and printed lines.
     "data differs": (READY, []),
     "no env file": (READY, []),
     "other env file": (READY, []),
-    "default catalog": ([*READY, "settings"], []),
+    "default catalogs": ([*DEPLOYED, "grants"], [*DONE, "grants: ok"]),
     "shared warehouse": ([*READY, "settings"], []),
     "deploy fails": (DEPLOYED[:-1], [*LINES, "deploy metadata: exit 2"]),
     "grants fail": ([*DEPLOYED, "grants"], [*DONE, "grants: failed"]),
@@ -375,7 +379,8 @@ def test_databricks_only_deploys_three_sections_then_grants(
 ) -> None:
     """r4-dbx-only rules 1, 2, 4, 7 and 9: the flag clash exits 2, a refusal comes
     before any call, then build, metadata and domains with the no-argument paths
-    and the grants. No Genie or key check, one line per step, no tracked file."""
+    and the grants. No Genie or key check, one line per step, no tracked file.
+    The default catalog names deploy, as the live env file names no catalog."""
     steps, lines = EXPECTED[case]
     monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", tmp_path / "live.env")
     monkeypatch.delenv("PHARMA_ENV_FILE", raising=False)
@@ -392,7 +397,8 @@ def test_databricks_only_deploys_three_sections_then_grants(
     monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check"))
     before = script.guard.git("status", "--porcelain")
     clash = ["--key-check-only"] if case == "flag clash" else []
-    with pytest.raises(SystemExit) if case != "pass" else nullcontext() as stop:
+    passes = case in ("pass", "default catalogs")
+    with nullcontext() if passes else pytest.raises(SystemExit) as stop:
         script.main(["--databricks-only", *clash])
     out = capsys.readouterr()
     if stop:
