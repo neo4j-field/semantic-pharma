@@ -68,11 +68,6 @@ def tool_shape(name: str, mirrors: str | None) -> ToolSchema:
     shape, n_tool = shapes[name]
     if mirrors != n_tool:
         raise ConfigError(f"tool {name} must mirror {n_tool}, not {mirrors}")
-    if mirrors:
-        return ToolSchema(
-            f"{shape.description} Served by a Unity Catalog function.",
-            shape.input_schema,
-        )
     return shape
 
 
