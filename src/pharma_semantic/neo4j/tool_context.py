@@ -7,6 +7,7 @@ from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
 from pharma_semantic.shared.concept_match import ConceptTerms
+from pharma_semantic.shared.decision_match import PriorDecision, related_decisions
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
     metric_guidance,
@@ -15,7 +16,6 @@ from pharma_semantic.shared.knowledge import (
 from pharma_settings.resources import ResourceNames
 
 CONTEXT_LIMIT = 8
-DECISION_LIMIT = 3
 NAME_SCORE = 3.0
 MIN_OVERLAP = 0.5
 
@@ -321,56 +321,33 @@ def context_policies(
     return out
 
 
-def _decision_terms(text: str, prefixes: set[str]) -> set[str]:
-    """Content words, plus whole ids such as ``s-104`` whose prefix is known."""
-    ids = {
-        m.group(0).lower()
-        for m in ID_PATTERN.finditer(text)
-        if m.group(1).upper() in prefixes
-    }
-    return _content(_words(text)) | ids
-
-
-def rank_decisions(
+def prior_decisions(
     text: str, prefixes: set[str], artifacts: set[str], decisions: list[Row]
 ) -> list[dict[str, Any]]:
-    """The prior decisions related to a question, best first, at most
-    ``DECISION_LIMIT``.
-
-    A decision is related when its question shares two terms with this one, or
-    one term and an artifact it used with the context. Shared artifacts and
-    shared terms each count one toward the rank.
-    """
-    asked = _decision_terms(text, prefixes)
-    known = {p.upper() for p in prefixes}
-    ranked = []
-    for d in decisions:
-        shared_terms = asked & _decision_terms(d["question"], known)
-        shared_artifacts = sorted(artifacts & set(d["used"]))
-        if len(shared_terms) < 2 and not (shared_terms and shared_artifacts):
-            continue
-        score = len(shared_terms) + len(shared_artifacts)
-        ranked.append(
-            (
-                -score,
-                d["id"],
-                {
-                    "key": f"prior_decisions:{d['id']}",
-                    "id": d["id"],
-                    "question": d["question"],
-                    "answer": d["answer"],
-                    "role": d["role"],
-                    # Neo4j and Python dates print as ISO text.
-                    "when": None if d["when"] is None else str(d["when"]),
-                    "artifacts_used": d["used"],
-                    "shared_artifacts": shared_artifacts,
-                    "sql": d["sql"],
-                },
-            )
-        )
-    return [entry for _, _, entry in sorted(ranked, key=lambda r: r[:2])][
-        :DECISION_LIMIT
+    """The prior decisions the shared rule relates to a question, best first,
+    each from its graph row (brief p1-decisions)."""
+    rows = {d["id"]: d for d in decisions}
+    shared = [
+        PriorDecision(d["id"], d["question"], tuple(d["used"])) for d in decisions
     ]
+    out = []
+    for r in related_decisions(text, prefixes, artifacts, shared):
+        d = rows[r.id]
+        out.append(
+            {
+                "key": f"prior_decisions:{r.id}",
+                "id": r.id,
+                "question": d["question"],
+                "answer": d["answer"],
+                "role": d["role"],
+                # Neo4j and Python dates print as ISO text.
+                "when": None if d["when"] is None else str(d["when"]),
+                "artifacts_used": d["used"],
+                "shared_artifacts": list(r.shared_artifacts),
+                "sql": d["sql"],
+            }
+        )
+    return out
 
 
 def described(row: Row) -> dict[str, Any]:
