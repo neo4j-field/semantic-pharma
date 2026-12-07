@@ -7,22 +7,26 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from neo4j.exceptions import Neo4jError
 
-from pharma_eval.agent import arm_adapters, loop
+from pharma_eval.agent import arm_adapters, cli, loop
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
-from pharma_eval.agent.config import Principal, load_arms_config
+from pharma_eval.agent.config import HarnessConfig, Principal, load_arms_config
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
+from pharma_eval.agent.plan import Plan
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.records import Arm, Role
 from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
@@ -132,6 +136,45 @@ def test_n_reference_on_a_warehouse_set_reaches_the_runner(
     assert out.error is None
     assert [name for name, _ in backend.calls] == [PRINCIPAL.name]
     assert [s.principal for s in out.meta.sql] == [PRINCIPAL.name]
+
+
+def test_open_runner_gives_n_the_run_warehouse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 4 (d) [seq M1]: the real open_runner hands neo_graph a warehouse on its
+    own dbx backend, and N's get_reference reaches it as the principal."""
+    dbx = FakeSqlBackend(Platform.DATABRICKS, lambda sql: QueryResult([], []))
+    seen: list[Warehouse | None] = []
+
+    @contextmanager
+    def graph(
+        _: object, as_of: date | None, wh: Warehouse | None = None
+    ) -> Iterator[None]:
+        seen.append(wh)
+        arm_adapters.configure_neo(NoGraph(), as_of, wh)
+        yield
+        arm_adapters.configure_neo(None)
+
+    stubs: dict[str, Any] = {
+        "require_environment": lambda *a: None,
+        "require_env": lambda name: "space",
+        "check_manifest": lambda *a, **k: "hash",
+        "resolve_application_ids": lambda p, roles: p,
+        "databricks_backend": lambda endpoint: dbx,
+        "model_client": lambda *a, **k: None,
+        "neo4j_settings": lambda: None,
+        "neo_graph": graph,
+    }
+    for name, stub in stubs.items():
+        monkeypatch.setattr(cli, name, stub)
+    monkeypatch.setattr(HarnessConfig, "databricks_endpoint", lambda self: None)
+    plan = Plan.model_construct(manifest=tmp_path, holdout_dir=tmp_path)
+    with cli.open_runner(plan, [Arm.NEO4J], [], "") as runner:
+        assert len(seen) == 1 and seen[0] is not None
+        n = runner.registries[Arm.NEO4J]
+        out = n.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
+    assert out.error is None
+    assert [name for name, _ in dbx.calls] == [PRINCIPAL.name]
 
 
 def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:
