@@ -870,3 +870,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **NIT 1, the private `_knowledge_tables` import:** Making it public goes on the Later list, with the private `_words` import.
   - **NIT 2:** Raising on a case collision goes to `dbx-layer-5` item 10.
   - **NIT 3:** A default-catalog input under a run env goes on the Later list, as low risk.
+- **P4 skip set:** Lane C found that `{prescriber.terr_id -> territory}` cannot be the whole skip set. Three more FKs have both tables read by some approved path, but no path and no chain links the two tables, so N's P4 says "no approved join path". The three are `raw_3p.clmlns_adj -> core.payer_spine`, `raw_3p.clmlns_adj -> core.product` and `raw_3p.rxt_wkly -> core.product`. Ruling, option (a):
+  - **Skip rule:** Both sides skip P4 for an FK where no single approved path in `join_paths.yaml` reads both of its tables. They compute this from the YAML and assert it equals those four FKs, with territory as the fourth. Every other FK must pass P4.
+  - **The three FKs:** Adding approved paths for them would change the knowledge that every arm reads. So they go on the Later list with the territory gap, as knowledge items for both layers, and no arm loses by them.
+  - **Next steps:** Lane C commits the test on `neo-layer-5`, and `dbx-layer-5` item 9 now names the four-FK set. seq gets the test lines.
