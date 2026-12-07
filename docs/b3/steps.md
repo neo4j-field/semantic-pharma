@@ -887,3 +887,15 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **D's direct-path check:** Lane B pushed `37c98f46`, test-only. When one approved path reads both of an FK's tables, D's P4 must return `chained` false and at least one such path. N's test asks for every such path. The two agree today, because one path reads both tables of the one FK that runs. The lane B reviewer checks this difference.
 - **Lane C round 6 merged:** b3 `3388a554` merges `op/b3-neo-layer-6` at `52db9dc0`. It is test-only: the Docker no-match line now expects `POL-GOV-04` too, and a docstring says the skip groups have no chain bound on purpose. The driver reviewed the diff itself, because it is 6 lines. CI is green. The driver ran the Docker tests locally on the merged tip, one container, with docker empty before and after: 12 of 12 pass. Full mypy is clean.
 - **D's direct-path check tightened:** Lane B's `0740f424` changes `direct & found` to `direct <= found`, per seq. D's test now asks for every single approved path, as N's does.
+- **D's P1 stop:** Lane B stopped `dbx-layer-5` before P1, items 1 to 8. Items 9 to 11 and both follow-ups are pushed at `0740f424` with green test jobs. Lane B gave three reasons:
+  - **Schema:** D's P1 schema in `tool_contract.py` is lane E's.
+  - **Store:** Contract P1 says each layer serves content "from its own store", but D's Unity Catalog layer holds no business rules, relationships, standards, teams, roles or platforms. `item_parity.yaml` lists those as Databricks open gaps.
+  - **Helpers:** N's P1 row shaping lives in the neo4j package.
+- **The ruling.** It keeps the contract as written, with no revision:
+  - **`dbx-layer-5`:** It merges with items 9 to 11, after the lane B reviewer.
+  - **`dbx-layer-6`, the store:** D's compile loads every kind of knowledge item N's P1 reads into Unity Catalog reference tables, as `reference_load.py` already does for policies, roles and decisions. A DuckDB test checks the rows equal the knowledge, and the closed open gaps leave `item_parity.yaml`. This is D's own store. Reading the YAML at run time was option (A), and it was dropped because P1 would then not come from D's layer.
+  - **`neo-layer-7`:** Lane C moves N's pure row-shaping helpers into `shared/context_shape.py` with no behavior change. P2's shared `tags_and_constraints` is the precedent. This was option (C).
+  - **`dbx-layer-7`:** P1's handler reads D's reference tables with SQL and shapes the rows with the shared helpers. Its brief comes after `dbx-layer-6` and `neo-layer-7` merge.
+  - **Lane E:** The P1 schema change in `tool_contract.py` goes in its next brief.
+  - **Option (B):** Serving only what Unity Catalog had was dropped, because key sets must be equal.
+  - **The rest:** S5's snapshot, S4's wiring and the 49 Genie-era gaps move to `dbx-layer-8`.
