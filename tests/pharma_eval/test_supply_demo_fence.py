@@ -59,17 +59,31 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
 # table status_listed (round 3 review NIT 2). Per docs/b3/briefs/n-pin-certified.md,
 # ARM_N_LAYER also covers the certified SQL that pharma-neo build loads, each file
-# framed as its repo path, a zero byte, its bytes and a zero byte.
+# framed as its repo path, a zero byte, its bytes and a zero byte. Per
+# docs/b3/briefs/n-pin-inputs.md it covers every repo file pharma-neo build reads
+# outside data/, which test_n_layer_inputs.py checks (seq M1): the knowledge YAML,
+# with the metric specs, and the imported reference sets as well. The build skips
+# reference/index.json, but it stays: import_reference writes it with the sets.
 ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
-ARM_N_LAYER = "3a57abbc0a700b77fc694edadfcd9647ec1044c9b344612921de28414e2ba1b4"
+ARM_N_LAYER = "690ee6f57e7eca23321cd8a2bfc674ceb69b241d8b99355318108ab5ad96776e"
+ARM_N_INPUTS = (
+    "semantic/neo4j/*.cypher",
+    "semantic/shared/certified/*.sql",
+    "semantic/shared/knowledge/*.yaml",
+    "semantic/shared/knowledge/reference/*.json",
+)
+
+
+def arm_n_files(root: Path) -> list[str]:
+    """The sorted repo paths the arm N digest covers."""
+    paths = (p.relative_to(root).as_posix() for g in ARM_N_INPUTS for p in root.glob(g))
+    return sorted(paths)
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
     assert snapshot_dir(root / "semantic/databricks")["layer_snapshot"] == ARM_D_LAYER
     digest = hashlib.sha256()
-    paths = [*root.glob("semantic/neo4j/*.cypher")]
-    paths += root.glob("semantic/shared/certified/*.sql")
-    for rel in sorted(p.relative_to(root).as_posix() for p in paths):
+    for rel in arm_n_files(root):
         data = (root / rel).read_bytes()
         assert b"\0" not in data, rel
         digest.update(rel.encode() + b"\0" + data + b"\0")
