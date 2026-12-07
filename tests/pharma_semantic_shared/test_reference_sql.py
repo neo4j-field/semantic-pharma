@@ -306,19 +306,27 @@ def test_both_sides_return_one_envelope(set_name: str) -> None:
         assert out["meta"]["rows_returned"] == 1
 
 
+@pytest.mark.parametrize("names", ["default", "bench"])
 @pytest.mark.parametrize("key", [None, "RET"])
 @pytest.mark.parametrize("set_name", sorted(REFERENCE_SETS))
-def test_n_envelope_names_no_semantic_catalog(set_name: str, key: str | None) -> None:
+def test_n_envelope_names_no_semantic_catalog(
+    set_name: str, key: str | None, names: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Rule 22 R1 [seq STOP on rule 26]: arm N is fenced from the semantic
     catalog, so no ``pharma_semantic`` name reaches its envelope, ``meta.sql``
-    included. Its P7 ``function`` is D's after the term map."""
+    included. Its P7 ``function`` is D's after the term map. Rule 29: under
+    bench names it names neither the bench catalog nor the default one."""
+    if names == "bench":
+        _bench_env(monkeypatch)
     text = row_json({"code": "RET"})
     graph = Graph([{"data": text, "keyValues": ["RET"], "ordinal": 1}])
     runner = Runner(Rows(COLUMNS, [[set_name, "RET", text]]))
     n_out = n_side({"set_name": set_name, "key": key}, runner, graph)
     assert n_out.error is None, n_out.error
     assert n_out.result["function"] == "get_reference"
-    assert DEFAULT_NAMES.semantic_catalog not in json.dumps(n_out.to_dict())
+    envelope = json.dumps(n_out.to_dict())
+    assert DEFAULT_NAMES.semantic_catalog not in envelope
+    assert ResourceNames.from_env().semantic_catalog not in envelope
 
 
 def _source_tables(set_name: str) -> set[str]:
@@ -328,12 +336,19 @@ def _source_tables(set_name: str) -> set[str]:
     return {t.rsplit(".", 1)[-1].lower() for t in tables}
 
 
+@pytest.mark.parametrize("names", ["default", "bench"])
 @pytest.mark.parametrize("key", [None, "K"])
 @pytest.mark.parametrize("set_name", WAREHOUSE_SETS)
-def test_the_model_never_sees_the_join(set_name: str, key: str | None) -> None:
+def test_the_model_never_sees_the_join(
+    set_name: str, key: str | None, names: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Rule 22 R2 [review MUST 2, seq S1, C1, C2]: N's ``model_view`` holds no
     JOIN and no source table, and its ``meta.sql`` text is D's after the term
-    map. ``to_dict`` keeps the statement that ran for the audit."""
+    map. ``to_dict`` keeps the statement that ran for the audit. Rule 29: the
+    term map follows the run's ResourceNames, so this holds under bench names."""
+    if names == "bench":
+        _bench_env(monkeypatch)
+    catalog = ResourceNames.from_env().semantic_catalog
     tool_input = {"set_name": set_name, "key": key}
     n_runner, d_runner = Runner(), Runner()
     n_out, d_out = n_side(tool_input, n_runner), d_side(tool_input, d_runner)
@@ -351,6 +366,8 @@ def test_the_model_never_sees_the_join(set_name: str, key: str | None) -> None:
     assert ("JOIN" in ran) == (set_name in {"market_definition", "ndc_crosswalk"})
     assert [s["shown"] for s in d_out.to_dict()["meta"]["sql"]] == [None]
     assert view == n_out.to_dict() | {"meta": view["meta"]}
+    assert f"{catalog}.tools.get_reference(" in d_out.meta.sql[0].sql
+    assert n_out.result["function"] == to_n_terms(d_out.result["function"])
 
 
 def test_the_plan_holds_the_contract_sets(ctx: BuildContext) -> None:

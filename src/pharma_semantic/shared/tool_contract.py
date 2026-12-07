@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, NamedTuple
 
-from pharma_settings.resources import DEFAULT_NAMES
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 ROW_LIMIT = 200
 TIMEOUT_S = 60
@@ -25,8 +25,9 @@ INPUT_WHITESPACE = " \t\n\r"
 purpose. A role or purpose that holds nothing else counts as missing."""
 
 D_TOOL_PREFIX = "uc_"
+_D_P7_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
 PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
-    (f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference", "get_reference"),
+    (_D_P7_FUNCTION, "get_reference"),
     (D_TOOL_PREFIX, ""),
     ("Unity Catalog object", "knowledge graph node"),
     ("Unity Catalog functions", "certified queries"),
@@ -37,12 +38,14 @@ PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
 equal once the D side's terms are swapped for these. A plural row comes before its
 singular, or the swap gives "certified querys" (contract revision 3.7). A new row
 needs seq's check. D's P7 function by its default name is N's ``get_reference``,
-so no semantic catalog name reaches arm N [neo-layer-9 rule 22 R1]."""
+so no semantic catalog name reaches arm N [neo-layer-9 rule 22 R1]. ``to_n_terms``
+puts the same row under the run's ResourceNames first [rule 29]."""
 
 
 def to_n_terms(text: str) -> str:
     """D side text with each platform term swapped for the N side's term."""
-    for d_term, n_term in PLATFORM_TERMS:
+    run_p7 = (ResourceNames.from_env().physical(_D_P7_FUNCTION), "get_reference")
+    for d_term, n_term in (run_p7, *PLATFORM_TERMS):
         text = text.replace(d_term, n_term)
     return text
 
