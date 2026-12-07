@@ -16,6 +16,7 @@ Never read, list, search or name any of these:
 - B2's question files, answer keys, run records or `b2-records`;
 - `eval/results/b3-cal*`;
 - the scratch folder `semantic-pharma-b3-scratch/`.
+- the driver's session scratchpad under `/private/tmp/claude-502/`. Never list it.
 
 `docs/b3/b2-diagnosis.md` is allowed and is your evidence source. If a file you open turns out to hold question text or a key, close it, read no further, and report the path.
 
