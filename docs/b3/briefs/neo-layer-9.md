@@ -28,7 +28,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 15. **NULL key [seq check 1]:** An empty or missing key binds `:key` as a typed STRING NULL, never an untyped NULL. A test checks that a no-key call's parameter list holds `key` with type STRING and no value, on N and on D's handler.
 16. **One set list [seq check 2]:** Both sides take the known-set list and the unknown-set error text, including its sorted "known sets" list, from the same shared spec. A test checks that the `reference_sets` names in N's offline load plan equal that spec's names.
-17. **Same envelope [seq check 3]:** N's P7 result holds the same fields as D's, after the term map. It never adds the SQL text or any field D lacks, so the agent never sees the join on N only. A test compares the two envelopes' keys for a warehouse set and an imported set.
+17. **Same envelope [seq check 3, contract 3.9]:** N returns D's envelope for every set, warehouse and imported: `function` through the term map, `columns` `[set_name, key_value, row_json]`, `rows` with `row_json` as JSON text, `row_count` and `truncated`. The imported sets change from a list of decoded rows to this shape. N's P7 result holds the same fields as D's, after the term map. It never adds the SQL text or any field D lacks, so the agent never sees the join on N only. A test compares the two envelopes' keys for a warehouse set and an imported set.
 
 ## Paths
 

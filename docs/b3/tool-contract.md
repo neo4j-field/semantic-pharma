@@ -243,3 +243,11 @@ seq answered the four questions. A shared matcher is right. G without base tools
 | S4, memory writes off by test | Descriptions and prompts, "Memory writes" |
 | S5, base tools and banned words in the description test | Descriptions and prompts, "Base tools and banned words" |
 | N1, pair names differ only by `uc_` | P2 is `uc_describe_object` and `describe_object` |
+
+## Revision 3.9, lane E's second stop
+
+Lane E's whole-envelope check, cross-layer rule 11, found two things at `op/b3-cross-layer` `674351b2`. These rules change no tool input.
+
+- **P7 envelope:** D's shape is the one both sides return. That shape is `function`, `columns` `["set_name", "key_value", "row_json"]`, `rows` with `row_json` as JSON text, `row_count` and `truncated`. D's shape comes from its compiled function, and `neo-layer-9` rule 2 allows no compiled byte change. N's warehouse sets already run D's SELECT, so their rows come back in this shape. N's imported sets change from a list of decoded rows to this envelope, and `function` names N's tool through the term map. Branch `neo-layer-9` builds it as rule 17.
+- **B2 arm pins:** The test that pins B2's arm D and arm N prompts and `arms.yaml` entries is retired for D and N. The plan's "Removed" list drops the B2 snapshot check as the D and N gate, because the layers change on purpose now, and it rules out a B2-as-deployed D arm. The fresh R3 snapshot freeze and pre-registration 3 replace it. W stays pinned. B2's hashes stay in the test file as a comment, so B2's report can still be checked against them. Lane E makes the change, citing this line.
+
