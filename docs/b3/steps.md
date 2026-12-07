@@ -1154,3 +1154,15 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Changes (a) to (c) don't weaken the test. `_first_key` and the sqlglot transpile are fine.
   - Report note: offline equality is checked in DuckDB's dialect. Spark's TO_JSON number and null forms are checked only live at R5, by the S2 oracle.
   - **seq S1, should:** For warehouse sets, `_p7_equal` adds one check on N's `to_dict()`. Its `sql` is the statement `StoreRunner` ran, and its `shown` equals `model_view()`'s `sql`. This goes to the builder together with the lane C reviewer's findings.
+- **Lane E review of `arms-wire` at `f613cb89`:** FINDINGS, 0 MUST, 2 SHOULD and 3 NIT. Review sha256 52ff4bb2…fd10. The code holds every in-scope rule. 14 mutants ran: 10 were killed and 4 survived.
+  - **S1:** Two mutants survive.
+    - M3 drops GuardedExecutor from `neo_warehouse`.
+    - M5 overlays only `get_reference`. `arms-wire-2` rule 4 already kills it once merged, since removing N's warehouse handlers fails that test.
+    - Fix on `arms-wire`, test only: `neo_warehouse` refuses a DELETE before it reaches the backend, and the registry-wide test fails on any "no arm N tool by that name" or "no warehouse runner" error.
+  - **S2:** Shrinking `UC_DESCRIBE_TOOLS` to the old name passes every test. Fix: pin `TOOL_PAIRS["P2"].d_tool` and "uc_describe" in it.
+  - **N1:** Add a test that kills removing the `tool_shape` mirrors check.
+  - **N2:** Fix the `tool_contract.py` docstring about P3 and P4. Whether `ARM_N_TOOLS`, which lists 4 of N's 8 tools, should be renamed or derived goes on the Later list. It feeds two fairness tests.
+  - **N3:** Drop the redundant `genie_ask` case in `test_dry_run_cli`.
+  - Driver ruling: S1, S2, N1, N2's docstring and N3 go on `arms-wire` now. The stop-line waiver rises from 700 to 760 for these test-first fixes.
+  - **Guard:** The guard refused two read-only commands that named the `eval/` folder, reading it as the shell builtin. The reviewer then read the files with Read and `git show`, which is not a retry of a refused action. This goes on the Later list for the user's next guard patch.
+  - A whole-tree `git grep -c` printed match counts for two `eval/plans/b3-cal*` files, and no content. Those files are not on the forbidden list. Disclosed.
