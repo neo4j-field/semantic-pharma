@@ -10,18 +10,21 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import duckdb
+import sqlglot
 import yaml
 
 from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.common import METRICS_SCHEMA, TOOLS_SCHEMA, uc_table
 from pharma_semantic.neo4j import tool_metric
 from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.tool_warehouse import Warehouse
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.knowledge import WarehouseSet
 from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_settings.resources import ResourceNames
 
@@ -106,6 +109,49 @@ def _answer(result: Mapping[str, Any] | None, error: str | None) -> JoinAnswer:
     )
 
 
+def _run_cut(
+    store: duckdb.DuckDBPyConnection,
+    sql: str,
+    parameters: Mapping[str, object],
+    max_rows: int,
+) -> Rows:
+    """Databricks ``sql`` run on the store in DuckDB's dialect, its ``:name``
+    markers bound, cut at the row limit as the warehouse cuts it."""
+    [duck] = sqlglot.transpile(sql, read="databricks", write="duckdb")
+    cur = store.execute(duck, dict(parameters))
+    columns = [c[0] for c in cur.description]
+    rows = [list(r) for r in cur.fetchall()]
+    return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+
+
+def warehouse_tables(sets: Sequence[WarehouseSet]) -> list[str]:
+    """The UC name of each table a warehouse P7 set reads."""
+    fields = {f.rpartition(".")[0] for ws in sets for f in ws.fields.values()}
+    return sorted({uc_table(r) for r in fields | {ws.from_table for ws in sets}})
+
+
+@dataclass(frozen=True)
+class StoreRunner:
+    """N's warehouse in the pair tests: N's statement on D's seeded store with
+    the parameters N bound, cut at the row limit as the warehouse cuts it.
+    ``ran`` keeps each statement in the order it ran [seq S1]."""
+
+    store: duckdb.DuckDBPyConnection
+    ran: list[str] = field(default_factory=list)
+
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
+        self.ran.append(sql)
+        return _run_cut(self.store, sql, parameters or {}, max_rows)
+
+
 def _function_body(compiled: Path, name: str) -> str:
     """D's compiled function ``name``, with its parameters as ``:name`` markers."""
     sql = (compiled / "sql" / "60_functions.sql").read_text(encoding="utf-8")
@@ -137,10 +183,7 @@ class BranchExecutor:
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
         bound = self._check_call(sql, parameters)
-        cur = self.store.execute(self.sql, bound)
-        columns = [c[0] for c in cur.description]
-        rows = [list(r) for r in cur.fetchall()]
-        return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+        return _run_cut(self.store, self.sql, bound, max_rows)
 
     def _check_call(
         self, sql: str, parameters: Mapping[str, object] | None
@@ -240,10 +283,11 @@ class DSide:
         return _function_body(self.compiled, name)
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The whole envelope of D's ``uc_get_reference`` handler, its call run
-        as the asked set's branch of the compiled function, in the function's
-        order. An imported set's branch reads ``reference_rows``. A warehouse
-        set's branch needs warehouse tables the store does not hold yet. Any
+        """The whole envelope of D's ``uc_get_reference`` handler as the model
+        sees it (review NIT 3), its call run as the asked set's branch of the
+        compiled function, in the function's order. An imported set's branch
+        reads ``reference_rows``. A warehouse
+        set's branch reads the seeded warehouse tables [p7-seed rule 1]. Any
         other set, or a set whose branch is missing, raises (review R2-S1)."""
         body = _function_body(self.compiled, "get_reference")
         inner, order = body.split("SELECT * FROM (\n  ", 1)[1].rsplit("\n)\n", 1)
@@ -255,11 +299,10 @@ class DSide:
             raise ValueError(f"no get_reference branch for set {set_name!r}")
         [branch] = own
         sql = f"SELECT * FROM (\n  {branch}\n)\n{order}"  # noqa: S608
-        sql = sql.replace(":set_name", "$set_name").replace(":key", "$key")
         executor = BranchExecutor(self.store, sql, set_name, key)
         [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
         handler = tools.DatabricksTools(executor).mirrored(tool)
-        return handler({"set_name": set_name, "key": key}, Ctx()).to_dict()
+        return handler({"set_name": set_name, "key": key}, Ctx()).model_view()
 
 
 class PairGraph(PlanGraph):
@@ -355,10 +398,15 @@ class PairGraph(PlanGraph):
 @dataclass(frozen=True)
 class NSide:
     graph: PairGraph
+    store: duckdb.DuckDBPyConnection | None = None
+    """D's seeded store, for N's warehouse P7 sets [p7-seed]."""
 
     @property
     def tools(self) -> NeoTools:
-        return NeoTools(self.graph)
+        if self.store is None:
+            return NeoTools(self.graph)
+        warehouse = Warehouse(StoreRunner(self.store), (duckdb.Error,))
+        return NeoTools(self.graph, warehouse=warehouse)
 
     def context_keys(
         self, question: str, role: str, focus: Sequence[str]
@@ -422,5 +470,19 @@ class NSide:
         return text
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The whole envelope of N's ``get_reference``."""
-        return self.tools.get_reference({"set_name": set_name, "key": key}).to_dict()
+        """The whole envelope of N's ``get_reference`` as the model sees it, as
+        the run's principal: a warehouse set's statement is its shown text
+        [neo-layer-9 rule 22 R2]."""
+        args = {"set_name": set_name, "key": key}
+        return self.tools.get_reference(args, Ctx()).model_view()
+
+    def reference_record(
+        self, set_name: str, key: str | None
+    ) -> tuple[Mapping[str, Any], list[str]]:
+        """N's ``get_reference`` audit record, ``to_dict``, with each statement
+        its warehouse ran, in order [seq S1]."""
+        assert self.store is not None, set_name
+        runner = StoreRunner(self.store)
+        neo = NeoTools(self.graph, warehouse=Warehouse(runner, (duckdb.Error,)))
+        args = {"set_name": set_name, "key": key}
+        return neo.get_reference(args, Ctx()).to_dict(), runner.ran

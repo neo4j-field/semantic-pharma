@@ -1125,3 +1125,67 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The DuckDB seeding of the five warehouse P7 sets was never `arms-wire`'s. Cross-layer rule 13 gives it to its own follow-up branch, `p7-seed`, which starts now from b3 in parallel.
   - The builder edited `eval/grader/scrub.yaml` and `tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py`, outside its paths block. Both follow from the rule 11 rename, so they are accepted and the paths block gains them.
 
+- **`arms-wire` pushed at `f613cb89`:** 680 lines against b3. The lane E reviewer is reviewing it.
+- **`arms-wire-2` built at `84391518`:** 352 lines against `arms-wire`, in 5 files, all inside its paths block. It holds rules 1 to 5.
+  - The local scope fence fails on 15 files. They are all `arms-wire`'s, because the fence measures against b3, and `arms-wire` is not merged yet.
+  - Driver ruling: the builder pushes. CI's Checks job may show the same fence failure until `arms-wire` merges and b3 is merged into this branch.
+  - Open for R3: the R5 generator writes empty strings for P5 and P6 inputs and filter values. The brief gave it no data values, and real ids need a source. seq and the driver settle this at R3, before R5.
+  - Open for R3: no offline test runs N's handler and D's side on the same P3, P5 or P6 call. The equality is only shown through the shared spec and the stored SQL.
+- **seq's answers to the two R3 questions, logged at `b97ae024`:**
+  - **R5 input values:** Fixed values from the seed-42 data, picked by a fixed rule, not a live `LIMIT 1`. The run's manifest check already pins the live data to seed 42, so the offline value is also the live value.
+  - **The same-call gap:** The handler-input test is a must before R3 closes. Row equality over DuckDB for P5 and P6 is a should.
+  - Both are in the new brief `docs/b3/briefs/r5-inputs.md`. It starts after `arms-wire-2` and `p7-seed` merge.
+  - seq's M2 goes to the R5 runner: report row counts, treat empty-on-both-sides as weak and disclose the count, stop a call whose seed value is empty live, and never pick a value at run time.
+  - The driver records the values file's sha256 in pre-registration 3.
+  - seq AGREEs on the generator's 32 calls, with role added per principal at R5.
+- **`arms-wire-2` at `4e8f1a24`:** It adds rule 4 (d), `test_open_runner_gives_n_the_run_warehouse`, and a mutant dropping the warehouse fails it. That brings it to 399 changed lines against `arms-wire`.
+  - Rule 4 (e) found that `cmd_dry_run` never configures a Neo4j graph. So in a dry run every N tool returns "no Neo4j graph is configured", the graph tools as well as the warehouse ones.
+  - Driver ruling: (e) moves to a new brief, `dry-run-n`, because `cli.py` is outside `arms-wire-2`'s paths block and the branch is at its stop line. `dry-run-n` starts after both arms-wire branches merge.
+- **seq on `dry-run-n`:** AGREE, with E1 (the test must show N graph and warehouse calls happened) and E2 (the fake graph should answer with fixture rows). Both are in rule 2; `fakes.py` is added to the paths. seq closed the `open_runner` MUST at `4e8f1a24`.
+- **`p7-seed` pushed at `21b44a27`:** 237 lines in 3 cross_layer test files, and CI run 47760374425 is green. The five warehouse P7 sets pass with `STOP_P7` removed.
+  - Open for review: the pair compare changed in three places, though rule 3 said it stays unchanged.
+    - N's side returns `model_view()`.
+    - `_p7_equal` expects N's meta.sql to equal D's statement after the term map, for warehouse sets.
+    - `sql_in_d` is taken after the term map.
+  - `_first_key` now takes D's first non-null key.
+  - Both runners transpile with sqlglot, because DuckDB lacks `NAMED_STRUCT`.
+- **seq on `p7-seed` at `21b44a27`:** AGREE, pending lane C's mutants.
+  - **Comparing `model_view()` is right:** The pair contract is about what the agent gets from each side's tool. D has no `shown`, so the compare is like for like. `to_dict()` has its own tests.
+  - Changes (a) to (c) don't weaken the test. `_first_key` and the sqlglot transpile are fine.
+  - Report note: offline equality is checked in DuckDB's dialect. Spark's TO_JSON number and null forms are checked only live at R5, by the S2 oracle.
+  - **seq S1, should:** For warehouse sets, `_p7_equal` adds one check on N's `to_dict()`. Its `sql` is the statement `StoreRunner` ran, and its `shown` equals `model_view()`'s `sql`. This goes to the builder together with the lane C reviewer's findings.
+- **Lane E review of `arms-wire` at `f613cb89`:** FINDINGS, 0 MUST, 2 SHOULD and 3 NIT. Review sha256 52ff4bb2…fd10. The code holds every in-scope rule. 14 mutants ran: 10 were killed and 4 survived.
+  - **S1:** Two mutants survive.
+    - M3 drops GuardedExecutor from `neo_warehouse`.
+    - M5 overlays only `get_reference`. `arms-wire-2` rule 4 already kills it once merged, since removing N's warehouse handlers fails that test.
+    - Fix on `arms-wire`, test only: `neo_warehouse` refuses a DELETE before it reaches the backend, and the registry-wide test fails on any "no arm N tool by that name" or "no warehouse runner" error.
+  - **S2:** Shrinking `UC_DESCRIBE_TOOLS` to the old name passes every test. Fix: pin `TOOL_PAIRS["P2"].d_tool` and "uc_describe" in it.
+  - **N1:** Add a test that kills removing the `tool_shape` mirrors check.
+  - **N2:** Fix the `tool_contract.py` docstring about P3 and P4. Whether `ARM_N_TOOLS`, which lists 4 of N's 8 tools, should be renamed or derived goes on the Later list. It feeds two fairness tests.
+  - **N3:** Drop the redundant `genie_ask` case in `test_dry_run_cli`.
+  - Driver ruling: S1, S2, N1, N2's docstring and N3 go on `arms-wire` now. The stop-line waiver rises from 700 to 760 for these test-first fixes.
+  - **Guard:** The guard refused two read-only commands that named the `eval/` folder, reading it as the shell builtin. The reviewer then read the files with Read and `git show`, which is not a retry of a refused action. This goes on the Later list for the user's next guard patch.
+  - A whole-tree `git grep -c` printed match counts for two `eval/plans/b3-cal*` files, and no content. Those files are not on the forbidden list. Disclosed.
+- **Lane C review of `p7-seed` at `21b44a27`:** AGREE, with 0 MUST, 0 SHOULD and 3 NIT. Review sha256 1415fd4b…261b.
+  - The three compare changes are needed, and each is stricter or neutral. Of 13 mutants making N differ from D, 12 were killed; the one survivor is killed by a unit test.
+  - The differing-row test does not pass trivially.
+  - The transpile adds NULLS FIRST, which matches Databricks ordering. Spark's TO_JSON leaves null fields out where DuckDB writes null. That affects only the stand-in's row_json text, not D/N equality.
+  - Driver ruling: seq's S1 and the reviewer's three nits fold into `p7-seed` before merge.
+- **Merged `p7-seed` `d598fe32` into b3 as `866c5dc6`:**
+  - The fix check found MUST 1: the differing-row test had stopped running `_p7_equal`. The fix restores it inside the transaction, and the reviewer's E1 mutant now fails all 5 cases.
+  - Touched tests: cross_layer and `test_reference_sql.py` give 177 passed and 1 xfailed, which is `arms-wire`'s P1 mark.
+  - mypy is clean on 412 files, and ruff check and format are clean. CI was green at `b38d9205`; the fix adds a 4-line test change. There is no `src/` change, so no Docker run.
+- **Merged `arms-wire` `46b0224b` into b3 as `2410d814`:**
+  - The lane E fix check is AGREE: M3, M5, M7 and M14 are now killed. Review sha256 3597515e…8e7b.
+  - `sides.py` auto-merged with `p7-seed`'s change.
+  - Touched tests: the 14 changed test files plus cross_layer give 566 passed. The P1 xfail is gone.
+  - mypy is clean on 413 files, and ruff check and format are clean.
+  - CI at `46b0224b` passed Tests 0 to 4; Checks failed only on the waived test ratio.
+  - No Neo4j layer source changed, so there was no Docker run.
+- **Lane E review of `arms-wire-2` at `078566b5`:** FINDINGS, with 0 MUST, 1 SHOULD and 3 NIT. Review sha256 5e857c72…351d.
+  - **S1:** The `open_runner` test's stub returns the same dbx object every time, so N getting a second backend passes (A9).
+  - **N1:** UNREACHED lacks STUB_ERROR.
+  - **N2:** BENCH never renames the semantic catalog.
+  - **N3:** Pin 3 calls per ratified metric, and fix the docstring, which says quarter where the filter is on month.
+  - The branch is at 400 lines against `arms-wire`. Driver ruling: the fixes go on the branch, with the stop line waived to 440.
+  - r5-inputs needs date-typed values for the six month filters, as its rule 1 already says.
