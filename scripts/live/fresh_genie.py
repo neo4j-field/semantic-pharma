@@ -4,8 +4,9 @@ The rules are docs/b3/briefs/r4-fresh-genie.md. The script takes no arguments.
 It calls guard.require_ready() and guard.require_data() first, then refuses,
 before any write, a PHARMA_ENV_FILE that is unset or names another file than
 launch.LIVE_ENV_FILE, the shared warehouse 1ad956697a680c71, a title equal to the
-benchmark space's, a body that lists one of lane D's store functions and a
-space that already has this title (in GENIE_PARENT_PATH when that is set).
+benchmark space's, a GENIE_PARENT_PATH under /Workspace/Shared, where every
+user inherits CAN_MANAGE, a body that lists one of lane D's store functions and
+a space that already has this title (in GENIE_PARENT_PATH when that is set).
 
 It builds the Genie body in memory the way ``pharma-dbx deploy --section
 genie`` does, from the repo's data/manifest.json and data/, and creates the
@@ -14,9 +15,11 @@ PHARMA_GENIE_SPACE_ID in the env file and is never printed. Each role group
 gets CAN_RUN.
 
 Then come the read-only checks of docs/b3/briefs/r4-genie-learning.md. The
-learning check reads the space's permissions and SCIM groups and fails when a
-role principal can edit or manage the space or is a workspace admin, directly
-or through nested groups. Two read-backs must give the same canonical hash,
+learning check reads the space's permissions and SCIM groups. It fails when a
+role principal is a workspace admin, directly or through nested groups, and
+when any group but admins, an unnamed holder or a role service principal holds
+an edit level. Users pass and print as "a user". Two read-backs must give the
+same canonical hash,
 which prints as the live baseline. The reads come after the grant, so the
 baseline is the space as the script leaves it.
 """
@@ -70,7 +73,7 @@ WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 STORE_FUNCTIONS = (TABLE_DOCS_FUNCTION, JOIN_PATHS_FUNCTION, CONTEXT_STORE_FUNCTION)
 POST_CREATE = "The space exists and the env file holds its id."
-EDIT_LEVELS = frozenset({"CAN_EDIT", "CAN_MANAGE"})
+EDIT_LEVELS = frozenset({"CAN_EDIT", "CAN_MANAGE", "IS_OWNER"})
 ADMINS = "admins"
 SCIM_FIELDS = "id,displayName,applicationId,groups"
 RERUN = "A rerun refuses by title."
@@ -123,6 +126,13 @@ def _require_live_env_file(named: str) -> None:
         or Path(named).expanduser().resolve() != launch.LIVE_ENV_FILE.resolve()
     ):
         _refuse(f"{ENV_FILE_VAR} must name launch.LIVE_ENV_FILE")
+
+
+def _refuse_shared(parent: str) -> None:
+    """A space under Shared inherits users: CAN_MANAGE [review MUST-1]."""
+    path = parent.rstrip("/").removeprefix("/Workspace")
+    if path == "/Shared" or path.startswith("/Shared/"):
+        _refuse(f"{parent} is under /Workspace/Shared, where users can manage it")
 
 
 def _same_title(ws: WorkspaceClient, parent: str) -> bool:
@@ -179,8 +189,25 @@ def _principals(ctx: Context, ws: WorkspaceClient) -> list[Principal]:
 
 
 def _holder(entry: AccessControlResponse) -> str:
+    if entry.user_name:
+        return "a user"
     named = entry.group_name or entry.display_name or entry.service_principal_name
-    return named or entry.user_name or "unnamed"
+    return named or "unnamed"
+
+
+def _edits(entry: AccessControlResponse, principals: list[Principal]) -> bool:
+    """Whether an entry with an edit level fails [review MUST-1]. A group fails
+    unless it is admins, which the admin check has shown holds no role
+    principal, because SCIM may not list system groups such as users. A user is
+    no role principal. A service principal fails if it is a role's."""
+    if entry.user_name:
+        return False
+    if entry.group_name:
+        return entry.group_name != ADMINS
+    if not entry.service_principal_name:
+        return True
+    held = {entry.service_principal_name, entry.display_name}
+    return any(held & p.names for p in principals)
 
 
 def learning_check(ctx: Context, ws: WorkspaceClient, space_id: str) -> list[str]:
@@ -198,10 +225,7 @@ def learning_check(ctx: Context, ws: WorkspaceClient, space_id: str) -> list[str
         }
         line = f"{_holder(entry)}: {', '.join(sorted(levels))}"
         print(line)
-        held = {entry.group_name, entry.display_name, entry.service_principal_name}
-        if levels & EDIT_LEVELS and any(
-            held & (p.names | p.groups) for p in principals
-        ):
+        if levels & EDIT_LEVELS and _edits(entry, principals):
             failures.append(line)
     return failures
 
@@ -241,6 +265,7 @@ def main() -> None:
         _refuse(f"{warehouse} is the shared warehouse")
     if ctx.resources.genie_title == TITLE:
         _refuse("the title is the benchmark Genie space's title")
+    _refuse_shared(parent)
     print("settings read")
     body = space_body(guard.ROOT / "data" / "manifest.json", guard.ROOT / "data")
     listed = store_functions(body, ctx.resources)
