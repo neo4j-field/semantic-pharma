@@ -859,3 +859,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **D2:** Lane E adds "Each value is a string or a number, and is passed as a string parameter."
   - **D3:** Lane E adds that the metric is the last column and that a repeated dimension counts once.
   - **Pass:** The term map and the banned words pass.
+- **Lane B round 4 pushed:** `op/b3-dbx-layer-4` is at `cba74f4b`, with 275 changed lines. It builds items 1 to 5. CI passed all test shards and failed only the waived checks. The lane B reviewer is reviewing it. Lane B builds P1 next on `dbx-layer-5`, which holds the P1 rulings (a) to (d) as items. The rest goes to `dbx-layer-6`.
+- **Lane C round 5 pushed:** `op/b3-neo-layer-5` is at `71a78ae0`, with 198 changed lines. It builds rules 1 to 6, and only rules 3 and 4 needed code. The lane C reviewer is reviewing it, and I am watching CI for the rule 6 Docker test. Findings:
+  - **Knowledge gap:** The FK `prescriber.terr_id -> territory` has no approved join path. This is a knowledge gap on both layers, not a name form. It goes on the Later list for the knowledge lane.
+  - **Denied pytest call:** The auto-mode classifier denied one pytest call that named the Docker test's node id. The builder did not retry it.
