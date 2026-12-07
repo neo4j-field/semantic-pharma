@@ -2,8 +2,7 @@
 
 Each test runs both sides through the seam in sides.py and checks its pair's
 "equal when" rule from docs/b3/tool-contract.md. P8 keeps today's test,
-tests/pharma_semantic_databricks/test_purpose_agreement.py. The tests fail until
-lanes B and C build their sides and lane E wires the seam.
+tests/pharma_semantic_databricks/test_purpose_agreement.py.
 """
 
 from __future__ import annotations
@@ -14,11 +13,24 @@ from typing import Any
 
 import pytest
 
+from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
 
-from .sides import D_SIDE, N_SIDE, WAITS, JoinAnswer, MetricFilter, shared_metrics
+from .sides import DSide, JoinAnswer, MetricFilter, NSide, SharedMetric
 
-pending = pytest.mark.xfail(strict=True, reason=WAITS, raises=NotImplementedError)
+STOP_P2 = pytest.mark.xfail(
+    strict=True,
+    reason="lane E stop item: D's type, comment, definition and names differ from "
+    "N's beyond the term map, not only on dbx-layer-10's warehouse comment",
+)
+STOP_P7 = pytest.mark.xfail(
+    strict=True,
+    reason="lane E stop item: for a warehouse set N gives the set's source and "
+    "fields, D gives its warehouse rows",
+)
+WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
+WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
 
 ROOT = Path(__file__).resolve().parents[3]
 CERTIFIED = ROOT / "semantic/shared/certified"
@@ -108,35 +120,36 @@ def _one_line(sql: str) -> str:
 
 def test_the_term_map_swaps_each_d_term_for_n_terms() -> None:
     text = "uc_describe_object reads a Unity Catalog object, metric views and a "
-    text += "Unity Catalog function."
+    text += "Unity Catalog function, and Unity Catalog functions read tables."
     expected = "describe_object reads a knowledge graph node, metrics and a "
-    expected += "certified query."
+    expected += "certified query, and certified queries read tables."
     assert to_n_terms(text) == expected
 
 
-@pending
 @pytest.mark.parametrize(("question", "role", "focus"), CONTEXT_CALLS)
 def test_p1_context_gives_equal_knowledge_keys(
-    question: str, role: str, focus: tuple[str, ...]
+    d_side: DSide, n_side: NSide, question: str, role: str, focus: tuple[str, ...]
 ) -> None:
-    d_keys = D_SIDE.context_keys(question, role, focus)
+    d_keys = d_side.context_keys(question, role, focus)
     assert d_keys
-    assert d_keys == N_SIDE.context_keys(question, role, focus)
+    assert d_keys == n_side.context_keys(question, role, focus)
 
 
-@pending
-def test_p2_describe_object_is_equal_after_the_term_map() -> None:
-    names = ["pharma_demo.core.product", *(m.name for m in shared_metrics())]
+@STOP_P2
+def test_p2_describe_object_is_equal_after_the_term_map(
+    d_side: DSide, n_side: NSide, metrics: list[SharedMetric]
+) -> None:
+    names = ["pharma_demo.core.product", *(m.name for m in metrics)]
     names += [path.stem for path in sorted(CERTIFIED.glob("*.sql"))]
     for name in names:
-        d_out = D_SIDE.describe_object(name)
+        d_out = d_side.describe_object(name)
         assert d_out, name
-        assert _n_terms(d_out) == _n_terms(N_SIDE.describe_object(name)), name
+        assert _n_terms(d_out) == _n_terms(n_side.describe_object(name)), name
 
 
-@pending
-def test_p3_both_sides_compile_from_the_same_shared_spec() -> None:
-    metrics = shared_metrics()
+def test_p3_both_sides_compile_from_the_same_shared_spec(
+    d_side: DSide, n_side: NSide, metrics: list[SharedMetric]
+) -> None:
     assert metrics
     for m in metrics:
         calls: list[tuple[tuple[str, ...], tuple[MetricFilter, ...]]] = [((), ())]
@@ -147,24 +160,23 @@ def test_p3_both_sides_compile_from_the_same_shared_spec() -> None:
             else []
         )
         for dims, filters in calls:
-            d_query = D_SIDE.metric_query(m.name, dims, filters)
-            assert d_query == N_SIDE.metric_query(m.name, dims, filters), m.name
+            d_query = d_side.metric_query(m.name, dims, filters)
+            assert d_query == n_side.metric_query(m.name, dims, filters), m.name
             assert not isinstance(d_query, str), d_query
             spec = (d_query.source_table, d_query.expression)
             assert spec == (m.source_table, m.expression), m.name
             assert (d_query.dimensions, d_query.filters) == (dims, filters), m.name
         bad = (("not_a_declared_column",), ())
-        d_error = D_SIDE.metric_query(m.name, *bad)
+        d_error = d_side.metric_query(m.name, *bad)
         assert isinstance(d_error, str), m.name
-        assert d_error == N_SIDE.metric_query(m.name, *bad), m.name
+        assert d_error == n_side.metric_query(m.name, *bad), m.name
 
 
-@pending
 @pytest.mark.parametrize(
     ("start", "end", "chosen"), JOIN_CASES.values(), ids=JOIN_CASES
 )
 def test_p4_join_path_follows_the_contract_rule(
-    start: str, end: str, chosen: tuple[str, ...]
+    d_side: DSide, n_side: NSide, start: str, end: str, chosen: tuple[str, ...]
 ) -> None:
     by_name = {p["name"]: p for p in JOIN_PATHS}
     if chosen:
@@ -173,23 +185,36 @@ def test_p4_join_path_follows_the_contract_rule(
         expected = JoinAnswer(chosen, steps, transforms)
     else:
         expected = JoinAnswer((), (), (), "no approved join path")
-    assert D_SIDE.join_path(JOIN_PATHS, start, end) == expected
-    assert N_SIDE.join_path(JOIN_PATHS, start, end) == expected
+    assert d_side.join_path(JOIN_PATHS, start, end) == expected
+    assert n_side.join_path(JOIN_PATHS, start, end) == expected
 
 
-@pending
 @pytest.mark.parametrize("name", ["trace_supply_exposure", "shortest_bom_path"])
-def test_p5_p6_both_sides_hold_the_shared_sql(name: str) -> None:
-    shared = _one_line((CERTIFIED / f"{name}.sql").read_text())
-    assert _one_line(D_SIDE.certified_sql(name)) == shared
-    assert _one_line(N_SIDE.certified_sql(name)) == shared
+def test_p5_p6_both_sides_hold_the_shared_sql(
+    d_side: DSide, n_side: NSide, name: str
+) -> None:
+    """The shared SQL as load_certified reads it, its comment lines left out."""
+    [shared] = [_one_line(q.text) for q in load_certified() if q.name == name]
+    assert _one_line(d_side.certified_sql(name)) == shared
+    assert _one_line(n_side.certified_sql(name)) == shared
 
 
-@pending
-@pytest.mark.parametrize("set_name", REFERENCE_SETS)
-def test_p7_reference_rows_are_equal(set_name: str) -> None:
-    d_out = D_SIDE.reference(set_name, None)
-    assert d_out.get("error") is None and d_out.get("result"), set_name
-    assert d_out == N_SIDE.reference(set_name, None)
-    missing = D_SIDE.reference(set_name, "NO-SUCH-KEY")
-    assert missing == N_SIDE.reference(set_name, "NO-SUCH-KEY")
+@pytest.mark.parametrize(
+    "set_name",
+    [
+        pytest.param(s, marks=STOP_P7) if s in WAREHOUSE_SETS else s
+        for s in REFERENCE_SETS
+    ],
+)
+def test_p7_reference_rows_are_equal(
+    d_side: DSide, n_side: NSide, set_name: str
+) -> None:
+    d_out = d_side.reference(set_name, None)
+    assert d_out.get("error") is None and d_out.get("rows"), set_name
+    assert d_out == n_side.reference(set_name, None)
+    missing = d_side.reference(set_name, "NO-SUCH-KEY")
+    assert missing == n_side.reference(set_name, "NO-SUCH-KEY")
+
+
+def test_the_warehouse_sets_are_the_knowledge_s(ctx: BuildContext) -> None:
+    assert sorted(WAREHOUSE_SETS) == sorted(w.name for w in ctx.kb.warehouse_sets)
