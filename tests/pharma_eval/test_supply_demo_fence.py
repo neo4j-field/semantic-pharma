@@ -62,7 +62,8 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # framed as its repo path, a zero byte, its bytes and a zero byte. Per
 # docs/b3/briefs/n-pin-inputs.md it covers every repo file pharma-neo build reads
 # outside data/, which test_n_layer_inputs.py checks (seq M1): the knowledge YAML,
-# with the metric specs, and the imported reference sets as well.
+# with the metric specs, and the imported reference sets as well. The build skips
+# reference/index.json, but it stays: import_reference writes it with the sets.
 ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
 ARM_N_LAYER = "690ee6f57e7eca23321cd8a2bfc674ceb69b241d8b99355318108ab5ad96776e"
 ARM_N_INPUTS = (

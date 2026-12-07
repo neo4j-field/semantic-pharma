@@ -3,44 +3,59 @@ real build opens (seq M1), and a knowledge byte N uses moves D's pin (seq M2).""
 
 from __future__ import annotations
 
-import functools
 import importlib.util
-import os
+import json
 import shutil
+import subprocess  # noqa: TID251 - seq M1 traces a fresh interpreter
 import sys
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
-
-import pytest
+from typing import cast
 
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
-from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import ManifestCatalogReader
-from pharma_semantic.neo4j.config import Neo4jSettings
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.reference import load_imported
 
-_opened: list[str] = []
-_recording = [False]
 MEASURE = "THEN trx_qty ELSE 0 END) / NULLIF(SUM(trx_qty), 0)"
+HOOK = """import json, os, sys
+_opened = []
+sys.addaudithook(lambda e, a: _opened.append(os.path.abspath(os.fsdecode(a[0])))
+                 if e == "open" and isinstance(a[0], (str, bytes)) else None)
+"""
+N_BUILD = """import contextlib
+from pharma_semantic.neo4j import cli
+from pharma_semantic.neo4j.config import Neo4jSettings
+class Graph:
+    writes = 0
+    def write(self, query, params=None): Graph.writes += 1
+cli.connect = lambda settings: contextlib.nullcontext(Graph())
+Neo4jSettings.from_env = staticmethod(lambda: None)
+assert cli.main(["build", "--data", sys.argv[1]]) == 0 and Graph.writes
+"""
 
 
-def _audit(event: str, args: tuple[Any, ...]) -> None:
-    if _recording[0] and event == "open" and isinstance(args[0], str | bytes):
-        _opened.append(os.fsdecode(args[0]))
-
-
-@functools.cache
-def _install_audit() -> None:
-    """An audit hook cannot be removed, so it is installed once and gated."""
-    sys.addaudithook(_audit)
+def opened_repo_files(root: Path, snippet: str, *args: str) -> set[str]:
+    """Run ``snippet`` in a fresh interpreter, with an open() audit hook installed
+    before any import, and return the repo-relative paths it opened. No cache
+    or import from this process can hide a read [seq M2 ruling on SHOULD-1]."""
+    code = HOOK + snippet + "print(json.dumps(_opened))\n"
+    run = subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-c", code, *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+        stdin=subprocess.DEVNULL,
+    )
+    paths = {Path(p) for p in json.loads(run.stdout.splitlines()[-1])}
+    return {p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root)}
 
 
 def _arm_n_files(root: Path) -> Callable[[Path], list[str]]:
@@ -53,42 +68,14 @@ def _arm_n_files(root: Path) -> Callable[[Path], list[str]]:
     return cast(Callable[[Path], list[str]], module.arm_n_files)
 
 
-class _Graph:
-    writes = 0
-
-    def write(self, query: str, params: Mapping[str, Any] | None = None) -> None:
-        self.writes += 1
-
-
-def test_the_build_reads_no_repo_file_outside_the_arm_n_digest(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_build_reads_no_repo_file_outside_the_arm_n_digest(root: Path) -> None:
     """seq M1. The fixture data dir stands in for data/, which the pin leaves out."""
-    graph = _Graph()
-
-    @contextmanager
-    def connect(settings: object) -> Iterator[_Graph]:
-        yield graph
-
-    monkeypatch.setattr(Neo4jSettings, "from_env", staticmethod(lambda: None))
-    monkeypatch.setattr(cli, "connect", connect)
-    data = root / "tests/pharma_semantic_shared/fixtures"
-    _install_audit()
-    _opened.clear()
-    _recording[0] = True
-    try:
-        assert cli.main(["build", "--data", str(data)]) == 0
-    finally:
-        _recording[0] = False
-    assert graph.writes > 0
-    read = {Path(p).resolve() for p in _opened}
+    data = "tests/pharma_semantic_shared/fixtures"
     inputs = {
-        p.relative_to(root).as_posix()
-        for p in read
-        if p.is_relative_to(root)
-        and not p.is_relative_to(data)
-        and p.relative_to(root).parts[0] not in {"data", ".venv"}
-        and p.suffix not in {".py", ".pyc"}
+        p
+        for p in opened_repo_files(root, N_BUILD, str(root / data))
+        if not p.startswith((f"{data}/", "data/", ".venv/"))
+        and not p.endswith((".py", ".pyc"))
     }
     assert "semantic/shared/knowledge/metric_specs.yaml" in inputs
     assert sorted(inputs - set(_arm_n_files(root)(root))) == []
@@ -103,8 +90,8 @@ def _n_plan(knowledge: Path, manifest: Path) -> LoadPlan:
 def test_a_metric_measure_byte_moves_both_the_n_plan_and_the_d_snapshot(
     root: Path, tmp_path: Path
 ) -> None:
-    """seq M2. D compiles its metric views from the same metric specs, so a byte in
-    a measure arm N loads must move D's layer_snapshot as well."""
+    """seq M2. One byte in the trx_share_by_market measure moves both the N load
+    plan and D's layer_snapshot."""
     data = root / "tests/pharma_semantic_shared/fixtures"
     manifest = data / "manifest.json"
     knowledge = tmp_path / "knowledge"
