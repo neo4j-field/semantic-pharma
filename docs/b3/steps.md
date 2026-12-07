@@ -1092,3 +1092,15 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - `arms-wire` rule 13 switches the loop to `model_view()` alongside rule 12. It carries C1 to C3.
   - C4 goes to the pre-registration 3 checklist.
   - seq agreed that D's stamp keeps showing D its own function name.
+- **`neo-layer-9` fix round pushed `103dcdf9`:** It holds rules 21, 22 (R1 and R2), 23, 25 and 27. Rule 26 is withdrawn, through a new commit on top.
+  - The branch is 21 files, +1336 and −464. loop.py is untouched, and there are no forbidden paths.
+  - Five mutants were killed: N4, N10, R1, S4 and S10. The rule 27 auditor test fails when the shown text is stamped as sql.
+  - Locally: shared, Neo4j and Databricks passed 1328 with 6 xfailed. pharma_eval passed 1032. mypy is clean on 412 files.
+  - **Rulings:**
+    - Rule 28: the shown text casts the set name, as D's statement does.
+    - Rule 29: the term-map row follows the run's ResourceNames, for bench names.
+    - Rule 30: the stop line is waived to 1900, because it was 1800 after MUST-driven fixes.
+  - **Builder findings:**
+    - It named the Docker test file in a pytest `--ignore` flag. Nothing ran, so it is logged only.
+    - The rule 27 transcript must hold `to_dict()`, which arms-wire rule 13 already requires.
+  - The lane C reviewer rechecks `903f3121..103dcdf9`, and the driver checks rule 29's diff itself.

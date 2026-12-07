@@ -94,3 +94,12 @@ The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review fil
 26. **Withdrawn [seq STOP]:** D's full name in N would raise an auditor fence flag on every N warehouse call. Rule 22 R1 sets N's `function` to `get_reference` through the term map. Change the local rule 26 commit with a new commit on top, and keep the marks that `08474dfb` removed off.
 27. **Auditor test [seq M3, R4]:** Run the real `Auditor` over a fake N transcript holding one warehouse P7 call, both with and without a key, and assert zero fence flags. If the auditor uses `history_calls`, the real statement must match and add no unexplained history row. Add the matching D case.
 
+## Fix round report, `103dcdf9`, 2026-12-06
+
+28. **Shown text [builder decision]:** N's `shown` text is `SELECT * FROM get_reference(CAST(:set_name AS STRING), CAST(:key AS STRING))`. It matches D's statement after the term map. Rule 22's literal was a driver error, and the equality test is what binds.
+29. **The term map follows the run's names [builder finding]:** The rule 22 R1 row maps only the default catalog name. Under bench names, D's stamp names the bench catalog. Live R5 compares pairs under the names the run uses, so the row must come from the ResourceNames in use, not from the default.
+    - Add a test that runs the R2 equality and the `function` compare under a bench `ResourceNames`.
+    - Show the test fails on `103dcdf9`.
+    - If the change needs a file outside the paths block, stop and report.
+30. **Stop line [driver ruling]:** Changed lines count insertions plus deletions, as for lane E. The branch was at 1441 at `903f3121` and is at 1800 at `103dcdf9`, against the 1450 line. The fix round came from review and seq MUSTs, so it is waived up to 1900. Rule 29 must stay under that.
+
