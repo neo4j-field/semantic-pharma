@@ -14,7 +14,7 @@ import duckdb
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ArmToolConfig, load_arms_config
+from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.prompts import system_prompt
 from pharma_eval.agent.sql_guard import check_read_only, semantic_fence
 from pharma_eval.records import Arm
@@ -37,10 +37,9 @@ from pharma_semantic.shared.tags_constraints import FACTS
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
-    ARM_N_TOOLS,
     ROW_LIMIT,
     TIMEOUT_S,
-    TUNED_D_TOOLS,
+    TOOL_PAIRS,
     Platform,
 )
 from pharma_settings.resources import DEFAULT_NAMES
@@ -217,18 +216,52 @@ def _domain_objects(domain: dict[str, Any]) -> list[str]:
     return [*domain["tables"], *domain["metric_views"]]
 
 
-def _arm_d_tools(arm: str = "D") -> dict[str, str | None]:
-    arms = yaml.safe_load(ARMS.read_text())["arms"][arm]["tools"]
-    return {t["name"]: t.get("mirrors") for t in arms if t["name"] != "genie_ask"}
+def _arm_d_tools() -> dict[str, str | None]:
+    arms = yaml.safe_load(ARMS.read_text())["arms"]["D"]["tools"]
+    return {t["name"]: t.get("mirrors") for t in arms}
+
+
+def test_tool_names_are_the_contract_pairs() -> None:
+    """arms-wire rule 6: every pair's D tool, P3 and P4 included, has a handler."""
+    pairs = [p.d_tool for p in TOOL_PAIRS.values()]
+    handlers = tools.DatabricksTools(FakeExecutor()).handlers()
+    assert sorted(tools.TOOL_NAMES) == sorted(handlers)
+    assert sorted(tools.TOOL_NAMES) == sorted(pairs)
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input", "error"),
+    [
+        ("uc_join_path", {"from": "a"}, "to is required"),
+        ("uc_join_path", {"from": "a", "to": "b", "x": 1}, "unknown input fields: x"),
+        ("uc_query_metric", {"metric": "m"}, "role"),
+    ],
+)
+def test_p3_and_p4_handlers_check_the_contract_inputs(
+    name: str, tool_input: dict[str, Any], error: str
+) -> None:
+    """arms-wire rule 6: tool_handler serves P3 and P4, and an input error runs
+    nothing."""
+    executor = FakeExecutor()
+    tools.configure(executor, (FakeError,))
+    try:
+        out = tools.tool_handler(name)(tool_input, Ctx())
+    finally:
+        tools._configured = None
+    assert error in str(out.error)
+    assert executor.calls == []
 
 
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
-    base = _arm_d_tools()
-    assert set(tools.TOOL_NAMES) == {*base, *TUNED_D_TOOLS}
-    assert list(_arm_d_tools("T")) == [*base, "uc_get_context"]
     for tool in tools.MIRRORED:
-        mirrors = _arm_d_tools()[tool.tool]
-        assert mirrors == (tool.function if tool.function in ARM_N_TOOLS else None)
+        assert _arm_d_tools()[tool.tool] == tool.function
+
+
+@pytest.mark.parametrize("pair", ["P5", "P6"])
+def test_p5_and_p6_call_sql_the_certified_query_text(pair: str) -> None:
+    """arms-wire rule 7, contract 3.1 "P5 and P6 sql" [seq 3.1 S1]."""
+    for shape in (TOOL_PAIRS[pair].d, TOOL_PAIRS[pair].n):
+        assert shape.description.endswith(" and sql, the certified query text.")
 
 
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
@@ -340,8 +373,8 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_get_reference", {"set_name": "lead_times", "x": 1}, "unknown input"),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
-        ("uc_describe", {"object": " "}, "object is required"),
-        ("uc_describe", {"object": 3}, "object must be a string"),
+        ("uc_describe_object", {"object": " "}, "object is required"),
+        ("uc_describe_object", {"object": 3}, "object must be a string"),
         ("uc_get_context", {"role": "R"}, "question is required"),
         ("uc_get_context", {"question": "", "role": "R"}, "question is required"),
         ("uc_get_context", {"question": "Q"}, "role is required"),
@@ -364,7 +397,7 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
     executor = FakeExecutor(Rows(["table_type"], []))
     handlers = tools.DatabricksTools(executor).handlers()
     for obj in (METRIC, "supply_demo.dbo.bom", CERTIFIED):
-        handlers["uc_describe"]({"object": obj}, Ctx())
+        handlers["uc_describe_object"]({"object": obj}, Ctx())
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
     handlers["uc_shortest_bom_path"]({"material_id": "a", "finished_good": "b"}, Ctx())
     handlers["uc_get_reference"]({"set_name": "lead_times", "key": "API"}, Ctx())
@@ -375,7 +408,7 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
 
 
 def _describe(executor: Any, obj: str) -> dict[str, Any]:
-    out = tools.DatabricksTools(executor).uc_describe({"object": obj}, Ctx())
+    out = tools.DatabricksTools(executor).uc_describe_object({"object": obj}, Ctx())
     assert out.error is None, out.error
     result: dict[str, Any] = out.result
     return result
@@ -584,7 +617,7 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
 ) -> None:
     """Contract revision 3.6, "P2 names usable": for every FK in the plan, each
     ``object`` and ``references`` name D's P2 gives is a table name D's
-    ``run_sql`` accepts and ``uc_describe`` finds under the same name, and
+    ``run_sql`` accepts and ``uc_describe_object`` finds under the same name, and
     ``uc_join_path`` links the two. P4 is skipped only for an FK whose tables
     no approved path in ``join_paths.yaml`` links, alone or in a chain, and
     that skip set is exactly the four FKs N's test asserts (steps.md "P4 skip
@@ -637,7 +670,7 @@ def test_p2_names_are_usable_by_run_sql_uc_describe_and_uc_join_path(
 
 def test_factory_without_executor_returns_an_error() -> None:
     tools._configured = None
-    out = tools.tool_handler("uc_describe")({"object": "a.b.c"}, Ctx())
+    out = tools.tool_handler("uc_describe_object")({"object": "a.b.c"}, Ctx())
     assert out.error and "no Databricks executor" in out.error
 
 
@@ -661,7 +694,7 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
+def test_the_b2_arms_are_pinned() -> None:
     arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
     pins = {
         arm: (
@@ -671,8 +704,3 @@ def test_arm_t_adds_only_uc_get_context_and_the_b2_arms_are_pinned() -> None:
         for arm in B2_ARM_PINS
     }
     assert pins == B2_ARM_PINS
-    base, tuned = arms[Arm.DATABRICKS], arms[Arm.TUNED]
-    extra = ArmToolConfig("uc_get_context", base.tools[1].impl)
-    assert tuned.tools == (*base.tools, extra)
-    line = f"- uc_get_context: {ARM_D_FIXED_TOOL_SCHEMAS['uc_get_context'].description}"
-    assert line in system_prompt("databricks_tuned")

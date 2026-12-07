@@ -28,6 +28,7 @@ from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
 from pharma_eval.records import Arm, RunRecord
 from pharma_eval.scoring import route
 from pharma_eval.scoring.auditor import load_transcript
+from pharma_semantic.shared.tool_contract import UC_DESCRIBE_TOOLS
 
 DATA_TOOLS = frozenset({"run_sql"})
 PER = 1_000_000  # prices are per million tokens
@@ -40,14 +41,14 @@ class _Described(BaseModel, frozen=True):
     table: str
 
 
-CONTEXT_TABLES: dict[Arm, tuple[str, Names]] = {
+CONTEXT_TABLES: dict[Arm, tuple[tuple[str, ...], Names]] = {
     Arm.NEO4J: (
-        "get_context",
+        ("get_context",),
         lambda c: [t["table"] for t in c["envelope"]["result"]["tables"]],
     ),
-    Arm.DATABRICKS: ("uc_describe", lambda c: [c["input"]["object"]]),
+    Arm.DATABRICKS: (UC_DESCRIBE_TOOLS, lambda c: [c["input"]["object"]]),
     Arm.WAREHOUSE: (
-        "describe_table",
+        ("describe_table",),
         lambda c: [_Described.model_validate(c["envelope"]["result"]).table],
     ),
 }
@@ -158,13 +159,13 @@ def precision(d: Path, record: RunRecord) -> float | None:
     """The share of the run's context tables, from its arm's tool calls with no error,
     that its agent SQL read. None with no context table. Both sides are casefolded
     and a metric view stands for its source tables, as route scores them."""
-    tool, names = CONTEXT_TABLES[record.arm]
+    tools, names = CONTEXT_TABLES[record.arm]
     calls = load_transcript(d / record.transcript_path)["tool_calls"]
-    ok = [c for c in calls if c["name"] == tool and not c["envelope"].get("error")]
+    ok = [c for c in calls if c["name"] in tools and not c["envelope"].get("error")]
     try:
         found = [n.casefold() for c in ok for n in names(c)]
     except ValidationError:
-        bad_result = f"run {record.run_id} has a {tool} result with no table"
+        bad_result = f"run {record.run_id} has a {tools[0]} result with no table"
         raise ConfigError(bad_result) from None
     if bad := [n for n in found if len(n.split(".")) < 3]:
         raise ConfigError(

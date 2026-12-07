@@ -9,11 +9,12 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.arm_tools import ArmDeps, build_registry
+from pharma_eval.agent.arm_tools import ArmDeps, build_registry, tool_shape
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
     ArmConfig,
+    ArmToolConfig,
     ConfigError,
     Principal,
     Service,
@@ -33,6 +34,7 @@ from pharma_eval.records import Arm, Role
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     BASE_TOOLS,
+    TOOL_PAIRS,
     Platform,
     ToolResult,
 )
@@ -40,15 +42,15 @@ from pharma_semantic.shared.tool_contract import (
 ROOT = Path(__file__).resolve().parents[2]
 ARMS_YAML = ROOT / "eval/config/arms.yaml"
 B3_PLANS = sorted((ROOT / "eval/plans").glob("b3*.yaml"))
-# records.Arm has no G yet, so G's wiring is tested under a stand-in arm key. The
-# prompt and registry depend only on the arm's config, not its key.
 G_YAML = """arms:
-  K:
+  G:
     prompt: genie
     base_tools: false
     tools:
       - {name: genie_ask, impl: genie}
 """
+D_IMPL = "py:pharma_semantic.databricks.tools:tool_handler"
+N_IMPL = "py:pharma_eval.agent.arm_adapters:neo_tool"
 PERMISSION_DENIED = "permission denied: this agent cannot use pharma_semantic"
 G_PROMPT_HEAD = """You are a senior pharma commercial and supply-chain analyst. You answer business questions with data.
 
@@ -66,16 +68,58 @@ Tools:
 
 
 @pytest.fixture
-def g_yaml(tmp_path: Path) -> Path:
+def g_config() -> ArmConfig:
+    return load_arms_config(ARMS_YAML)[Arm.GENIE]
+
+
+def test_the_arms_are_the_contract_table() -> None:
+    """Contract "Arms after R3", arms-wire rules 1 and 2: W, K, D, N and G, no T.
+    D and N carry P1 to P8, each D tool mirroring its N tool."""
+    arms = load_arms_config(ARMS_YAML)
+    assert [a.value for a in Arm] == ["W", "D", "N", "K", "G"]
+    assert {a: (c.prompt, c.base_tools) for a, c in arms.items()} == {
+        Arm.WAREHOUSE: ("warehouse", True),
+        Arm.KNOWLEDGE: ("knowledge", True),
+        Arm.DATABRICKS: ("databricks", True),
+        Arm.NEO4J: ("neo4j", True),
+        Arm.GENIE: ("genie", False),
+    }
+    pairs = TOOL_PAIRS.values()
+    d_tools = [ArmToolConfig(p.d_tool, D_IMPL, p.n_tool) for p in pairs]
+    assert arms[Arm.DATABRICKS].tools == tuple(d_tools)
+    n_tools = [ArmToolConfig(p.n_tool, N_IMPL) for p in pairs]
+    assert arms[Arm.NEO4J].tools == tuple(n_tools)
+    assert arms[Arm.GENIE].tools == (ArmToolConfig("genie_ask", "genie"),)
+    assert arms[Arm.WAREHOUSE].tools == arms[Arm.KNOWLEDGE].tools == ()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "error"),
+    [
+        ("base_tools: false", "base_tool: false", "unknown key 'base_tool'"),
+        ("impl: genie}", "impl: genie, mirror: x}", "unknown key 'mirror'"),
+        ("base_tools: false", "base_tools: true", "prompt genie and base_tools"),
+        ("prompt: genie", "prompt: warehouse", "prompt genie and base_tools"),
+    ],
+)
+def test_the_arms_file_refuses_a_typo_and_a_genie_mismatch(
+    tmp_path: Path, old: str, new: str, error: str
+) -> None:
+    """arms-wire rule 4, review N6 and N2."""
     path = tmp_path / "arms.yaml"
-    path.write_text(G_YAML)
-    return path
+    path.write_text(G_YAML.replace(old, new))
+    with pytest.raises(ConfigError, match=error):
+        load_arms_config(path)
 
 
-@pytest.fixture
-def g_config(g_yaml: Path) -> ArmConfig:
-    [config] = load_arms_config(g_yaml).values()
-    return config
+@pytest.mark.parametrize(
+    ("name", "mirrors"),
+    [("uc_join_path", None), ("uc_join_path", "describe_object"), ("join_path", "x")],
+)
+def test_tool_shape_refuses_a_wrong_mirror(name: str, mirrors: str | None) -> None:
+    """Review N1: a D tool names its pair's N tool in mirrors; no other tool may."""
+    with pytest.raises(ConfigError, match="must mirror"):
+        tool_shape(name, mirrors)
 
 
 def _base() -> BaseTools:
@@ -97,6 +141,8 @@ def test_every_other_arm_keeps_the_base_tools() -> None:
     arms = load_arms_config(ARMS_YAML)
     registries = _registries(arms, list(arms), _base(), _no_genie)
     for arm, registry in registries.items():
+        if arm == Arm.GENIE:
+            continue
         assert arms[arm].base_tools, arm
         assert registry.names()[:3] == list(BASE_TOOLS), arm
         assert Service.DATABRICKS_SQL in arm_services(arms[arm]), arm
@@ -109,12 +155,12 @@ def test_base_tools_must_be_true_or_false(tmp_path: Path) -> None:
         load_arms_config(path)
 
 
-def test_g_prompt_is_the_base_text_with_the_genie_sentence(g_yaml: Path) -> None:
+def test_g_prompt_is_the_base_text_with_the_genie_sentence() -> None:
     """Contract M3: the SQL tool sentence and the read-only rule give way to one
     fixed sentence, and the tool lines hold only genie_ask."""
     genie_ask = ARM_D_FIXED_TOOL_SCHEMAS["genie_ask"].description
     expected = f"{G_PROMPT_HEAD}- genie_ask: {genie_ask}{FINAL_ANSWER}"
-    assert system_prompt("genie", arms_config=g_yaml) == expected
+    assert system_prompt("genie", arms_config=ARMS_YAML) == expected
 
 
 def test_g_asks_genie_as_the_question_role_principal(

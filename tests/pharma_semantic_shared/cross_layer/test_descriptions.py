@@ -2,8 +2,8 @@
 equal after the term map, the base tool descriptions are the same on every arm
 that has them, and no description names ``MEASURE()`` or Cypher.
 
-The pair test checks the schema text in tool_contract.py. arms-wire's rule 10
-removes the "Served by" suffix that ``tool_shape`` adds to D's mirrored tools.
+The pair tests check the schema text in tool_contract.py and the text the
+arms serve, which tool_shape no longer suffixes (arms-wire rule 10).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # Each pair's tool names, from the contract's pair table.
 PAIR_TOOLS = {
     "P1": ("uc_get_context", "get_context"),
-    "P2": ("uc_describe", "describe_object"),
+    "P2": ("uc_describe_object", "describe_object"),
     "P3": ("uc_query_metric", "query_metric"),
     "P4": ("uc_join_path", "join_path"),
     "P5": ("uc_trace_supply_exposure", "trace_supply_exposure"),
@@ -42,10 +42,6 @@ PAIR_TOOLS = {
     "P7": ("uc_get_reference", "get_reference"),
     "P8": ("uc_check_policy", "check_policy"),
 }
-P1_SCHEMA = pytest.mark.xfail(
-    strict=True, reason="arms-wire rule 8 writes uc_get_context's P1 schema"
-)
-PAIRS = [pytest.param(p, marks=P1_SCHEMA) if p == "P1" else p for p in PAIR_TOOLS]
 
 
 def _registries() -> dict[Arm, list[dict[str, object]]]:
@@ -83,11 +79,34 @@ def test_each_pair_points_at_the_schemas_the_arms_serve() -> None:
             assert pair.n is ARM_N_TOOL_SCHEMAS[pair.n_tool], key
 
 
-@pytest.mark.parametrize("pair", PAIRS)
+@pytest.mark.parametrize("pair", PAIR_TOOLS)
 def test_pair_descriptions_are_equal_after_the_term_map(pair: str) -> None:
     d, n = TOOL_PAIRS[pair].d, TOOL_PAIRS[pair].n
     assert to_n_terms(d.description) == n.description
     assert d.input_schema == n.input_schema
+
+
+def test_served_pair_descriptions_are_equal_after_the_term_map() -> None:
+    """arms-wire rule 10, contract 3.8: the text D and N serve, not only the
+    schema text, maps across, so tool_shape adds no suffix."""
+    registries = _registries()
+    served = {
+        arm: {str(d["name"]): d for d in registries[arm]}
+        for arm in (Arm.DATABRICKS, Arm.NEO4J)
+    }
+    for pair in TOOL_PAIRS.values():
+        d = served[Arm.DATABRICKS][pair.d_tool]
+        n = served[Arm.NEO4J][pair.n_tool]
+        assert to_n_terms(str(d["description"])) == n["description"], pair.d_tool
+        assert d["input_schema"] == n["input_schema"], pair.d_tool
+
+
+def test_p1_d_text_is_lane_b_text() -> None:
+    """arms-wire rule 8: D's P1 text maps to N's under 3.7's plural row."""
+    expected = "Get the business context for a question: the entities, metrics, "
+    expected += "tables, business rules and policies that apply, any related prior "
+    expected += "decisions, and the Unity Catalog functions that read those tables."
+    assert TOOL_PAIRS["P1"].d.description == expected
 
 
 def test_p2_text_is_contract_revision_3_8() -> None:

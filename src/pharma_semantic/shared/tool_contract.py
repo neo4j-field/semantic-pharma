@@ -19,7 +19,6 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 ROW_LIMIT = 200
 TIMEOUT_S = 60
-MAX_CONTEXT_OBJECTS = 8
 INPUT_WHITESPACE = " \t\n\r"
 """The characters both arms' check_policy trim from the ends of the role and the
 purpose. A role or purpose that holds nothing else counts as missing."""
@@ -140,7 +139,8 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     ),
     "trace_supply_exposure": ToolSchema(
         "Trace a supplier's exposure through materials and the bill of materials to "
-        "finished goods, products and customers.",
+        "finished goods, products and customers. It returns the rows, the certified "
+        "query's name and sql, the certified query text.",
         _object_schema(
             {"supplier_id": {"type": "string"}, "material_id": {"type": "string"}},
             ["supplier_id"],
@@ -191,7 +191,7 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["question", "role"],
         ),
     ),
-    "uc_describe": ToolSchema(
+    "uc_describe_object": ToolSchema(
         "Describe a Unity Catalog object in the semantic layer: a table, a metric view "
         "or a Unity Catalog function. It returns the comment, columns, tags and "
         "constraints. A metric view adds its definition, and a Unity Catalog function "
@@ -211,32 +211,23 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "uc_shortest_bom_path": ToolSchema(
         "Get the stages of the shortest current bill of materials path from a "
         "material to a finished good: one row per stage with the step, the material, "
-        "its name and its type.",
+        "its name and its type. It returns the rows, the certified query's name and "
+        "sql, the certified query text.",
         _object_schema(
             {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
             ["material_id", "finished_good"],
         ),
     ),
     "uc_get_context": ToolSchema(
-        f"Describe up to {MAX_CONTEXT_OBJECTS} Unity Catalog objects in one call, with "
-        "the foreign key joins between them and the metric views of their domains.",
-        _object_schema(
-            {
-                "objects": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "minItems": 1,
-                    "maxItems": MAX_CONTEXT_OBJECTS,
-                    "description": "Full names, for example pharma_demo.core.account.",
-                }
-            },
-            ["objects"],
-        ),
+        "Get the business context for a question: the entities, metrics, tables, "
+        "business rules and policies that apply, any related prior decisions, and "
+        "the Unity Catalog functions that read those tables.",
+        ARM_N_TOOL_SCHEMAS["get_context"].input_schema,
     ),
 }
 """Arm D's tools that do not mirror an arm N tool."""
 
-_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe"]
+_DESCRIBE = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe_object"]
 _METRIC_FILTER = _object_schema(
     {
         "column": {"type": "string", "description": "A declared dimension."},
@@ -299,7 +290,7 @@ TOOL_PAIRS: dict[str, ToolPair] = {
         ARM_N_TOOL_SCHEMAS["get_context"],
     ),
     "P2": ToolPair(
-        "uc_describe",
+        "uc_describe_object",
         "describe_object",
         _DESCRIBE,
         ToolSchema(
@@ -341,13 +332,16 @@ TOOL_PAIRS: dict[str, ToolPair] = {
 revision 3.8). A pair whose tool is in the maps above points at that schema.
 P5, P7 and P8 mirror N's schema, and N's ``shortest_bom_path`` reads D's, as
 ``databricks/tools.py`` and ``neo4j/tool_warehouse.py`` do. P3 and P4 have no
-entry in the maps yet; arms-wire registers them. P1's D schema is the old
-``uc_get_context`` until arms-wire rule 8."""
+entry in the maps: ``arm_tools.tool_shape`` reads every pair's D and N schema
+from this table, so the harness serves them from here. P1's D schema takes N's
+``get_context`` inputs (arms-wire rule 8)."""
 
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
-TUNED_D_TOOLS: tuple[str, ...] = ("uc_get_context",)
-ARM_D_FIXED_TOOLS = tuple(t for t in ARM_D_FIXED_TOOL_SCHEMAS if t not in TUNED_D_TOOLS)
+ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
+UC_DESCRIBE_TOOLS: tuple[str, ...] = ("uc_describe_object", "uc_describe")
+"""P2's D name since contract 3.8, and its earlier name, which B2 records hold.
+Scoring reads both (arms-wire rule 11)."""
 SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
 """Tools whose SQL the harness writes to show the model a few sample rows. A table
 they sample is not one the agent chose to read, so scoring leaves those statements

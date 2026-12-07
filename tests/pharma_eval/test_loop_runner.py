@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -88,7 +87,8 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     out, genie = [], lambda *_: ToolResult(None)
-    for arm, reg in _registries(arms, list(arms), base, genie).items():
+    shared: list[Arm] = [a for a in arms if a is not Arm.GENIE]  # G swaps (M3)
+    for arm, reg in _registries(arms, shared, base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
         prompt = system_prompt(arms[arm].prompt, "2031-01-15")
         out.append(
@@ -257,23 +257,17 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
-@pytest.mark.parametrize("drop", [None, "- {name: genie_ask, impl: genie}"])
 def test_dry_run_cli(
-    drop: str | None, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(root)
-    argv = ["dry-run", "--results-dir", str(tmp_path)]
-    if drop is not None:
-        arms = shutil.copytree(root / "eval/config", tmp_path / "config") / "arms.yaml"
-        arms.write_text(arms.read_text().replace(drop, ""))
-        argv += ["--config-dir", str(arms.parent)]
-    assert eval_main(argv) == 0
+    assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
     records = read_runs(tmp_path / "runs.jsonl")
     assert {r.arm for r in records} == set(B2_ARMS)
     assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
     [d] = [r for r in records if r.arm is Arm.DATABRICKS]
     system = json.loads((tmp_path / d.transcript_path).read_text())["system"]
-    assert ("\n- genie_ask: " in system) is (drop is None)
+    assert "\n- genie_ask: " not in system  # arms-wire rule 1: D has no genie_ask
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")

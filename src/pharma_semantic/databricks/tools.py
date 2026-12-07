@@ -1,9 +1,9 @@
-"""Arm D tools: ``uc_describe``, ``uc_get_context``, ``uc_join_path`` and one
+"""Arm D tools: ``uc_describe_object``, ``uc_get_context``, ``uc_join_path`` and one
 tool per UC function.
 
 Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
-``ToolResult``. ``uc_describe`` (contract P2) reads only the object's UC type and
+``ToolResult``. ``uc_describe_object`` (contract P2) reads only the object's UC type and
 takes the rest from the shared knowledge. ``uc_get_context`` (contract P1) reads D's
 ref and memory tables through the compiled ``context_store`` function in one
 ``SELECT`` and shapes them as N's ``get_context``.
@@ -81,6 +81,7 @@ from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
     ROW_LIMIT,
     TIMEOUT_S,
+    TOOL_PAIRS,
     Platform,
     StatementStamp,
     ToolMeta,
@@ -182,23 +183,21 @@ MIRRORED: tuple[MirroredTool, ...] = (
 """Tool names follow ``eval/config/arms.yaml``. The first two run the certified
 queries. ``uc_get_reference`` has its own handler."""
 
-UC_DESCRIBE = "uc_describe"
+UC_DESCRIBE = "uc_describe_object"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 UC_GET_CONTEXT = "uc_get_context"
-_UC_GET_CONTEXT_PARAMS = (
-    Param("question", "string", True),
-    Param("role", "string", True),
-    Param("focus", "array", False),
-)
-"""Contract P1 inputs, N's ``get_context`` inputs. The handler checks them, as
-tool_contract.py still holds the old schema (dbx-layer-9)."""
-TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
+_UC_GET_CONTEXT_PARAMS = _params(TOOL_PAIRS["P1"].d.input_schema)
+"""Contract P1 inputs, N's ``get_context`` inputs (arms-wire rule 8)."""
 UC_JOIN_PATH = "uc_join_path"
-_UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
-"""Contract P4 inputs. Lane E puts the schema in tool_contract.py and arms.yaml,
-then the tool joins ``TOOL_NAMES`` and ``handlers``."""
+_UC_JOIN_PATH_PARAMS = _params(TOOL_PAIRS["P4"].d.input_schema)
 UC_QUERY_METRIC = "uc_query_metric"
-"""Contract P3. It joins ``TOOL_NAMES`` and ``handlers`` as ``uc_join_path`` does."""
+TOOL_NAMES = (
+    UC_DESCRIBE,
+    *(t.tool for t in MIRRORED),
+    UC_GET_CONTEXT,
+    UC_QUERY_METRIC,
+    UC_JOIN_PATH,
+)
 
 
 def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
@@ -1001,7 +1000,9 @@ class DatabricksTools:
 
         return handler
 
-    def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+    def uc_describe_object(
+        self, tool_input: dict[str, Any], ctx: Context
+    ) -> ToolResult:
         """Contract P2 in revision 3's shape (dbx-layer-11). The object is found
         case-free among the knowledge tables, ratified metrics and certified
         queries. An unknown name is ``found: false`` and runs no SQL. One
@@ -1104,9 +1105,11 @@ class DatabricksTools:
         return self._run(sql, ctx, shape, given.parameters())
 
     def handlers(self) -> dict[str, Handler]:
-        out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
+        out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe_object}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
         out[UC_GET_CONTEXT] = self.uc_get_context
+        out[UC_QUERY_METRIC] = self.uc_query_metric
+        out[UC_JOIN_PATH] = self.uc_join_path
         return out
 
 

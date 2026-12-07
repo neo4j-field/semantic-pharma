@@ -32,7 +32,7 @@ SUPPLY_READS = [
 
 
 @pytest.mark.parametrize("sql", SUPPLY_READS)
-@pytest.mark.parametrize("arm", list(Arm))
+@pytest.mark.parametrize("arm", [a for a in Arm if a is not Arm.GENIE])  # G: no run_sql
 def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
     root: Path, ctx: ToolContext, arm: Arm, sql: str
 ) -> None:

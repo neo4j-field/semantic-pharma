@@ -115,7 +115,7 @@ def d_hay(ctx: BuildContext, compiled: Path) -> tuple[str, ...]:
     escapes undone."""
     p2 = tools.DatabricksTools(FakeExecutor(Rows(["table_type"], [[MANAGED]])))
     tables = sorted({m.table for m in ctx.kb.warehouse_metadata})
-    calls = [p2.uc_describe({"object": uc_table(t)}, Ctx()) for t in tables]
+    calls = [p2.uc_describe_object({"object": uc_table(t)}, Ctx()) for t in tables]
     assert all(c.error is None and c.result["found"] for c in calls)
     described = [v for c in calls for v in _leaves(c.result)]
     sql = compiled / "sql"

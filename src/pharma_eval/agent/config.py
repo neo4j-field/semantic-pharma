@@ -242,6 +242,12 @@ class ArmConfig:
     """Whether the arm gets list_tables, describe_table and run_sql. G does not."""
 
 
+_ARM_KEYS = frozenset({"prompt", "tools", "base_tools"})
+_TOOL_KEYS = frozenset({"name", "impl", "mirrors"})
+_GENIE_PROMPT = "genie"
+"""The prompt of the arm with no base tools, G (contract M3)."""
+
+
 def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
     data = _load_yaml(path)
     arms: dict[Arm, ArmConfig] = {}
@@ -250,14 +256,26 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
             arm = Arm(key)
         except ValueError as exc:
             raise ConfigError(f"unknown arm {key!r} in {path}") from exc
+        tool_entries = entry.get("tools") or ()
+        for keys, known in [
+            (entry, _ARM_KEYS),
+            *((t, _TOOL_KEYS) for t in tool_entries),
+        ]:
+            if extra := sorted(set(keys) - known):
+                raise ConfigError(f"arm {key} in {path}: unknown key {extra[0]!r}")
         tools = tuple(
             ArmToolConfig(str(t["name"]), str(t["impl"]), t.get("mirrors"))
-            for t in entry.get("tools") or ()
+            for t in tool_entries
         )
         base_tools = entry.get("base_tools", True)
         if not isinstance(base_tools, bool):
             raise ConfigError(f"arm {key} in {path}: base_tools must be true or false")
-        arms[arm] = ArmConfig(arm, str(entry["prompt"]), tools, base_tools)
+        prompt = str(entry["prompt"])
+        if (prompt == _GENIE_PROMPT) == base_tools:
+            raise ConfigError(
+                f"arm {key} in {path}: prompt genie and base_tools false go together"
+            )
+        arms[arm] = ArmConfig(arm, prompt, tools, base_tools)
     return arms
 
 

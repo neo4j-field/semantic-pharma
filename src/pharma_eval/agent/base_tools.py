@@ -7,8 +7,8 @@ supply_demo.dbo.<table>, so one query may join the two.
 
 list_tables and describe_table serve the frozen, original-level metadata in
 contracts/tables.json, with the same comments on every arm. Arm D reads its richer
-UC comments through uc_describe and arm N reads curated text through its own layer
-tools. describe_table adds a few sample rows fetched through the run's principal.
+UC comments through uc_describe_object and arm N reads curated text through its own
+layer tools. describe_table adds a few sample rows fetched through the run's principal.
 
 For arms W, K, N and D, run_sql also refuses a statement that reaches the semantic
 layer. The CLI gives the arms that policies.yaml lists the fence, and build_registry
