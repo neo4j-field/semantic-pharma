@@ -32,6 +32,8 @@ PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
 CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
 SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
+UNREACHED = ("no arm N tool by that name", "no warehouse runner is configured")
+"""Errors of an N call that never reached its handler or the warehouse [S1]."""
 
 
 class NoGraph:
@@ -134,6 +136,8 @@ def test_model_view_is_to_dict_less_shown_on_every_arm_tool(
             sample = _sample(d["input_schema"])
             tool_input = {"sql": "SELECT 1"} if name == "run_sql" else sample
             out = registry.dispatch(name, tool_input, CTX)
+            unreached = [t for t in UNREACHED if t in (out.error or "")]
+            assert unreached == [], (arm, name, out.error)
             stamped += bool(out.meta.sql)
             assert all(s.shown is None for s in out.meta.sql), (arm, name)
             assert out.model_view() == _no_shown(out.to_dict()), (arm, name)
