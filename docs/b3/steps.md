@@ -1175,3 +1175,17 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The fix check found MUST 1: the differing-row test had stopped running `_p7_equal`. The fix restores it inside the transaction, and the reviewer's E1 mutant now fails all 5 cases.
   - Touched tests: cross_layer and `test_reference_sql.py` give 177 passed and 1 xfailed, which is `arms-wire`'s P1 mark.
   - mypy is clean on 412 files, and ruff check and format are clean. CI was green at `b38d9205`; the fix adds a 4-line test change. There is no `src/` change, so no Docker run.
+- **Merged `arms-wire` `46b0224b` into b3 as `2410d814`:**
+  - The lane E fix check is AGREE: M3, M5, M7 and M14 are now killed. Review sha256 3597515e…8e7b.
+  - `sides.py` auto-merged with `p7-seed`'s change.
+  - Touched tests: the 14 changed test files plus cross_layer give 566 passed. The P1 xfail is gone.
+  - mypy is clean on 413 files, and ruff check and format are clean.
+  - CI at `46b0224b` passed Tests 0 to 4; Checks failed only on the waived test ratio.
+  - No Neo4j layer source changed, so there was no Docker run.
+- **Lane E review of `arms-wire-2` at `078566b5`:** FINDINGS, with 0 MUST, 1 SHOULD and 3 NIT. Review sha256 5e857c72…351d.
+  - **S1:** The `open_runner` test's stub returns the same dbx object every time, so N getting a second backend passes (A9).
+  - **N1:** UNREACHED lacks STUB_ERROR.
+  - **N2:** BENCH never renames the semantic catalog.
+  - **N3:** Pin 3 calls per ratified metric, and fix the docstring, which says quarter where the filter is on month.
+  - The branch is at 400 lines against `arms-wire`. Driver ruling: the fixes go on the branch, with the stop line waived to 440.
+  - r5-inputs needs date-typed values for the six month filters, as its rule 1 already says.
