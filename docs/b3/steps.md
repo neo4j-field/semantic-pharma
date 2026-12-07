@@ -968,3 +968,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - the data catalog has no `tools` schema;
   - the fence's full-name match is case-insensitive and word-bounded.
   seq added a live R5 probe: the short names of `context_store` and `join_paths` must return an error and no rows on W, K, N and D. That line is in the R5 checklist. The Later item for the `sql_guard.py` short-name check names this probe as the reason it can wait.
+- **User go, parallel work:** The user said "yes start a second lane B builder on dbx-layer-10 and have seq start the leak-check script now". `dbx-layer-10` is briefed in `docs/b3/briefs/dbx-layer-10.md`, with these items:
+  - S5: the snapshot hashes the reference load and the tools functions.
+  - S4: the compile report lists Genie's dropped items.
+  - D's P2 gains `warehouse_comment`, which closes the four open gaps.
+  - The 49 Genie-era gaps are checked.
+  - The `60_` decode is dropped, because `dbx-layer-8` closed the join path gaps.
+  It runs in parallel with `9b`. seq starts the R3 leak-check script, offline.
