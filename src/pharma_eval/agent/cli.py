@@ -30,6 +30,7 @@ from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
     neo_graph,
+    neo_warehouse,
     refuse_instance_selector,
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
@@ -222,7 +223,8 @@ def open_runner(
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         if not NEO4J_ARMS.isdisjoint(arms):
             as_of_date = date.fromisoformat(as_of) if as_of else None
-            stack.enter_context(neo_graph(neo4j_settings(), as_of_date))
+            warehouse = neo_warehouse(dbx)
+            stack.enter_context(neo_graph(neo4j_settings(), as_of_date, warehouse))
         yield Runner(
             results_dir=Path("eval/results"),
             harness=harness,

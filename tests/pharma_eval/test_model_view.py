@@ -1,0 +1,133 @@
+"""arms-wire rules 12 and 13: N's warehouse tools reach the run's warehouse
+through the real ``cli._registries`` [seq M1 on neo-layer-9], and the loop
+sends the model ``ToolResult.model_view()`` while ``ToolCallLog.envelope``
+keeps ``to_dict()`` [neo-layer-9 rule 22 R3, rule 31, seq C1 to C3]."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from neo4j.exceptions import Neo4jError
+
+from pharma_eval.agent import arm_adapters, loop
+from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import _registries
+from pharma_eval.agent.config import Principal, load_arms_config
+from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
+from pharma_eval.agent.genie import GenieAdapter
+from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.records import Arm, Role
+from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
+from pharma_semantic.shared.tool_contract import Platform
+
+ARMS = load_arms_config(Path(__file__).resolve().parents[2] / "eval/config/arms.yaml")
+PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
+CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
+WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
+SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
+
+
+class NoGraph:
+    """A graph whose every read fails, as a lost database would."""
+
+    def read(self, query: str, params: Mapping[str, Any] | None = None) -> list[Any]:
+        raise Neo4jError("no graph in this test")
+
+    def write(self, query: str, params: Mapping[str, Any] | None = None) -> None:
+        raise Neo4jError("no graph in this test")
+
+
+@pytest.fixture
+def backend() -> Iterator[FakeSqlBackend]:
+    """The run's warehouse, shared by the base tools, D and N's warehouse tools."""
+    backend = FakeSqlBackend(Platform.DATABRICKS, lambda sql: QueryResult([], []))
+    arm_adapters.configure_arm_d(backend)
+    warehouse = arm_adapters.neo_warehouse(backend)
+    arm_adapters.configure_neo(NoGraph(), None, warehouse)
+    try:
+        yield backend
+    finally:
+        arm_adapters.configure_neo(None)
+        dbx_tools._configured = None
+
+
+def _registry(backend: FakeSqlBackend, arms: list[Arm]) -> dict[Arm, ToolRegistry]:
+    adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
+    base = BaseTools(dry_run_catalog(), backend, 3)
+    return _registries(ARMS, arms, base, adapter.handler)
+
+
+def _sample(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """A valid input: each required field's first enum value, or a placeholder."""
+    props = schema["properties"]
+    out: dict[str, Any] = {}
+    for name in schema.get("required", []):
+        kind = props[name]["type"]
+        first = kind[0] if isinstance(kind, list) else kind
+        out[name] = props[name].get("enum", [SAMPLE[first]])[0]
+    return out
+
+
+def _no_shown(payload: dict[str, Any]) -> dict[str, Any]:
+    for entry in payload["meta"]["sql"]:
+        entry.pop("shown")
+    return payload
+
+
+def test_n_reference_on_a_warehouse_set_reaches_the_runner(
+    backend: FakeSqlBackend,
+) -> None:
+    """Rule 12, seq M1: built through cli._registries, N's get_reference on a
+    warehouse set runs on the run's warehouse as the run's principal."""
+    registry = _registry(backend, [Arm.NEO4J])[Arm.NEO4J]
+    out = registry.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
+    assert out.error is None
+    assert [name for name, _ in backend.calls] == [PRINCIPAL.name]
+    assert [s.principal for s in out.meta.sql] == [PRINCIPAL.name]
+
+
+def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:
+    """Rule 13 test 1: N's P7 warehouse call logs sql and shown; the model's
+    content holds only the shown text."""
+    registry = _registry(backend, [Arm.NEO4J])[Arm.NEO4J]
+    run = loop.AgentRun()
+    use = {"id": "u1", "name": "get_reference", "input": {"set_name": WAREHOUSE_SET}}
+    block = loop._call(registry, CTX, run, use, lambda: 0.0)
+    [logged] = run.tool_calls[0].envelope["meta"]["sql"]
+    [sent_sql] = backend.calls
+    assert (logged["sql"], logged["shown"]) == (sent_sql[1], N_REFERENCE_SHOWN)
+    [seen] = json.loads(block["content"])["meta"]["sql"]
+    assert seen["sql"] == N_REFERENCE_SHOWN
+    assert "shown" not in seen
+    assert sent_sql[1] not in block["content"]
+
+
+def test_model_view_is_to_dict_less_shown_on_every_arm_tool(
+    backend: FakeSqlBackend,
+) -> None:
+    """Rule 13 test 2 and seq C2: over every tool of every arm's real registry,
+    model_view() is to_dict() less shown, and shown is None, except N's
+    get_reference on a warehouse set."""
+    registries = _registry(backend, list(ARMS))
+    assert set(registries) == set(Arm)
+    stamped = 0
+    for arm, registry in registries.items():
+        for d in registry.definitions():
+            name = str(d["name"])
+            sample = _sample(d["input_schema"])
+            tool_input = {"sql": "SELECT 1"} if name == "run_sql" else sample
+            out = registry.dispatch(name, tool_input, CTX)
+            stamped += bool(out.meta.sql)
+            assert all(s.shown is None for s in out.meta.sql), (arm, name)
+            assert out.model_view() == _no_shown(out.to_dict()), (arm, name)
+    assert stamped > len(ARMS), "too few tools ran a statement to test"
+    n = registries[Arm.NEO4J]
+    out = n.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
+    assert [s.shown for s in out.meta.sql] == [N_REFERENCE_SHOWN]
