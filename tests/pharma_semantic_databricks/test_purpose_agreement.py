@@ -22,6 +22,7 @@ from typing import Any
 
 import duckdb
 import pytest
+import sqlglot
 
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.tools import NeoTools
@@ -199,8 +200,9 @@ def arm_d(plan: dict[str, Any]) -> duckdb.DuckDBPyConnection:
         name = f"pharma_semantic.ref.{table}"
         [ddl] = [s for s in steps if s.startswith(f"CREATE OR REPLACE TABLE {name} (")]
         [rows] = [s for s in steps if s.startswith(f"INSERT INTO {name} VALUES")]
-        con.execute(_duck(ddl))
-        con.execute(_duck(rows))
+        # sqlglot reads the column comments and backslash escapes as Databricks does.
+        for sql in (ddl, rows):
+            con.execute(sqlglot.transpile(sql, read="databricks", write="duckdb")[0])
     return con
 
 
