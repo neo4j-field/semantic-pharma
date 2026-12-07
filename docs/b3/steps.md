@@ -1189,3 +1189,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **N3:** Pin 3 calls per ratified metric, and fix the docstring, which says quarter where the filter is on month.
   - The branch is at 400 lines against `arms-wire`. Driver ruling: the fixes go on the branch, with the stop line waived to 440.
   - r5-inputs needs date-typed values for the six month filters, as its rule 1 already says.
+- **Merged `arms-wire-2` `a58704d1` into b3 as `b56d06b1`:**
+  - The lane E fix check is AGREE: A9, A4 and the N2 and N3 mutants are all killed. Review sha256 313e65da…2a47.
+  - Touched tests give 120 passed. mypy is clean on 415 files, and ruff check and format are clean.
+  - CI at `a58704d1` passed Tests 0 to 4; Checks failed only on the waived test ratio.
+  - No Neo4j layer source changed, so there was no Docker run.
+  - All R2 code branches are now merged. Next come `dry-run-n`, `r5-inputs` and the line-budget branch, all in R3.
