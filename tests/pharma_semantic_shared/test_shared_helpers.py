@@ -49,7 +49,9 @@ def test_statement_stamp_keeps_its_start_time() -> None:
 def test_a_shown_statement_reaches_the_model_and_the_audit_keeps_both() -> None:
     """neo-layer-9 rule 22 R2 [seq C1]: ``model_view`` swaps a statement's SQL
     for its ``shown`` text and drops ``shown``. ``to_dict`` keeps both."""
-    shown = StatementStamp(Platform.DATABRICKS, "SELECT a JOIN b", "sp", "t", shown="f()")
+    shown = StatementStamp(
+        Platform.DATABRICKS, "SELECT a JOIN b", "sp", "t", shown="f()"
+    )
     plain = StatementStamp(Platform.DATABRICKS, "SELECT 2", "sp", "t")
     assert shown.ok(1).shown == shown.failed("x").shown == "f()"
     assert plain.ok(1).shown is None
