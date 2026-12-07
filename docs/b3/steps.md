@@ -1399,3 +1399,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Merge gates:** The touched tests pass, 67 of them. mypy, ruff and format are clean.
   - **The raising=False grep:** No require_data or guard stub uses raising=False. The one hit is a sys.modules delitem in the fixture.
   - **R4 patch note:** The r4-genie patch needs a rebuild, because genie_baseline.py is new under scripts/live.
+- **R3 leak check, seq, on b3 399ab784, 2026-12-07:** PASS by ruling. The result is in scratch, sha256 e190bbc3….
+  - **Hits:** 17 value hits, the same pairs as the dry run, all traced, none a leak under rule 4. There are no text or shingle hits.
+  - **The raising=False grep:** clean, checked by both seq and the driver.
+  - **seq M1, for pre-registration 3:** The committed semantic/databricks is built from the fixture manifest, so ARM_D_LAYER (bd3d92bd) pins the fixture build. The deploy compiles from data/, which gives sha256:571d233f…, and only reference_load differs.
+  - **Pre-registration 3 records:** ARM_D_LAYER, the deployed layer 571d233f, and the leak-check group hashes.
+  - **The R4 --databricks-only step:** Its log line records the snapshot the deploy prints. If that is not 571d233f, the run stops before R5. The grants have already run by then, and they are idempotent and touch the semantic catalog only.
+  - **Before R5 and the batch:** data/semantic/databricks/snapshot.json must read 571d233f.
+  - **What R3 still waits on:** the arm-runtime-inputs merge and the full gates on the final tip.
