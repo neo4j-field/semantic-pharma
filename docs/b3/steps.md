@@ -1379,3 +1379,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - **M2:** Each trace runs in a fresh subprocess.
   - **On this branch:** SHOULD-1, SHOULD-2 and the NITs are fixed here. The trace uses the subprocess helper.
   - **Order:** n-pin-inputs, then arm-runtime-inputs, then pre-registration 3.
+- **n-pin-inputs merged as 54035f67, 2026-12-07:** The tip is 288a4db9, and CI 47781347263 is green.
+  - **ARM_N_LAYER:** 690ee6f57e7eca23321cd8a2bfc674ceb69b241d8b99355318108ab5ad96776e, over 28 files: 5 cypher, 2 certified SQL, 14 knowledge YAML and 7 reference JSON.
+  - **Re-review:** No MUST or SHOULD. The review is reviews/n-pin-inputs-rereview.md, sha256 45a089af….
+  - **The trace:** It runs in a fresh `-I -B` interpreter, with the hook installed before any import.
+  - **The CI fix:** CI 47780661294 had failed on cold-cache .pyc temp writes. The fix is `-B` plus a `__pycache__` filter, and the driver checked the diff by hand.
+  - **Merge gates:** The touched tests pass, 104 of them. mypy, ruff and format are clean.
+  - **Next:** arm-runtime-inputs is cut.
