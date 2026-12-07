@@ -114,11 +114,48 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 | R1, contract | One parity contract lists every D, N and G tool with its mirror, the join path rule and each description difference. seq agrees | Complete |
 | R2, build | Lanes A to E merge with tests first, each reviewed. The item parity list is empty | Complete at `b56d06b1` |
 | R3, integrate | `arms.yaml` has W, K, D, N and G. Full gates pass on the tip. The offline compiles give new snapshots, and seq's one leak check runs | Complete, 2026-12-07: full gates green on `0c899fc0`, seq's leak check PASS |
-| R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Pending |
-| R5, smoke | One dev pass on all five arms shows every tool works. It records tool errors only, and no pool question runs | Pending |
+| R4, live | Databricks redeploy, fresh Genie space and Aura reset, each with its own go. The snapshot freeze records the new hashes | Complete, 2026-12-07, on `1c15b97f`. seq's M8 rerun PASS on `3d048c8a` |
+| R5, smoke | One dev pass on all five arms shows every tool works. It records tool errors only, and no pool question runs | Paused by the user, 2026-12-07. No R5 runner exists yet. See "Current status and next steps" |
 | R6, pre-register | Pre-registration 3 is READY. The plan files, cap and guard patch are set, G's subset is drawn, the dry run passes, and `b3-batch` is tagged | Pending |
 | R7, batch | 360 runs on W, K, D and N, plus 30 runs on G | Pending |
 | R8, report and merge | The report covers the tested rows and the G rows. The `b3` merge into `main` is the user's | Pending |
+
+### Current status and next steps, 2026-12-07
+
+B3 is paused at R5 by the user. Nothing runs until the user's go. All B3 work is on `b3`. No `op/b3-*` branch is open on the remote. Three stale local branches hold only old copies of work that later merged under other names: `op/b3-knowledge-gaps`, `op/b3-dbx-layer-2-r1-p2` and `wip/b3-cross-layer`. The user deletes them.
+
+**Values R4 fixed, for R5, R6 and pre-registration 3:**
+
+| Value | Hash | Source |
+|---|---|---|
+| D's deployed layer | `571d233f…` | Offline compile from the deploy's inputs. `data/semantic/databricks/snapshot.json` reads the same value |
+| G's live space | `bf8299f8…` | `fresh_genie.py` read-back. R5 and the batch close compare against it |
+| G's sent body | `0cbd263a…` | `fresh_genie.py` at create, for provenance |
+| N's export | `a9f7f3e3…` | `reset_aura.py`. Equal to the committed `semantic/neo4j/snapshot/layer.cypher` |
+| seq's leak group N | `2bf5588a…` | M8 rerun. Replaces R3's group N value |
+| seq's all checked files | `26308844…` | M8 rerun. Replaces R3's all-files value |
+
+**Why R5 is paused:** The R5 checklist below names five checks, but no script runs them live, and the guard opens no R5 step. Today the guard opens only the three R4 scripts and the `b3-cal1`, `b3-cal2`, `b3-dry` and `b3` plans. `scripts/b2/r5_calls.py` writes the P3, P5 and P6 equality calls offline, and `scripts/live/genie_baseline.py` holds G's hash function, but nothing calls either live.
+
+**Plan for R5:**
+1. **Build the runner.** One builder branch adds an R5 runner. It runs, under one command with no arguments: one dev pass on each of W, K, D, N and G that logs tool errors only, the short-name probe, N's NULL `material_id` call, the P1, P3, P5, P6 and P7 equality calls under each of the four principals, and G's read-back hash against `bf8299f8…`. It prints one line per check, with no answer text, SQL, ids or keys, and refuses past the $15 cap. Tests use recorded fixtures. A lane reviewer and seq review it. The builder's brief settles whether the dev pass reuses the existing batch runner with a smoke plan.
+2. **Guard patch.** The driver writes a patch that opens exactly the R5 command to the lead, only when `contracts`, `semantic`, `src` and `scripts/live` are as committed. The user applies and commits it.
+3. **Run.** The driver runs R5 from a tip seq's M8 covers. A changed checked artifact reruns M8 first. Any tool error is fixed under Decision 9, and each fix moves the pins in the open.
+4. **Pause.** The driver stops after R5 and reports. R6 waits for the user's go.
+
+**Next steps and estimates:**
+
+| Step | Size | Estimate | Who |
+|---|---|---|---|
+| R5 runner, review and merge | M | 2.5 to 4 h | Builder, reviewer, seq |
+| R5 guard patch | S | 15 min, then the user applies it | Driver, user |
+| R5 run | S | 30 to 60 min, within the $15 cap. R4 used no model spend | Driver |
+| R6: G in the plan files, G's draw, re-pins, pre-registration 3 | M to L | 3 to 5 h | Builder, driver, seq |
+| R6: batch guard patch rebuilt on the R4 patches, dry run on all five arms | S to M | About 1 h, then the user sets the batch cap | Driver, user |
+| R7, scored batch | L | A rough 4 to 8 h. The dry run firms it up | Driver |
+| R8, report | M | 2 to 3 h | Driver, seq |
+
+**Parked NITs:** seq's dbx-default-names NIT goes into the next branch that touches `tests/pharma_infra/test_dbx_grants.py`: add `(ENV, True)` to `MODES`, so the semantic-only grant set is also pinned under the default names. The arm-runtime NIT-2 and the genie NITs 2 to 4 also stay parked.
 
 ### Phase checklists
 
@@ -157,14 +194,15 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 
 **R4, live**
 Each live step has its own guard patch, which the user applies, and its own go [N2].
-- [ ] Each live step runs from the tip that R3's leak check covered, or that seq's M8 rerun covers. Each R4 script first refuses data whose hashes do not combine to the manifest hash committed in `contracts/tables.json` [seq R4 review M1].
-- [ ] No Aura reset runs before the `r4-aura` patch is applied and the user gives the go [seq R4 review M2].
-- [ ] The Databricks layer redeploys to the bench catalog only. Its guard patch and go.
-- [ ] A fresh Genie space deploys. Its id goes in the env file and the manifest only. G's principals get CAN_RUN only, and the Genie learning check runs. The space lists no `tools` function of D's store, such as P1's store function [seq M1]. Its guard patch and go.
-- [ ] `reset_aura.py` rebuilds N, and the export hash is recorded. Its guard patch and go.
-- [ ] The snapshot freeze records D's snapshot, N's export hash, G's space content hash and K's text hash.
+- [x] Each live step runs from the tip that R3's leak check covered, or that seq's M8 rerun covers. Each R4 script first refuses data whose hashes do not combine to the manifest hash committed in `contracts/tables.json` [seq R4 review M1]. All three ran from `1c15b97f`. Its only input change since R3's `399ab784` is the default-name fix below, and seq's M8 rerun on `3d048c8a` covers it.
+- [x] No Aura reset runs before the `r4-aura` patch is applied and the user gives the go [seq R4 review M2]. The user applied the three R4 patches as `ba55ecd2` and gave the go for all three in order.
+- [x] The Databricks layer redeploys to the bench catalogs. Its guard patch and go. The live env file names no catalog, so the bench catalogs are the defaults `pharma_demo`, `pharma_semantic` and `supply_demo`, which arm D reads. The user ruled to drop the default-name refusal, merged as `1c15b97f` after seq's AGREE. Warehouse `1ad956697a680c71` is still refused. The deployed layer is `571d233f`.
+- [x] A fresh Genie space deploys. Its id goes in the env file only. G's principals get CAN_RUN only, and the Genie learning check passed. The space lists no `tools` function of D's store [seq M1]. Live space sha256 `bf8299f8…`.
+- [x] `reset_aura.py` rebuilds N, and the export hash is recorded: `a9f7f3e3…`, from 134 statements.
+- [ ] The snapshot freeze records D's snapshot, N's export hash, G's space content hash and K's text hash. D, N and G are recorded above. K's text hash is recorded in pre-registration 3 at R6.
 
-**R5, smoke**
+**R5, smoke** (paused, see "Plan for R5" above)
+- [ ] The R5 runner is built, reviewed by a lane reviewer and seq, and merged. Its guard patch is applied by the user.
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
 - [ ] G's space content sha256, printed by `fresh_genie.py` at create, is compared again here and at the batch close [seq R4 review S3].
@@ -192,11 +230,20 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] The seed is committed, the driver runs the draw, and the ids and their hash are logged.
 - [ ] The plan files and the guard patch exist, and the user applies the patch.
 - [ ] The dry run passes, seq gives READY, CI is green, and `b3-batch` is tagged. The pre-registration hash is logged.
+- [ ] **Plan files with G:** `eval/plans/b3.yaml` gains G with its subset, or G gets its own plan file. `RUNTIME_LAYER`, provisional at `fd023b1b…` over 37 files, is re-pinned on the final plan files.
+- [ ] **G's draw:** The driver runs the seeded draw of 30, 10 per skill group. The draw reads ids and groups only. The steps line names the draw script's sha256, and seq rechecks the ids.
+- [ ] **Pre-registration 3 values from R4:** It records ARM_D_LAYER `bd3d92bd`, the deployed layer `571d233f` in the default catalogs with warehouse `1ad956697a680c71` refused, N's export `a9f7f3e3`, group N `2bf5588a`, all checked files `26308844`, G's live space `bf8299f8`, `ARM_N_LAYER`, `RUNTIME_LAYER`, each plan file's sha256, G's seed and the sha256 of `not_expressible.yaml`. The 2.3 change line names `a9f7f3e3` as the fixed N export.
+- [ ] **Batch guard patch:** The 5.1 batch patch is rebuilt on top of the applied R4 patches and opens the plan files above. The user applies it.
+- [ ] **Dry run:** It runs on the exact batch arm list, W, K, D, N and G. It measures cost per run for each arm, including G's first rate. The user sets the batch cap after it.
 
 **R7, batch**
 - [ ] The batch runs under the user's cap. Each resume needs the user's own go.
+- [ ] It runs 360 runs on W, K, D and N, then 30 on G, from the tagged `b3-batch` tip. A change to the export, `data/semantic/databricks`, `semantic/`, `src/` or `contracts/` reruns seq's M8 check first.
+- [ ] At the batch close, G's live space hash is compared with `bf8299f8`, and D's snapshot with `571d233f`. A mismatch stops G's block or flags the run.
+- [ ] The grader scores every run. The step log records the spend per block and any stop.
 
 **R8, report and merge**
+- [ ] The report is a stand-alone executive document in the same form as `docs/runs/b2-report.md`, with terms defined and tables. seq checks the numbers before it is pushed.
 - [ ] The report gives family A, then family G apart with its n, and the redesign beside every row.
 - [ ] The D arm description says P1's content sits in reference tables that B3 loads into Unity Catalog from the shared knowledge, not in native Unity Catalog features [seq S2].
 - [ ] The list of shared items that Genie's limits dropped sits beside G1 and G2.
