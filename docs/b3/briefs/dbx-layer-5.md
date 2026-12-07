@@ -18,6 +18,7 @@ Branch `op/b3-dbx-layer-5`. This is the fifth branch of the lane in `docs/b3/bri
 6. **Tags:** `context_sql` stops reading tags and constraints live. P1 takes them from `tags_and_constraints`, the way P2 does on `dbx-layer-4`.
 7. **Equal key sets:** An offline test runs D's and N's P1 on the same questions and compares their `knowledge_keys`. Use N's offline fakes, and pick questions that cover every key form. It is green only where the "Lane A ruling" line in `docs/b3/steps.md` lets D lack an item. Name every such pair in the report.
 8. **Description:** Send D's P1 description in your report, written from N's `get_context` description by swapping only the four platform terms.
+9. **P2 names usable on P4 [contract 3.6, seq's SHOULD]:** The `dbx-layer-4` names test also checks each `object` and `references` name with D's P4, `uc_join_path`. It skips P4 only for an FK whose tables no approved join path in `join_paths.yaml` reads, and it computes that skip set from `join_paths.yaml`, never from which P4 calls fail. It asserts the skip set equals exactly `{prescriber.terr_id -> territory}`, the same set N's test asserts.
 
 The 8 Databricks gap items, the 49 Genie-era gaps, S5's `tools.join_paths` snapshot, the S4 `dropped_items` wiring, the two join paths and the recompile go to `dbx-layer-6`.
 

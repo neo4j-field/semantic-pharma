@@ -196,7 +196,7 @@ Lane C's round 2 review found three points where D and N could differ. These rul
 
 ## Revision 3.6, R2 round 4 and 5 rulings
 
-This revision is a draft until seq checks it. It changes no tool name or input.
+seq agreed this revision at b3 `09827944`. It changes no tool name or input.
 
 - **`ratified_by` in the unratified entry:** Revision 3.5's field list for an unratified metric also holds `ratified_by`. The list is closed beyond that.
 - **P2 names:** Each side gives `object` and each FK's `references` in its own names: D's UC names, and N's plan names. Equality compares them after the ResourceNames mapping.
