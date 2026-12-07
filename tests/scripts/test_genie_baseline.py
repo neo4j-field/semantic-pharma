@@ -8,35 +8,20 @@ from types import ModuleType
 
 import pytest
 from databricks.sdk.service.dashboards import GenieSpace
-from google.protobuf.timestamp_pb2 import Timestamp
 
 TEXT = {"id": "t1", "content": ["Revenue is net of returns."]}
 TABLE = {"identifier": "pharma.core.product"}
-REPO = Path(__file__).resolve().parents[2]
 
 
-def _inner(
-    text: dict[str, object] = TEXT, table: dict[str, str] = TABLE, stamp: str = "1"
-) -> dict[str, object]:
-    instructions = {"text_instructions": [text], "stamp": stamp}
-    return {
-        "version": 2,
-        "instructions": instructions,
-        "data_sources": {"tables": [table]},
-    }
+def _inner(text: object = TEXT, table: object = TABLE, stamp: str = "1") -> object:
+    tables = {"tables": [table]}
+    return {"instructions": {"text": [text], "stamp": stamp}, "data_sources": tables}
 
 
-def _read(inner: dict[str, object], seconds: int = 1) -> GenieSpace:
-    return GenieSpace.from_dict(
-        {
-            "space_id": "s1",
-            "title": "t",
-            "warehouse_id": "w",
-            "etag": "e1",
-            "update_time": Timestamp(seconds=seconds).ToJsonString(),
-            "serialized_space": json.dumps(inner),
-        }
-    )
+def _read(inner: object, seconds: int = 1) -> GenieSpace:
+    stamp, body = f"1970-01-01T00:00:0{seconds}Z", json.dumps(inner)
+    read = {"space_id": "s1", "title": "t", "etag": "e", "update_time": stamp}
+    return GenieSpace.from_dict(read | {"serialized_space": body})
 
 
 def _reversed(node: object) -> object:
@@ -48,37 +33,31 @@ def _reversed(node: object) -> object:
 
 @pytest.fixture
 def baseline(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(REPO / "scripts" / "live"))
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "scripts" / "live"))
     return importlib.import_module("genie_baseline")
 
 
 def test_key_order_and_volatile_fields_keep_the_hash(
     baseline: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reordered keys at both levels and changed volatile fields at both levels,
-    each dropped by its path, give the same hash."""
+    """Keys reordered at both levels, and volatile fields at both levels changed
+    and dropped by their paths, give the same hash."""
     paths = [("update_time",), ("serialized_space", "instructions", "stamp")]
     volatile = tuple(baseline.Volatile(path, "GenieSpace") for path in paths)
     monkeypatch.setattr(baseline, "VOLATILE", volatile)
     first = _read(_inner())
     flipped = GenieSpace.from_dict(_reversed(first.as_dict()))  # type: ignore[arg-type]
     flipped.serialized_space = json.dumps(_reversed(_inner()))
-    later = _read(_inner(stamp="2"), seconds=2)
     assert flipped.serialized_space != first.serialized_space
-    hashes = {baseline.space_sha256(read) for read in (first, flipped, later)}
-    assert len(hashes) == 1
+    reads = (first, flipped, _read(_inner(stamp="2"), seconds=2))
+    assert len({baseline.space_sha256(read) for read in reads}) == 1
 
 
 @pytest.mark.parametrize(
     "edit",
-    [
-        _inner(text=TEXT | {"content": ["Gross."]}),
-        _inner(table={"identifier": "pharma.core.sku"}),
-    ],
+    [_inner(text=TEXT | {"content": ["Gross."]}), _inner(table={"identifier": "x"})],
 )
-def test_an_edit_changes_the_hash(
-    baseline: ModuleType, edit: dict[str, object]
-) -> None:
+def test_an_edit_changes_the_hash(baseline: ModuleType, edit: object) -> None:
     """A changed instruction or table gives another hash."""
     hashes = {baseline.space_sha256(_read(inner)) for inner in (edit, _inner())}
     assert len(hashes) == 2
