@@ -25,13 +25,15 @@ from pharma_eval.records import Arm, Role
 from pharma_semantic.databricks import tools as dbx_tools
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.reference_sql import N_REFERENCE_SHOWN
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import TOOL_PAIRS, Platform
 
 ARMS = load_arms_config(Path(__file__).resolve().parents[2] / "eval/config/arms.yaml")
 PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
 CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
 SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
+UNREACHED = ("tool by that name", "is configured", "unknown tool")
+"""The errors of a call that never reached a working handler."""
 
 
 class NoGraph:
@@ -79,6 +81,45 @@ def _no_shown(payload: dict[str, Any]) -> dict[str, Any]:
     for entry in payload["meta"]["sql"]:
         entry.pop("shown")
     return payload
+
+
+def _unreached(registries: dict[Arm, ToolRegistry]) -> list[str]:
+    """Each offered tool whose call never reached a working handler."""
+    out = []
+    for arm, registry in registries.items():
+        for d in registry.definitions():
+            name = str(d["name"])
+            sample = _sample(d["input_schema"])
+            tool_input = {"sql": "SELECT 1"} if name == "run_sql" else sample
+            error = registry.dispatch(name, tool_input, CTX).error or ""
+            if any(text in error for text in UNREACHED):
+                out.append(f"{arm.value} {name}: {error}")
+    return out
+
+
+def test_every_offered_tool_reaches_its_handler(backend: FakeSqlBackend) -> None:
+    """arms-wire-2 rule 4 [seq M1]: every arm's model-facing tools run on a fake
+    runner; N and D offer the contract's columns, P1 to P8; G offers genie_ask."""
+    registries = _registry(backend, list(ARMS))
+    assert set(registries) == set(Arm)
+    assert _unreached(registries) == []
+    names = {arm: set(registry.specs) for arm, registry in registries.items()}
+    base = names[Arm.WAREHOUSE]
+    assert sorted(TOOL_PAIRS) == [f"P{i}" for i in range(1, 9)]
+    assert names[Arm.NEO4J] == base | {p.n_tool for p in TOOL_PAIRS.values()}
+    assert names[Arm.DATABRICKS] == base | {p.d_tool for p in TOOL_PAIRS.values()}
+    assert names[Arm.GENIE] == {"genie_ask"}
+
+
+def test_a_removed_handler_is_caught(
+    backend: FakeSqlBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rule 4's check fails when one offered tool has no handler."""
+    tools = dict(arm_adapters._neo_tools or {})
+    del tools["query_metric"]
+    monkeypatch.setattr(arm_adapters, "_neo_tools", tools)
+    unreached = _unreached(_registry(backend, [Arm.NEO4J]))
+    assert unreached == ["N query_metric: query_metric: no arm N tool by that name"]
 
 
 def test_n_reference_on_a_warehouse_set_reaches_the_runner(
