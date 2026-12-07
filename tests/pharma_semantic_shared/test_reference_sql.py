@@ -296,9 +296,11 @@ def test_the_plan_holds_the_contract_sets(ctx: BuildContext) -> None:
     assert sorted(plan.nodes["ReferenceSet"]) == sorted(REFERENCE_SETS)
 
 
-def test_both_sides_write_the_same_row_json(ctx: BuildContext) -> None:
-    """Rule 18 [contract 3.9, seq M1]: D's reference_rows hold, for each row of
-    an imported set, the set, key value and row_json text N's graph holds."""
+@pytest.mark.parametrize("set_name", IMPORTED_SETS)
+def test_both_sides_write_the_same_row_json(ctx: BuildContext, set_name: str) -> None:
+    """Rules 18 and 19 [contract 3.9, seq M1, seq M2]: D's reference_rows hold,
+    for each row of every imported set, the set, key value and row_json text
+    N's graph holds."""
     plan = LoadPlan()
     compile_reference(plan, ctx.kb, ctx.reference)
     [insert] = [
@@ -309,7 +311,7 @@ def test_both_sides_write_the_same_row_json(ctx: BuildContext) -> None:
     rows = [
         r["props"]
         for r in plan.nodes["ReferenceRow"].values()
-        if r["props"]["set"] == "approved_substitutes"
+        if r["props"]["set"] == set_name
     ]
     assert rows
     for props in rows:
