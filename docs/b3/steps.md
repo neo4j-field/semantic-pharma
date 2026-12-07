@@ -1043,3 +1043,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - N1's call check expects SQL literals with no bound parameters. `neo-layer-9` makes D's handler bind named parameters, so neo-layer-9 rule 21 moves that check to the bound form when neo-layer-9 merges b3 after lane E. `sides.py` joins neo-layer-9's paths for that check only.
   - **seq on `neo-layer-9`:** M2 is closed at `9dda8c47`. The `903f3121` pin move is fine, and `ARM_D_LAYER` holding confirms rule 2. The branch may merge on green CI. M1 stays open until arms-wire rule 12.
   - **`neo-layer-9` CI run `47748833485` on `903f3121`:** All test jobs passed. Only the waived line budget failed.
+- **`dbx-layer-11` review:** The verdict is AGREE, with no MUST, 2 SHOULDs and 5 NITs. The review file is `dbx-layer-11-review.md`, sha256 `224b8576…`.
+  - 24 of 26 mutants were killed. CI run `47748108446` is green.
+  - Lane E's S1 is settled. Column comments follow N's form, and column types follow `tables.json`. The `varchar` types come only from the test fixture manifest.
+  - The four former gaps are reached through D's P2.
+  - **SHOULD 1:** This is rule 13, a D test for lane A's column facts.
+  - **SHOULD 2:** This is rule 14. The P2 pair case leaves column type out of the pair comparison and checks D's types against `tables.json`.
+  - The NITs go to the Later list.
+  - **Merge order:** Lane E merges first. Then `dbx-layer-11` merges b3, removes its xfails, and passes the Docker tests on the merged tip.

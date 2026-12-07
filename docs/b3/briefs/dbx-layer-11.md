@@ -64,3 +64,17 @@ tests/pharma_semantic_databricks/test_arm_neutral_text.py
 ## Stop line
 
 Stop and report if the diff passes 500 changed lines.
+
+## Review fixes, `db9de727` review AGREE
+
+The review file is `dbx-layer-11-review.md`, sha256 `224b8576…`.
+
+13. **Lane A column facts on D [review SHOULD 1]:** Add one D test that patches the knowledge so that one column has `allowed_values`, `unit` and `status`. The test checks that D's P2 serves all three. The two mutants that drop them must now fail.
+14. **P2 pair case after lane E merges [review SHOULD 2]:** Lane E's P2 pair case reads N's types from the test fixture manifest. That manifest differs from `tables.json` on 74 column types. Production N reads the seed-42 manifest, and `test_committed_files` ties it to `tables.json`. When you remove the P2 strict xfail, the pair case compares every field except column type. It checks D's column types against `tables.json`, as this branch's own test does. Change only `test_pairs.py`. If the change needs `sides.py` or the fixture manifest, stop and report.
+15. **Later [review NITs 1 to 5]:** These go to the Later list:
+    - the d_hay count of UC comments;
+    - the `common.py` docs-function comment;
+    - N's column comments from the manifest;
+    - the second `tables.json` reader;
+    - the object_description dicts;
+    - the table-first tie order.
