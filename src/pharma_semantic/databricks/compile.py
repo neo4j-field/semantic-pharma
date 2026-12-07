@@ -32,7 +32,7 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.snapshot import layer_snapshot
+from pharma_semantic.databricks.snapshot import layer_snapshot, sql_parts
 from pharma_semantic.shared.tags_constraints import tags_and_constraints
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -265,6 +265,10 @@ def _layer(
         physical_space,
         json.loads(names.physical(dump_json(uc_dump))),
         {v.name: names.physical(v.yaml_text) for v in views},
+        sql_parts(
+            (s.section, s.sql)
+            for s in map(physical_statement, [*loads, *fn_statements])
+        ),
     )
 
     report: dict[str, Any] = {
@@ -294,6 +298,7 @@ def _layer(
             "trims": space.trims,
             "dev_examples": space.dev_examples,
             "dev_questions_without_example": space.dev_skipped,
+            "dropped_items": genie.dropped_items(ctx.kb, space),
         },
         "not_in_genie": _not_in_genie(ctx, views),
         "metric_view_notes": {v.name: list(v.notes) for v in views if v.notes},
@@ -410,6 +415,15 @@ def render_report(report: dict[str, Any]) -> str:
         "- Benchmarks are one generated question per ratified metric view. They "
         "are placeholders until the eval owner supplies a benchmark set."
     )
+    lines += [
+        "",
+        "### Shared items not in the space",
+        "",
+        f"{len(g['dropped_items'])} shared items are not in the space, by "
+        "`<kind>:<key>`. The space does not hold their key and main text:",
+        "",
+        *[f"- `{item}`" for item in g["dropped_items"]],
+    ]
     lines += ["", "## Left out of the Genie space", ""]
     lines += [f"- `{o['object']}`: {o['reason']}" for o in report["not_in_genie"]]
     lines += ["", "## Governance", ""]

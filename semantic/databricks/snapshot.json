@@ -1,8 +1,10 @@
 {
-  "layer_snapshot": "sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2",
+  "layer_snapshot": "sha256:7fa662bcaa092c55b1c8ff7acf85e3f12c87470f849b08c07d70c19f658b72b0",
   "parts": {
+    "functions": "d249d3a193e2f79c276584719e14d79045a8a7921634830b6d64ddbbbd1b3356",
     "genie_space": "e89d25bda83c1175fe77a08e32c23dee21d9150f5a23929fa3f6a94e84ddc9c9",
     "metric_views": "c572eb7fc83b87f329fc42be9922919d590c11a952bc5ce4acd0194fc42e461c",
+    "reference_load": "2917c07e37c74d0c518c6e22209931bd6f1161428b53fcf9b40d4db5a6191a68",
     "uc_metadata": "c379535c4a6ae1f85120b370502d38264c00a44ea217227a8c74e9121ac6619b"
   }
 }
