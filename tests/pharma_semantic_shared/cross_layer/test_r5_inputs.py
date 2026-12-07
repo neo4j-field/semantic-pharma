@@ -8,7 +8,7 @@ import json
 import subprocess  # noqa: TID251 - rule 4 probes a fresh interpreter
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import duckdb
@@ -36,7 +36,8 @@ Reached = dict[str, object] | tuple[str, list[str], list[Filter]]
 @dataclass
 class Backend:
     """A side's warehouse: keeps each statement and its parameters, and with a
-    store runs the statement, or D's compiled function ``body``, on it."""
+    store runs D's compiled function ``body``, or the statement, on it.
+    sides.StoreRunner keeps no parameters and runs only the statement given."""
 
     store: duckdb.DuckDBPyConnection | None = None
     body: str | None = None
@@ -142,8 +143,7 @@ def test_p5_p6_rows_are_equal_over_duckdb(
         body = _function_body(compiled, call.n_tool)
         [tool] = [t for t in tools.MIRRORED if t.tool == call.d_tool]
         d = tools.DatabricksTools(Backend(store, body)).mirrored(tool)
-        neo = NeoTools(n_side.graph, warehouse=Warehouse(Backend(store), ()))
-        n = neo.warehouse_registry()[call.n_tool]
+        n = replace(n_side, store=store).tools.warehouse_registry()[call.n_tool]
         d_out, n_out = d(dict(call.input), Ctx()), n(dict(call.input), Ctx())
         assert d_out.error is None, (call.id, d_out.error)
         assert n_out.error is None, (call.id, n_out.error)

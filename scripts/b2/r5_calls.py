@@ -29,7 +29,7 @@ import argparse
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -103,11 +103,9 @@ def _rows(con: duckdb.DuckDBPyConnection, sql: str, **params: str) -> list[Any]:
 
 
 def _value(v: object) -> Value:
-    """A DuckDB value as file text: a timestamp or date is its ISO date."""
+    """A DuckDB value as file text: a DATE_TRUNC timestamp is its ISO date."""
     if isinstance(v, datetime):
         return v.date().isoformat()
-    if isinstance(v, date):
-        return v.isoformat()
     if isinstance(v, str | int | float):
         return v
     raise TypeError(f"no file form for {type(v).__name__}")
