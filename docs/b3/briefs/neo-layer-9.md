@@ -66,4 +66,8 @@ Stop and report if the diff passes 700 changed lines. Moved lines count, so repo
     - `set_name` and `key` are bound;
     - a no-key call binds a typed STRING NULL.
 
-    A wrong set, a wrong key or a stray parameter must still fail it. Change nothing else in `sides.py`.
+    A wrong set, a wrong key or a stray parameter must still fail it. The reviewer gave two more conditions in round 2 of the lane E review:
+    - The check compares the exact statement and the exact parameter dict against the normalised key, where an empty key is `None` (contract S1).
+    - `BranchExecutor` runs the branch with the parameters it receives, not with its own copies.
+
+    Change nothing else in `sides.py`.

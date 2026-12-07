@@ -1051,3 +1051,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **SHOULD 2:** This is rule 14. The P2 pair case leaves column type out of the pair comparison and checks D's types against `tables.json`.
   - The NITs go to the Later list.
   - **Merge order:** Lane E merges first. Then `dbx-layer-11` merges b3, removes its xfails, and passes the Docker tests on the merged tip.
+- **Lane E review round 2 on `10c97440`:** AGREE, with 0 MUST and 1 SHOULD. The review file's sha256 is `a1d776de…`.
+  - M1 and N1 to N3 are closed. Each of N1 to N3 was mutant-tested.
+  - **R2-S1:** The branch picker silently falls back to the imported-set branch. The driver raised it to MUST, because the recheck brief had asked that a set matching no branch fail. It is cross-layer rule 19, and the builder is doing it.
+  - **Merge gate:** Once rule 19 is in, the driver checks the diff itself and lane E merges.
+  - The reviewer also said the N1 check moves to the bound form without getting weaker. Its two conditions were added to neo-layer-9 rule 21.

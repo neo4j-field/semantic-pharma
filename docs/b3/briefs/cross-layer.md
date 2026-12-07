@@ -54,3 +54,9 @@ The review of `243671af` gave DISAGREE. The review file is `cross-layer-review.m
     - The term map leaves `row_json` and `key_value` alone.
     - Rows are compared in their returned order.
 18. **Later [review N4, N5]:** A test pinning the P3 and P4 texts to revision 3.8, and saying which cases the identity test skips.
+
+## Review round 2, 2026-12-06
+
+The verdict is AGREE, sha256 `a1d776de…`. The driver raised R2-S1 to MUST, because the round 1 recheck asked for it.
+
+19. **No silent fallback [round 2 R2-S1]:** `DSide.reference` falls back to the imported-set branch only for a known imported set. Any other set with no matching branch raises an error that names the set. A test checks two cases: an unknown set, and a warehouse set whose branch has been removed from the compiled body.
