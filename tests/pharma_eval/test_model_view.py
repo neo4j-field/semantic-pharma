@@ -141,8 +141,14 @@ def test_open_runner_gives_n_the_run_warehouse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Rule 4 (d) [seq M1]: the real open_runner hands neo_graph a warehouse on its
-    own dbx backend, and N's get_reference reaches it as the principal."""
-    dbx = FakeSqlBackend(Platform.DATABRICKS, lambda sql: QueryResult([], []))
+    own dbx backend, and N's get_reference reaches it as the principal. Each
+    databricks_backend call makes a new backend, so a second one fails [review S1]."""
+    made: list[FakeSqlBackend] = []
+
+    def new_backend(endpoint: object) -> FakeSqlBackend:
+        made.append(FakeSqlBackend(Platform.DATABRICKS, lambda _: QueryResult([], [])))
+        return made[-1]
+
     seen: list[Warehouse | None] = []
 
     @contextmanager
@@ -159,7 +165,7 @@ def test_open_runner_gives_n_the_run_warehouse(
         "require_env": lambda name: "space",
         "check_manifest": lambda *a, **k: "hash",
         "resolve_application_ids": lambda p, roles: p,
-        "databricks_backend": lambda endpoint: dbx,
+        "databricks_backend": new_backend,
         "model_client": lambda *a, **k: None,
         "neo4j_settings": lambda: None,
         "neo_graph": graph,
@@ -173,7 +179,7 @@ def test_open_runner_gives_n_the_run_warehouse(
         n = runner.registries[Arm.NEO4J]
         out = n.dispatch("get_reference", {"set_name": WAREHOUSE_SET}, CTX)
     assert out.error is None
-    assert [name for name, _ in dbx.calls] == [PRINCIPAL.name]
+    assert [name for name, _ in made[0].calls] == [PRINCIPAL.name]
 
 
 def test_the_model_sees_shown_and_the_log_keeps_both(backend: FakeSqlBackend) -> None:
