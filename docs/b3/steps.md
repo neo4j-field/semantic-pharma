@@ -1131,3 +1131,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Driver ruling: the builder pushes. CI's Checks job may show the same fence failure until `arms-wire` merges and b3 is merged into this branch.
   - Open for R3: the R5 generator writes empty strings for P5 and P6 inputs and filter values. The brief gave it no data values, and real ids need a source. seq and the driver settle this at R3, before R5.
   - Open for R3: no offline test runs N's handler and D's side on the same P3, P5 or P6 call. The equality is only shown through the shared spec and the stored SQL.
+- **seq's answers to the two R3 questions, logged at `b97ae024`:**
+  - **R5 input values:** Fixed values from the seed-42 data, picked by a fixed rule, not a live `LIMIT 1`. The run's manifest check already pins the live data to seed 42, so the offline value is also the live value.
+  - **The same-call gap:** The handler-input test is a must before R3 closes. Row equality over DuckDB for P5 and P6 is a should.
+  - Both are in the new brief `docs/b3/briefs/r5-inputs.md`. It starts after `arms-wire-2` and `p7-seed` merge.
+  - seq's M2 goes to the R5 runner: report row counts, treat empty-on-both-sides as weak and disclose the count, stop a call whose seed value is empty live, and never pick a value at run time.
+  - The driver records the values file's sha256 in pre-registration 3.
+  - seq AGREEs on the generator's 32 calls, with role added per principal at R5.
