@@ -993,3 +993,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The rename's scorers accept the old name for B2 records [S3].
   - seq accepted the `9b` merge. Its C1 caller-function list goes to `dbx-layer-11` rule 12.
   `neo-layer-9`, `dbx-layer-11` and lane E's descriptions may build now.
+- **seq confirms the 3.8 fold-in at `83c42720`:** `neo-layer-9` may build. The contract line before R5 is enough for M3, and pre-registration 3 cites it by commit hash. seq's M1 nit, allowing only the key-binding swap, is added to `neo-layer-9` rule 1.
+- **`dbx-layer-10` report, `54809c47`:** The S5 snapshot covers the reference load and every tools function body. The snapshot is now `7fa662bc…`. The S4 compile report lists 33 items that Genie drops. None of the 49 Genie-era gaps is open, and item parity passes 195. CI test shards are green, and only the waived checks fail. The branch is with lane B's reviewer. `semantic/databricks/README.md` line 149, which says the snapshot has three parts, goes to Later.
+- **`neo-layer-9` stop, before any code:** The shared builder needs D's join edges and three helpers from `common.py`. D's branch also reads the set name from the function. Rulings in `neo-layer-9` rules 11 to 14:
+  - `joins.py` and `common.py` join the paths, and the edge data moves to shared.
+  - The builder takes both the set-name and key expressions. The test allows only those two swaps.
+  - D's `uc_get_reference` gets its own handler. It gives N's unknown-set error and binds its inputs as named parameters, as contract 3.1 says.
+  - The stop line is 700, with moves counted.
+- **seq AGREE on `neo-layer-9` rules 11 to 13 and `dbx-layer-10`'s F1 fix:** seq asked for three offline checks, added as `neo-layer-9` rules 15 to 17: a typed STRING NULL key, one shared set list, and the same envelope with no SQL on N. The envelope check is also lane E rule 11. Before `dbx-layer-10` merges, seq wants one more test: a one-byte change in a reference-load file, and separately in a tools function including `context_store`, must move the snapshot. That test goes to lane B's reviewer.

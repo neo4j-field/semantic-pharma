@@ -8,7 +8,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 ## Acceptance rules
 
-1. **Same SELECT [contract 3.8, seq M1]:** Move the code that builds a reference set's warehouse branch of D's `get_reference` function, from `src/pharma_semantic/databricks/functions.py`, into a new module under `src/pharma_semantic/shared/`. D's compile calls it there. N's `get_reference` calls the same code for a warehouse set and runs the result. N never rebuilds the JSON, the casts or the key filter in Python. A test checks, for each of the five warehouse sets, that N's SQL equals the matching branch of D's compiled `tools.get_reference` after the ResourceNames mapping.
+1. **Same SELECT [contract 3.8, seq M1]:** Move the code that builds a reference set's warehouse branch of D's `get_reference` function, from `src/pharma_semantic/databricks/functions.py`, into a new module under `src/pharma_semantic/shared/`. D's compile calls it there. N's `get_reference` calls the same code for a warehouse set and runs the result. N never rebuilds the JSON, the casts or the key filter in Python. A test checks, for each of the five warehouse sets, that N's SQL equals the matching branch of D's compiled `tools.get_reference` after the ResourceNames mapping. The test allows exactly one other difference: D's branch reads the key as `get_reference.key`, and N binds it as a named parameter. Any other drift between the two texts fails it [seq M1 nit].
 2. **Compiled output unchanged:** The move changes no compiled byte. `test_committed_compile` passes with no recompile, and the snapshot does not move.
 3. **Scope [seq M2]:** N's statement holds only the asked set's branch and never names the semantic catalog. Imported sets still read only the graph. A test checks both.
 4. **Inputs [seq S1]:** One shared function normalises `set_name` and `key`, and both D's `uc_get_reference` handler and N call it. An empty key counts as missing, so it applies no key filter. Both sides give the same unknown-set error text. Rows order by set name, key value and row JSON, and the row limit and the cut flag apply after the order. Tests cover an empty key, an unknown set and a cut result on both sides.
@@ -19,12 +19,25 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 9. **Tests first, visibly:** Commit each test before its code. Each commit cites contract revision 3.8 and seq's item.
 10. **Report:** Give the node ids of the rule 1 and rule 3 tests. The driver sends them to seq.
 
+## Rulings on the first stop report
+
+11. **Paths:** `databricks/joins.py` and `databricks/common.py` join the paths. Move `sql_str`, `uc_table` and a shared error base into the shared module, and `common.py` re-exports them. Move the edge data, `JoinEdge`, `JOIN_PATH_EDGES` and the relationship-edge builder, to shared. D keeps its own properties and the manifest check in `join_edges`. N builds the edges with the shared function. The knowledge files do not change.
+12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `:key`, both bound as named parameters. The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
+13. **D's handler:** `uc_get_reference` gets its own branch in D's `tools.py`, which calls the shared normaliser. For an unknown set it gives N's error text and runs no SQL. It also stops writing inputs into the SQL text: `set_name` and `key` go to the function as named parameters, as contract 3.1 says for P5 and P6 [contract 3.1, seq 3.1 M1]. Update the injection test at `test_tools.py` to the new behavior.
+14. **Rule 1 test source:** The test takes D's branch from a fresh compile, through `compile_functions` and `function_statements`, from the same build `test_committed_compile` uses.
+
+15. **NULL key [seq check 1]:** An empty or missing key binds `:key` as a typed STRING NULL, never an untyped NULL. A test checks that a no-key call's parameter list holds `key` with type STRING and no value, on N and on D's handler.
+16. **One set list [seq check 2]:** Both sides take the known-set list and the unknown-set error text, including its sorted "known sets" list, from the same shared spec. A test checks that the `reference_sets` names in N's offline load plan equal that spec's names.
+17. **Same envelope [seq check 3]:** N's P7 result holds the same fields as D's, after the term map. It never adds the SQL text or any field D lacks, so the agent never sees the join on N only. A test compares the two envelopes' keys for a warehouse set and an imported set.
+
 ## Paths
 
 ```paths
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
 src/pharma_semantic/databricks/functions.py
+src/pharma_semantic/databricks/joins.py
+src/pharma_semantic/databricks/common.py
 src/pharma_semantic/databricks/tools.py
 tests/pharma_semantic_shared/test_reference_sql.py
 tests/pharma_semantic_databricks/
@@ -34,4 +47,4 @@ tests/pharma_semantic_neo4j/
 
 ## Stop line
 
-Stop and report if the diff passes 500 changed lines.
+Stop and report if the diff passes 700 changed lines. Moved lines count, so report how many of them are moves.
