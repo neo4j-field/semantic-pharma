@@ -55,6 +55,7 @@ from pharma_semantic.shared.knowledge import (
 )
 from pharma_semantic.shared.reference_sql import (
     N_KEY,
+    N_REFERENCE_SHOWN,
     N_SET_NAME,
     REFERENCE_COLUMNS,
     JoinEdge,
@@ -338,7 +339,9 @@ class NeoTools:
             error = "get_reference: a warehouse set runs as the run's principal"
             return ToolResult(result=None, meta=meta, error=error)
         statement = partial(_reference_statement, args)
-        return self._on_warehouse("get_reference", statement, ctx, with_sql=False)
+        return self._on_warehouse(
+            "get_reference", statement, ctx, with_sql=False, shown=N_REFERENCE_SHOWN
+        )
 
     def _imported_reference(self, args: Mapping[str, Any]) -> Truncatable:
         """D's rows of ``reference_rows``: the key parts joined by ``|``, D's
@@ -495,10 +498,12 @@ class NeoTools:
         ctx: Context,
         *,
         with_sql: bool = True,
+        shown: str | None = None,
     ) -> ToolResult:
         """Run the statement ``statement`` builds as the caller's principal and
         return its rows after the result's leading keys and, ``with_sql``, its
-        SQL. P7 leaves the SQL out, as D's envelope does [contract 3.9]."""
+        SQL. P7 leaves the SQL out, as D's envelope does [contract 3.9], and
+        stamps ``shown`` for the model in place of its branch [rule 22 R2]."""
         started = time.perf_counter()
         meta = ToolMeta(platform=Platform.DATABRICKS)
         if self._warehouse is None:
@@ -513,7 +518,7 @@ class NeoTools:
         )
         try:
             head, sql, parameters = statement()
-            out = self._warehouse.run(sql, parameters, ctx, meta)
+            out = self._warehouse.run(sql, parameters, ctx, meta, shown=shown)
         except errors as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))

@@ -32,6 +32,11 @@ N_SET_NAME = ":set_name"
 N_KEY = "CAST(:key AS STRING)"
 """N's set name and key expressions. The cast makes a ``None`` key a typed
 STRING NULL, since the connector sends ``None`` untyped [seq check 1]."""
+N_REFERENCE_SHOWN = (
+    "SELECT * FROM get_reference(CAST(:set_name AS STRING), CAST(:key AS STRING))"
+)
+"""The SQL the model sees for N's warehouse P7 call in place of the branch that
+ran: D's call after the term map [neo-layer-9 rule 22 R2, seq S1]."""
 
 
 class SqlBuildError(ConfigError):
@@ -386,6 +391,7 @@ __all__ = [
     "MANY_TO_MANY",
     "MANY_TO_ONE",
     "N_KEY",
+    "N_REFERENCE_SHOWN",
     "N_SET_NAME",
     "PRODUCT",
     "REFERENCE_COLUMNS",

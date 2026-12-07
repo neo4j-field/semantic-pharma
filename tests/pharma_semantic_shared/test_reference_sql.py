@@ -318,6 +318,38 @@ def test_n_envelope_names_no_semantic_catalog(set_name: str, key: str | None) ->
     assert DEFAULT_NAMES.semantic_catalog not in json.dumps(n_out.to_dict())
 
 
+def _source_tables(set_name: str) -> set[str]:
+    """The bare names of the tables a warehouse set's fields come from."""
+    [ws] = [w for w in KB.warehouse_sets if w.name == set_name]
+    tables = {ws.from_table, *(c.rsplit(".", 1)[0] for c in ws.fields.values())}
+    return {t.rsplit(".", 1)[-1].lower() for t in tables}
+
+
+@pytest.mark.parametrize("key", [None, "K"])
+@pytest.mark.parametrize("set_name", WAREHOUSE_SETS)
+def test_the_model_never_sees_the_join(set_name: str, key: str | None) -> None:
+    """Rule 22 R2 [review MUST 2, seq S1, C1, C2]: N's ``model_view`` holds no
+    JOIN and no source table, and its ``meta.sql`` text is D's after the term
+    map. ``to_dict`` keeps the statement that ran for the audit."""
+    tool_input = {"set_name": set_name, "key": key}
+    n_runner, d_runner = Runner(), Runner()
+    n_out, d_out = n_side(tool_input, n_runner), d_side(tool_input, d_runner)
+    assert n_out.error is None and d_out.error is None
+    view = n_out.model_view()
+    seen = json.dumps(view).lower()
+    assert "join" not in seen
+    assert [t for t in _source_tables(set_name) if t in seen] == []
+    d_sql = [to_n_terms(s["sql"]) for s in d_out.model_view()["meta"]["sql"]]
+    assert [s["sql"] for s in view["meta"]["sql"]] == d_sql
+    assert all("shown" not in s for s in view["meta"]["sql"])
+    [(ran, _, _)] = n_runner.calls
+    [stamp] = n_out.to_dict()["meta"]["sql"]
+    assert (stamp["sql"], stamp["shown"]) == (ran, d_sql[0])
+    assert ("JOIN" in ran) == (set_name in {"market_definition", "ndc_crosswalk"})
+    assert [s["shown"] for s in d_out.to_dict()["meta"]["sql"]] == [None]
+    assert view == n_out.to_dict() | {"meta": view["meta"]}
+
+
 def test_the_plan_holds_the_contract_sets(ctx: BuildContext) -> None:
     """Rule 16 [seq check 2]: N's offline load plan holds the contract's sets."""
     plan = LoadPlan()

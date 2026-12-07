@@ -361,7 +361,8 @@ class SqlStatement:
     """One SQL statement a tool executed.
 
     ``principal`` and ``started_at`` let the auditor match the statement to
-    ``system.query.history``.
+    ``system.query.history``. ``shown``, when set, is the text the model sees in
+    place of ``sql`` (``ToolResult.model_view``). The audit keeps both.
     """
 
     platform: Platform
@@ -370,6 +371,7 @@ class SqlStatement:
     error: str | None = None
     principal: str | None = None
     started_at: str | None = None
+    shown: str | None = None
 
 
 @dataclass(frozen=True)
@@ -377,12 +379,14 @@ class StatementStamp:
     """A statement's platform, SQL, principal and start time, stamped before it runs.
 
     ``ok`` and ``failed`` turn it into the ``SqlStatement`` for ``meta.sql``.
+    Only arm N's P7 warehouse stamp sets ``shown`` [neo-layer-9 rule 22 R2].
     """
 
     platform: Platform
     sql: str
     principal: str
     started_at: str = field(default_factory=utc_timestamp)
+    shown: str | None = None
 
     def ok(self, rows_returned: int) -> SqlStatement:
         return SqlStatement(
@@ -391,6 +395,7 @@ class StatementStamp:
             rows_returned=rows_returned,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
     def failed(self, error: str) -> SqlStatement:
@@ -400,6 +405,7 @@ class StatementStamp:
             error=error,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
 
@@ -427,4 +433,14 @@ class ToolResult:
         payload = asdict(self)
         if self.error is None:
             del payload["error"]
+        return payload
+
+    def model_view(self) -> dict[str, Any]:
+        """``to_dict`` as the model sees it: each ``meta.sql`` entry's ``sql`` is
+        its ``shown`` text when one is set, and no entry keeps ``shown``
+        [neo-layer-9 rule 22 R2]. ``to_dict`` stays the audit record."""
+        payload = self.to_dict()
+        for entry in payload["meta"]["sql"]:
+            shown = entry.pop("shown")
+            entry["sql"] = entry["sql"] if shown is None else shown
         return payload
