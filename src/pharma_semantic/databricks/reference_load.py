@@ -29,6 +29,7 @@ from pharma_semantic.shared.knowledge import (
     purpose_keywords,
 )
 from pharma_semantic.shared.manifest import TableEntry
+from pharma_semantic.shared.reference_sql import row_json
 
 MEMORY_SETS = frozenset({"prior_decisions"})
 KNOWLEDGE_TABLES: dict[str, str] = {
@@ -247,11 +248,12 @@ def _imported_statements(ctx: BuildContext) -> list[Statement]:
 
 
 def _reference_rows(ctx: BuildContext) -> list[Statement]:
-    rows = []
-    for spec in ctx.kb.imported_sets:
-        for row in ctx.reference[spec.name]:
-            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
-            rows.append([spec.name, key_value(spec.key, row), text])
+    # N writes the same row_json text [contract 3.9, seq M1].
+    rows = [
+        [spec.name, key_value(spec.key, row), row_json(row)]
+        for spec in ctx.kb.imported_sets
+        for row in ctx.reference[spec.name]
+    ]
     return _table_statements(
         f"{REF_SCHEMA}.reference_rows",
         "Every imported reference row as JSON, keyed by set name and key value. "

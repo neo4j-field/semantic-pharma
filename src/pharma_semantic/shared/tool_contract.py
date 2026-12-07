@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, NamedTuple
 
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
 ROW_LIMIT = 200
 TIMEOUT_S = 60
 MAX_CONTEXT_OBJECTS = 8
@@ -23,7 +25,9 @@ INPUT_WHITESPACE = " \t\n\r"
 purpose. A role or purpose that holds nothing else counts as missing."""
 
 D_TOOL_PREFIX = "uc_"
+_D_P7_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
 PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
+    (_D_P7_FUNCTION, "get_reference"),
     (D_TOOL_PREFIX, ""),
     ("Unity Catalog object", "knowledge graph node"),
     ("Unity Catalog functions", "certified queries"),
@@ -33,12 +37,15 @@ PLATFORM_TERMS: tuple[tuple[str, str], ...] = (
 """The contract's platform-term map, D term to N term. A mirrored pair's text must be
 equal once the D side's terms are swapped for these. A plural row comes before its
 singular, or the swap gives "certified querys" (contract revision 3.7). A new row
-needs seq's check."""
+needs seq's check. D's P7 function by its default name is N's ``get_reference``,
+so no semantic catalog name reaches arm N [neo-layer-9 rule 22 R1]. ``to_n_terms``
+puts the same row under the run's ResourceNames first [rule 29]."""
 
 
 def to_n_terms(text: str) -> str:
     """D side text with each platform term swapped for the N side's term."""
-    for d_term, n_term in PLATFORM_TERMS:
+    run_p7 = (ResourceNames.from_env().physical(_D_P7_FUNCTION), "get_reference")
+    for d_term, n_term in (run_p7, *PLATFORM_TERMS):
         text = text.replace(d_term, n_term)
     return text
 
@@ -357,7 +364,8 @@ class SqlStatement:
     """One SQL statement a tool executed.
 
     ``principal`` and ``started_at`` let the auditor match the statement to
-    ``system.query.history``.
+    ``system.query.history``. ``shown``, when set, is the text the model sees in
+    place of ``sql`` (``ToolResult.model_view``). The audit keeps both.
     """
 
     platform: Platform
@@ -366,6 +374,7 @@ class SqlStatement:
     error: str | None = None
     principal: str | None = None
     started_at: str | None = None
+    shown: str | None = None
 
 
 @dataclass(frozen=True)
@@ -373,12 +382,14 @@ class StatementStamp:
     """A statement's platform, SQL, principal and start time, stamped before it runs.
 
     ``ok`` and ``failed`` turn it into the ``SqlStatement`` for ``meta.sql``.
+    Only arm N's P7 warehouse stamp sets ``shown`` [neo-layer-9 rule 22 R2].
     """
 
     platform: Platform
     sql: str
     principal: str
     started_at: str = field(default_factory=utc_timestamp)
+    shown: str | None = None
 
     def ok(self, rows_returned: int) -> SqlStatement:
         return SqlStatement(
@@ -387,6 +398,7 @@ class StatementStamp:
             rows_returned=rows_returned,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
     def failed(self, error: str) -> SqlStatement:
@@ -396,6 +408,7 @@ class StatementStamp:
             error=error,
             principal=self.principal,
             started_at=self.started_at,
+            shown=self.shown,
         )
 
 
@@ -423,4 +436,14 @@ class ToolResult:
         payload = asdict(self)
         if self.error is None:
             del payload["error"]
+        return payload
+
+    def model_view(self) -> dict[str, Any]:
+        """``to_dict`` as the model sees it: each ``meta.sql`` entry's ``sql`` is
+        its ``shown`` text when one is set, and no entry keeps ``shown``
+        [neo-layer-9 rule 22 R2]. ``to_dict`` stays the audit record."""
+        payload = self.to_dict()
+        for entry in payload["meta"]["sql"]:
+            shown = entry.pop("shown")
+            entry["sql"] = entry["sql"] if shown is None else shown
         return payload

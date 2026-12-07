@@ -7,8 +7,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from pharma_semantic.shared.errors import ConfigError
-from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
+from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
+from pharma_semantic.shared.reference_sql import SqlBuildError
+from pharma_semantic.shared.reference_sql import sql_str as sql_str
+from pharma_semantic.shared.reference_sql import uc_table as uc_table
 from pharma_semantic.shared.tags_constraints import (
     CERTIFICATION_TAG as CERTIFICATION_TAG,
 )
@@ -65,36 +67,13 @@ LAYER_SCHEMAS: dict[str, str] = {
 }
 
 
-class CompileError(ConfigError):
-    """The shared knowledge cannot be compiled into the Databricks layer."""
-
-
-def sql_str(value: str) -> str:
-    """Quote ``value`` as a Databricks SQL string literal.
-
-    Spark SQL joins adjacent literals, so a doubled quote does not escape. Use
-    backslash escapes instead.
-    """
-    escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
-    return f"'{escaped}'"
+CompileError = SqlBuildError
+"""The shared knowledge cannot be compiled into the Databricks layer."""
 
 
 def ident(name: str) -> str:
     """Quote one identifier part with backticks."""
     return "`" + name.replace("`", "``") + "`"
-
-
-def uc_table(ref: str) -> str:
-    """Return the Unity Catalog name for a knowledge table reference.
-
-    Databricks tables keep their name. Fabric tables map to the federated
-    ``supply_demo.dbo.<table>`` name in lower case.
-    """
-    if ref.startswith(f"{FABRIC_NAMESPACE}."):
-        return ref.lower()
-    if ref.startswith(f"{DATABRICKS_PREFIX}."):
-        return ref
-    raise CompileError(f"not a contract table reference: {ref}")
 
 
 def uc_column(ref: str) -> tuple[str, str]:

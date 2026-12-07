@@ -257,6 +257,20 @@ def test_a_warehouse_error_is_an_error_envelope() -> None:
     assert [s.error for s in out.meta.sql] == ["boom"]
 
 
+def test_a_non_p7_call_stamps_no_shown_text() -> None:
+    """neo-layer-9 rule 31 [SHOULD R2-1]: only P7 stamps ``shown``. A metric
+    call's stamp keeps ``shown`` None, so the model sees the SQL that ran:
+    ``model_view`` is ``to_dict`` less the ``shown`` key it always drops."""
+    runner = FakeRunner(Rows(["late_ship_rate"], [[0.5]]))
+    out, _ = call(args(), runner)
+    assert out.error is None
+    audit = out.to_dict()
+    [stamp] = audit["meta"]["sql"]
+    assert (stamp.pop("sql"), stamp.pop("shown")) == (runner.calls[0][0], None)
+    stamp["sql"] = runner.calls[0][0]
+    assert out.model_view() == audit
+
+
 def test_without_a_warehouse_it_is_an_error() -> None:
     tools = NeoTools(FakeGraph())
     out = tools.warehouse_registry()["query_metric"](args(), Ctx())

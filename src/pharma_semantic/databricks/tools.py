@@ -66,6 +66,11 @@ from pharma_semantic.shared.knowledge import (
 )
 from pharma_semantic.shared.knowledge_schema import RATIFIED, ColumnFacts
 from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_semantic.shared.reference_sql import (
+    ReferenceInputError,
+    reference_envelope,
+    reference_input,
+)
 from pharma_semantic.shared.tags_constraints import (
     object_description,
     tags_and_constraints,
@@ -167,14 +172,15 @@ def _uc_tool(function: str, *, certified: bool = False) -> MirroredTool:
     return MirroredTool(tool, function, _params(schema.input_schema), certified)
 
 
+_GET_REFERENCE = _uc_tool("get_reference")
 MIRRORED: tuple[MirroredTool, ...] = (
     _uc_tool("trace_supply_exposure", certified=True),
     _uc_tool("shortest_bom_path", certified=True),
-    _uc_tool("get_reference"),
+    _GET_REFERENCE,
     _uc_tool("check_policy"),
 )
 """Tool names follow ``eval/config/arms.yaml``. The first two run the certified
-queries."""
+queries. ``uc_get_reference`` has its own handler."""
 
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
@@ -950,7 +956,10 @@ class DatabricksTools:
         and giving its certified text, and runs with its inputs as named
         parameters. Any other mirrored tool names its function. A certified
         tool whose query is missing raises here, when the handler is built, so
-        ``configure`` fails before any paid turn [lane B recheck R2]."""
+        ``configure`` fails before any paid turn [lane B recheck R2]. P7 is
+        ``uc_get_reference``, D's one handler for it [neo-layer-9 rule 21]."""
+        if tool == _GET_REFERENCE:
+            return self.uc_get_reference
         query = certified_query(tool.function) if tool.certified else None
 
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
@@ -1076,6 +1085,23 @@ class DatabricksTools:
             "paths": [{**asdict(p), "steps": [*p.steps]} for p in chosen],
         }
         return ToolResult(result=result, meta=meta)
+
+    def uc_get_reference(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Contract P7 with N's input checks and unknown-set error, and the set
+        name and key as named parameters [contract 3.1, 3.8, seq S1, check 1]."""
+        try:
+            given = reference_input(tool_input)
+            _check_input(tool_input, _GET_REFERENCE.params)
+        except (ToolInputError, ReferenceInputError) as exc:
+            meta = ToolMeta(platform=Platform.DATABRICKS)
+            return ToolResult(result=None, meta=meta, error=str(exc))
+
+        def shape(columns: list[str], rows: list[list[Any]], truncated: bool) -> Any:
+            function = _GET_REFERENCE.fq_function
+            return reference_envelope(function, columns, rows, truncated)
+
+        sql = certified_call_sql(_GET_REFERENCE)
+        return self._run(sql, ctx, shape, given.parameters())
 
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}

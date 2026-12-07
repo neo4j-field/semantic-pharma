@@ -22,6 +22,7 @@ from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
+from pharma_settings.resources import DEFAULT_NAMES
 
 from ...pharma_data.conftest import data_dir  # noqa: F401
 from .sides import (
@@ -39,12 +40,6 @@ STOP_P7 = pytest.mark.xfail(
     strict=True,
     reason="D's stand-in has no warehouse tables until the DuckDB seeding branch "
     "after neo-layer-9 (contract 3.9, cross-layer rule 13)",
-)
-# Rule 11: D's envelope gives the function's rows (set_name, key_value and
-# row_json text) under function, columns, row_count and truncated; N's gives
-# the decoded rows as a list.
-STOP_P7_ENVELOPE = pytest.mark.xfail(
-    strict=True, reason="neo-layer-9 rule 17 gives N D's P7 envelope"
 )
 WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
 WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
@@ -174,6 +169,8 @@ def test_the_term_map_swaps_each_d_term_for_n_terms() -> None:
     expected = "describe_object reads a knowledge graph node, metrics and a "
     expected += "certified query, and certified queries read tables."
     assert to_n_terms(text) == expected
+    d_function = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
+    assert to_n_terms(f"{d_function}(x)") == "get_reference(x)"
 
 
 @pytest.mark.parametrize(("question", "role", "focus"), CONTEXT_CALLS)
@@ -324,7 +321,7 @@ def _strings(value: object) -> list[str]:
 @pytest.mark.parametrize(
     "set_name",
     [
-        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else STOP_P7_ENVELOPE)
+        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else ())
         for s in REFERENCE_SETS
     ],
 )

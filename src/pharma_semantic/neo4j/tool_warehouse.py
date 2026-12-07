@@ -102,11 +102,16 @@ class Warehouse:
         parameters: Mapping[str, str | None],
         ctx: Context,
         meta: ToolMeta,
+        *,
+        shown: str | None = None,
     ) -> QueryRows:
         """Run one statement with its named parameters as the caller's principal
-        and stamp it in ``meta``. A failed statement is stamped, then its error
-        is raised again."""
-        stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
+        and stamp it in ``meta``, with ``shown`` as the text the model sees in
+        its place, if any. A failed statement is stamped, then its error is
+        raised again."""
+        stamp = StatementStamp(
+            Platform.DATABRICKS, sql, ctx.principal.name, shown=shown
+        )
         try:
             out = self.runner.execute(
                 sql, ctx.principal, ROW_LIMIT, TIMEOUT_S, parameters=parameters
