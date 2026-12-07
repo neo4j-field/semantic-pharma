@@ -6,7 +6,7 @@ It reads the shared metric specs and the certified query inputs only, and runs
 nothing live. For each ratified metric it writes one P3 call with no
 dimension, one with the first declared dimension and one with one declared
 filter. The filter's column is the first dimension whose expression is not a
-raw column, such as a quarter, else the first dimension [seq, revision 3.4
+raw column, such as a month, else the first dimension [seq, revision 3.4
 check]. It writes one call each for P5 and P6, with every certified input.
 
 The generator knows no data values, so each P5 and P6 input and each filter

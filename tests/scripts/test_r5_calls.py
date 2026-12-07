@@ -99,9 +99,9 @@ def test_a_raw_column_filter_is_the_fallback() -> None:
 
 
 def test_main_writes_the_real_calls(tmp_path: Path) -> None:
-    """Offline over the repository's specs: P3 calls and one each for P5 and P6,
-    with at least one filter on a dimension that is not a raw column [seq,
-    revision 3.4 check]."""
+    """Offline over the repository's specs: 3 P3 calls per ratified metric and one
+    each for P5 and P6, with at least one filter on a dimension that is not a raw
+    column [seq, revision 3.4 check; review N3]."""
     out = tmp_path / "r5.yaml"
     assert r5.main([str(out)]) == 0
     calls = yaml.safe_load(out.read_text())["calls"]
@@ -109,6 +109,9 @@ def test_main_writes_the_real_calls(tmp_path: Path) -> None:
     assert (pairs.count("P5"), pairs.count("P6")) == (1, 1)
     assert set(pairs) == {"P3", "P5", "P6"}
     specs = load_metric_specs("2031-01-15")
+    ratified = [n for n, s in specs.items() if s.status == "ratified"]
+    p3 = sorted(c["input"]["metric"] for c in calls if c["pair"] == "P3")
+    assert ratified and p3 == sorted(ratified * 3)
     exprs = [
         {d.name: d.expr for d in specs[c["input"]["metric"]].dimensions}[f["column"]]
         for c in calls
