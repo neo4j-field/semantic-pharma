@@ -248,8 +248,8 @@ def run(
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
     resources = ctx.resources
-    space_id = ctx.get(GENIE_SPACE_ENV)
     if not semantic_only:
+        space_id = ctx.get(GENIE_SPACE_ENV)
         question = f"Run the UC grants on warehouse {warehouse}?"
         if revoke_legacy:
             question = (
