@@ -1391,3 +1391,11 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **SHOULD-1:** User entries print as `a user`, never an email.
   - **SHOULD-2:** A test covers a service principal found twice.
   - **Size:** The stop line for the fix round is 450 lines in all, by driver ruling.
+- **r4-genie-learning merged as 5aaecc70, 2026-12-07:** The tip is 3239e7ac, and CI 47784737093 is green.
+  - **Reviews:** The review 6287ea2c and the re-review e5b0dc29 are closed.
+  - **The h3 mutant:** h3, the trailing-slash strip removed, is an equivalent mutant: it refuses the same paths. It is accepted.
+  - **Parked:** NIT 2, case and `..` path forms, which the learning check backstops. NIT 3, DatabricksError text. NIT 4, an uncaught error type.
+  - **VOLATILE:** It is empty. Any later update_time or etag move without an edit stops G at R5, which fails closed.
+  - **Merge gates:** The touched tests pass, 67 of them. mypy, ruff and format are clean.
+  - **The raising=False grep:** No require_data or guard stub uses raising=False. The one hit is a sys.modules delitem in the fixture.
+  - **R4 patch note:** The r4-genie patch needs a rebuild, because genie_baseline.py is new under scripts/live.
