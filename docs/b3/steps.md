@@ -909,3 +909,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **NIT 1:** It corrected the "D's direct-path check" line, now fixed.
   - **NIT 2:** `direct <= found` has no data yet that exercises it. No action.
 - **Lane B dbx-layer-5 merged:** It merged at `0740f424` as `f2ab7c2e`, with items 9 to 11 only. The test file passed 46 tests, and full mypy was clean on 400 files. No Docker test changed.
+- **Lane C neo-layer-7 review:** The verdict was FINDINGS with no MUST, review sha256 `0ef762a1`. All 10 moved definitions match the originals character for character, no N test changed, and about 225 lines are not moves.
+  - **SHOULD 1:** The rows-only import walk missed `from X import Y` submodules, so three mutants passed. **NIT 1:** It did not catch dynamic imports. Lane C fixed both in test-only `63a95492`, and all five mutants now fail. A bare `from importlib import import_module` with no call still passes, and it loads nothing.
+  - **NIT 2:** The branch is one commit, so the history does not show the tests first. It is logged, because a fix needs a force-push.
+  - **NIT 3:** Two branches are covered by N's existing tests. No change.
+- **Lane C neo-layer-7 merged:** It merged at `63a95492` as `dcee6efa`. On the merged tip, the shared and Neo4j tests passed 356, Docker passed 12 of 12 with `docker ps` empty before and after, and full mypy was clean on 402 files. CI failed only the waived line budget.
