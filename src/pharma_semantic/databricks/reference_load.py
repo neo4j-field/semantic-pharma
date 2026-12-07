@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
@@ -21,12 +21,14 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.uc_metadata import doc_rows
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     phrase_pattern,
     purpose_context_patterns,
     purpose_keywords,
 )
+from pharma_semantic.shared.manifest import TableEntry
 
 MEMORY_SETS = frozenset({"prior_decisions"})
 KNOWLEDGE_TABLES: dict[str, str] = {
@@ -43,6 +45,8 @@ KNOWLEDGE_TABLES: dict[str, str] = {
     "teams": "The teams of the org model.",
     "roles": "The requester roles of the org model. The check_policy function "
     "accepts only these roles, matched without case.",
+    "join_paths": "The join paths between two concepts with their steps, "
+    "transform, depth limit and platforms.",
 }
 """A ``ref`` table for each kind of knowledge P1 serves, by knowledge field.
 
@@ -86,6 +90,35 @@ COLUMN_DOCS: dict[str, str] = {
     "realizes": "The concepts the data product realizes.",
     "reads": "The tables the report reads.",
     "team": "The team the role belongs to.",
+    "from_concept": "The concept the join path starts from.",
+    "to_concept": "The concept the join path ends at.",
+    "platforms": "The platforms whose tables the join path reads.",
+    "steps": "The join path's steps, in order.",
+    "transform": "The transform the join path applies, if any.",
+    "max_depth": "The most hops the join path may walk, if limited.",
+}
+STORE_TABLES: dict[str, str] = {
+    "certified_queries": "The certified queries with their inputs, their SQL "
+    "text and the tables each reads. Each is also a Unity Catalog function.",
+    "catalog_tables": "Every catalog table with its platform, curated "
+    "description, comment, status listing and column names.",
+}
+"""The other ``ref`` tables P1 reads, by table name (dbx-layer-8)."""
+CERTIFIED_DOCS: dict[str, str] = {
+    "name": "The certified query's name.",
+    "description": "What the query answers, in words.",
+    "inputs": "The names of the query's inputs.",
+    "text": "The query's SQL text, each input marked as :<input>.",
+    "tables": "The knowledge names of the tables the query reads.",
+}
+CATALOG_DOCS: dict[str, str] = {
+    "table": "The table's knowledge name.",
+    "platform": "The platform that holds the table.",
+    "description": "The table's curated description, if it has one.",
+    "comment": "The table's warehouse comment when it was recovered, else its "
+    "catalog comment.",
+    "status_listed": "Whether the table status list names the table.",
+    "columns": "The table's column names, in ordinal order.",
 }
 
 
@@ -414,11 +447,79 @@ def _table_docs(ctx: BuildContext) -> list[Statement]:
     )
 
 
-def load_statements(ctx: BuildContext) -> list[Statement]:
+def _certified_queries(
+    ctx: BuildContext, queries: Sequence[CertifiedQuery]
+) -> list[Statement]:
+    """A query names a Fabric table by its federated name, so each table maps
+    back to its knowledge name, as arm N's READS links do."""
+    known = {e.federated_name or e.fq_name: e.fq_name for e in ctx.tables()}
+    rows = [
+        [
+            q.name,
+            q.description,
+            list(q.inputs),
+            q.text,
+            sorted(known.get(t, t) for t in q.tables),
+        ]
+        for q in queries
+    ]
+    columns = [
+        ("name", "STRING"),
+        ("description", "STRING"),
+        ("inputs", "ARRAY<STRING>"),
+        ("text", "STRING"),
+        ("tables", "ARRAY<STRING>"),
+    ]
+    table = f"{REF_SCHEMA}.certified_queries"
+    comment = STORE_TABLES["certified_queries"]
+    return _table_statements(table, comment, columns, rows, CERTIFIED_DOCS)
+
+
+def _comment(ctx: BuildContext, entry: TableEntry) -> str | None:
+    """The warehouse comment when it was recovered, else the catalog comment."""
+    meta = ctx.kb.metadata_of(entry.fq_name)
+    if meta is not None and meta.comment_recovered:
+        return meta.comment
+    return entry.comment or None
+
+
+def _catalog_tables(ctx: BuildContext) -> list[Statement]:
+    curated = {d.table: d.description for d in ctx.kb.table_descriptions}
+    rows = [
+        [
+            e.fq_name,
+            e.platform.value,
+            curated.get(e.fq_name),
+            _comment(ctx, e),
+            ctx.kb.status_of(e.fq_name) is not None,
+            [c.name for c in e.columns],
+        ]
+        for e in ctx.tables()
+    ]
+    columns = [
+        ("table", "STRING"),
+        ("platform", "STRING"),
+        ("description", "STRING"),
+        ("comment", "STRING"),
+        ("status_listed", "BOOLEAN"),
+        ("columns", "ARRAY<STRING>"),
+    ]
+    table = f"{REF_SCHEMA}.catalog_tables"
+    comment = STORE_TABLES["catalog_tables"]
+    return _table_statements(table, comment, columns, rows, CATALOG_DOCS)
+
+
+def load_statements(
+    ctx: BuildContext, certified: Sequence[CertifiedQuery] | None = None
+) -> list[Statement]:
+    """``certified`` defaults to the repo's certified query files."""
     for spec in ctx.kb.imported_sets:
         if spec.name not in ctx.reference:
             raise CompileError(f"reference set {spec.name} has no rows")
+    queries = load_certified() if certified is None else certified
     return [
+        *_certified_queries(ctx, queries),
+        *_catalog_tables(ctx),
         *_imported_statements(ctx),
         *_reference_rows(ctx),
         *_policies(ctx),
