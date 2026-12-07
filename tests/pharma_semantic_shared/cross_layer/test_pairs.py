@@ -319,12 +319,18 @@ def _p7_equal(d_side: DSide, n_side: NSide, set_name: str, key: str | None) -> N
     after the term map, N adds no field D lacks, and N shows no SQL text that
     D does not (a prior decision's rows hold query text as data). A warehouse
     set's N statement is shown to the model as D's after the term map
-    [neo-layer-9 rule 22 R2]."""
+    [neo-layer-9 rule 22 R2], and N's audit record keeps the statement its
+    warehouse ran with that shown text [p7-seed review, seq S1]."""
     d_out, n_out = d_side.reference(set_name, key), n_side.reference(set_name, key)
     assert _fields(n_out) <= _fields(_n_terms(d_out)), (set_name, key)
     d_sql = [to_n_terms(s["sql"]) for s in d_out["meta"]["sql"]]
     n_sql = [s["sql"] for s in n_out["meta"]["sql"]]
     assert n_sql == (d_sql if set_name in WAREHOUSE_SETS else []), (set_name, key)
+    if set_name in WAREHOUSE_SETS:
+        record, ran = n_side.reference_record(set_name, key)
+        stamps = record["meta"]["sql"]
+        assert [s["sql"] for s in stamps] == ran, (set_name, key)
+        assert [s["shown"] for s in stamps] == n_sql, (set_name, key)
     sql_in_d = {s for s in _strings(_n_terms(d_out)) if SQL_TEXT.search(s)}
     sql_in_n = {s for s in _strings(n_out) if SQL_TEXT.search(s)}
     assert sql_in_n <= sql_in_d, (set_name, key)
@@ -346,10 +352,11 @@ def _first_key(d_side: DSide, set_name: str) -> str:
 def test_p7_reference_envelopes_are_equal(
     d_side: DSide, n_side: NSide, set_name: str, keyed: bool
 ) -> None:
-    """Cross-layer rule 11, with no key, and with a key that matches a row and
-    one that matches none [p7-seed rule 2]."""
+    """Cross-layer rule 11, with no key, and with a key that matches a row, the
+    same key in the other case, and one that matches none [p7-seed rule 2,
+    review NIT 2]."""
     first = _first_key(d_side, set_name)
-    for key in (first, "NO-SUCH-KEY") if keyed else (None,):
+    for key in (first, first.swapcase(), "NO-SUCH-KEY") if keyed else (None,):
         _p7_equal(d_side, n_side, set_name, key)
 
 
@@ -385,7 +392,9 @@ def test_p7_compare_fails_on_a_seeded_row_that_differs(
     d_side: DSide, n_side: NSide, ctx: BuildContext, set_name: str
 ) -> None:
     """p7-seed rule 3: N reads a store where the rows behind D's first key are
-    changed, in a transaction rolled back after, and the pair compare fails."""
+    changed, in a transaction rolled back after. N's read has no error and its
+    rows differ from D's, so the pair compare fails on the rows, not on an
+    error [review NIT 1]."""
     [ws] = [w for w in ctx.kb.warehouse_sets if w.name == set_name]
     table, _, column = ws.fields[ws.key].rpartition(".")
     target = ResourceNames.from_env().physical(uc_table(table))
@@ -398,8 +407,10 @@ def test_p7_compare_fails_on_a_seeded_row_that_differs(
             f"WHERE LOWER(CAST({column} AS STRING)) = LOWER($key)",
             {"key": first},
         )
-        with pytest.raises(AssertionError):
-            _p7_equal(d_side, replace(n_side, store=changed), set_name, None)
+        d_rows = d_side.reference(set_name, None)["result"]["rows"]
+        n_out = replace(n_side, store=changed).reference(set_name, None)
+        assert "error" not in n_out, n_out["error"]
+        assert n_out["result"]["rows"] != d_rows, set_name
     finally:
         changed.execute("ROLLBACK")
     _p7_equal(d_side, n_side, set_name, None)
