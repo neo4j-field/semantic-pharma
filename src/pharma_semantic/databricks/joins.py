@@ -15,7 +15,6 @@ from pharma_semantic.databricks.common import (
     CompileError,
     is_delta,
     uc_column,
-    uc_table,
 )
 from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.manifest import Catalog
@@ -241,19 +240,3 @@ def join_edges(kb: KnowledgeBase, catalog: Catalog) -> list[JoinEdge]:
                 )
         unique.setdefault((edge.left, edge.right, edge.left_expr), edge)
     return list(unique.values())
-
-
-def primary_keys(
-    kb: KnowledgeBase, edges: list[JoinEdge]
-) -> dict[str, tuple[str, ...]]:
-    """Primary keys of Delta tables: declared ones plus the targets of FK edges."""
-    keys: dict[str, tuple[str, ...]] = {}
-    for model in kb.semantic_models:
-        for d in model.datasets:
-            if d.primary_key and is_delta(uc_table(d.source)):
-                keys[d.source] = d.primary_key
-    for edge in edges:
-        if edge.declares_fk:
-            table, column = uc_column(edge.right)
-            keys.setdefault(table, (column,))
-    return dict(sorted(keys.items()))

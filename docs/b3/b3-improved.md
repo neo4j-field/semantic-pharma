@@ -143,7 +143,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [x] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item. Merged as `dd4a742c` after review and recheck.
 - [ ] Lane B: D has the metric tool, the join path tool, richer `uc_describe` and the certified query functions. D has no Genie.
 - [ ] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`.
-- [ ] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures.
+- [x] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures. Merged as `0dc66b45`. The dropped-item list reaches the compile report in lane B round 2.
 - [ ] Lane E: `arms.yaml` and the agent wiring for every arm. The cross-layer tests pass on every mirrored pair.
 - [ ] Every lane: tests first, a reviewer pass, and its fixes merged.
 
@@ -164,6 +164,8 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
+- [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
+- [ ] At least one P3 equality call filters on a dimension whose declared expression is not a raw column, such as a quarter [seq, revision 3.4 check].
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**

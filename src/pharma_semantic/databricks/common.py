@@ -9,6 +9,11 @@ from typing import Any
 
 from pharma_semantic.shared.errors import ConfigError
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
+from pharma_semantic.shared.tags_constraints import (
+    CERTIFICATION_TAG as CERTIFICATION_TAG,
+)
+from pharma_semantic.shared.tags_constraints import CERTIFIED as CERTIFIED
+from pharma_semantic.shared.tags_constraints import DEPRECATED as DEPRECATED
 from pharma_settings.resources import DEFAULT_NAMES
 
 LAYER_CATALOG = DEFAULT_NAMES.semantic_catalog
@@ -20,6 +25,8 @@ TABLE_DOCS = f"{REF_SCHEMA}.table_docs"
 """Table and column docs for every ratified table, foreign tables included."""
 TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
 """Reads ``TABLE_DOCS`` with the owner's rights. ``uc_describe`` calls it."""
+JOIN_PATHS_FUNCTION = f"{TOOLS_SCHEMA}.join_paths"
+"""The approved join paths, one row per step. ``uc_join_path`` reads it."""
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
@@ -27,10 +34,6 @@ LAYER_SCHEMAS: dict[str, str] = {
     "sets and policy checks, plus governance functions and the table docs lookup.",
     MEMORY_SCHEMA: "Decision memory seeded from the shared knowledge.",
 }
-
-CERTIFICATION_TAG = "system.certification_status"
-CERTIFIED = "certified"
-DEPRECATED = "deprecated"
 
 
 class CompileError(ConfigError):
