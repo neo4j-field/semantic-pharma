@@ -18,13 +18,9 @@ from pharma_infra import cli
 from pharma_infra.core.context import InfraError
 from pharma_infra.core.roles import role_names
 from pharma_infra.databricks import grants
-from pharma_semantic.databricks.common import (
-    CONTEXT_STORE_FUNCTION,
-    JOIN_PATHS_FUNCTION,
-)
+from pharma_semantic.databricks import common, tools
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
-from pharma_semantic.databricks.tools import MIRRORED
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
 ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
@@ -38,6 +34,7 @@ BENCH = {
     "PHARMA_GENIE_SPACE_ID": "bench-genie",
 }
 RENAMED = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
+MODES = [(ENV, False), (BENCH, False), (BENCH, True)]  # (env, semantic_only)
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
 READER = re.compile(r"CREATE (?:OR REPLACE )?(FUNCTION|VIEW) ([\w.]+)")
@@ -120,17 +117,14 @@ def space_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return compiled, committed
 
 
-@pytest.mark.parametrize(
-    ("env", "semantic_only"), [(ENV, False), (BENCH, False), (BENCH, True)]
-)
+@pytest.mark.parametrize(("env", "semantic_only"), MODES)
 def test_grants_every_role(make_ctx, dbx, space_files, env, semantic_only) -> None:  # type: ignore[no-untyped-def]
-    """Each role group gets its grants in the configured catalogs. semantic_only
-    [r4-dbx-only rules 3, 8; seq M3] keeps only the semantic catalog's grants."""
+    """Each role group gets its grants in the configured catalogs, plus SHOW GRANTS.
+    semantic_only [r4-dbx-only rules 3, 8; seq M3] keeps the semantic catalog's."""
     yes = not semantic_only  # semantic_only never prompts.
     ctx = make_ctx(env, workspace=dbx.client(), assume_yes=yes, interactive=yes)
     layer, foreign = ctx.resources.semantic_catalog, ctx.resources.foreign_catalog
-    dbx.existing = {foreign, f"{layer}.ref.dc_service_regions"}
-    dbx.existing.add(f"{ctx.resources.data_catalog}.core.account")
+    dbx.existing = {foreign, *map(ctx.resources.physical, SPACE_TABLES)}
     assert grants.run(ctx, semantic_only=semantic_only) == 0
     want = [
         f"USE CATALOG, USE SCHEMA, SELECT ON CATALOG {ctx.resources.data_catalog}",
@@ -145,11 +139,8 @@ def test_grants_every_role(make_ctx, dbx, space_files, env, semantic_only) -> No
     groups = ctx.resources.role_groups
     for group in groups:
         assert dbx.grants_to(group) == [f"GRANT {w} TO `{group}`" for w in want]
-    # Plus SHOW GRANTS for the legacy check.
     assert len(dbx.statements) == len(want) * len(groups) + (not semantic_only)
-    use = (
-        [] if semantic_only else [(g, WarehousePermissionLevel.CAN_USE) for g in groups]
-    )
+    use = [(g, WarehousePermissionLevel.CAN_USE) for g in groups if not semantic_only]
     assert [(a.group_name, a.permission_level) for a in dbx.acl] == use
     run = [] if semantic_only or env is ENV else [("bench-genie", g) for g in groups]
     assert [(i, a.group_name) for _, i, a in dbx.space_acl] == run
@@ -490,10 +481,9 @@ def test_every_object_d_reads_through_is_covered_by_a_schema_grant(  # type: ign
     """Rule 3: each function or view of D's compiled layer, and each function D
     calls, reads its tables with owner rights under an EXECUTE or SELECT grant."""
     ctx = make_ctx(ENV, workspace=dbx.client())
-    layer = load_context(FIXTURES / "manifest.json", DEFAULT_KNOWLEDGE_DIR, FIXTURES)
-    dev = REPO / "eval" / "questions" / "dev.yaml"
-    compile_all(layer, tmp_path / "dbx", dev, resources=ctx.resources)
-    steps = json.loads((tmp_path / "dbx" / "deploy_plan.json").read_text())["steps"]
+    kb = load_context(FIXTURES / "manifest.json", DEFAULT_KNOWLEDGE_DIR, FIXTURES)
+    compile_all(kb, tmp_path, REPO / "eval/questions/dev.yaml", resources=ctx.resources)
+    steps = json.loads((tmp_path / "deploy_plan.json").read_text())["steps"]
     readers = {m.groups() for s in steps if (m := READER.match(s.get("sql", "")))}
     grants.run(ctx, semantic_only=True)
     on_schema = [s.partition(" ON SCHEMA ") for s in dbx.grants_to("FIELD_SALES")]
@@ -502,6 +492,6 @@ def test_every_object_d_reads_through_is_covered_by_a_schema_grant(  # type: ign
     for kind, name in sorted(readers):
         schema = f"{name.rpartition('.')[0]} TO `FIELD_SALES`"
         assert [need[kind] in p for p, _, s in on_schema if s == schema] == [True]
-    called = {tool.fq_function for tool in MIRRORED}
-    called |= {CONTEXT_STORE_FUNCTION, JOIN_PATHS_FUNCTION}
+    called = {tool.fq_function for tool in tools.MIRRORED}
+    called |= {common.CONTEXT_STORE_FUNCTION, common.JOIN_PATHS_FUNCTION}
     assert called <= {name for kind, name in readers if kind == "FUNCTION"}
