@@ -843,3 +843,5 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **N3:** A shared P3 input model goes on the Later list.
   - **D's P3 tool description:** The text is in lane B's round 2 report. I forwarded it to the reviewer for its check against N's text, which goes to lane E.
   - **Scratchpad disclosure:** The lane B reviewer listed the driver's session scratchpad while cleaning up. It opened no file and repeated no name. `redesign-common.md` now forbids listing that folder.
+- **Lane B round 3 stop:** `op/b3-dbx-layer-3` is pushed at `cbc8e31d`, with 540 changed lines, most of them deletions. It builds item 1: D's metric views compile from the shared `metric_specs.yaml`, D's spec copy is deleted, and the committed compile matches a fresh compile. CI passed all test shards and failed only the waived test ratio. Items 2, 4 and 5 move to `dbx-layer-4`. Item 3, the table status key, is a P1 knowledge key, so it moves to the branch that builds P1. The lane B reviewer reviews round 3.
+- **Later list:** `ci_wait.py`'s merge check flags a `git merge b3` that a brief orders.
