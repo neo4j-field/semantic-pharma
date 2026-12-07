@@ -17,13 +17,24 @@ from typing import Any
 import pytest
 
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.neo4j.catalog import ManifestCatalogReader, compile_catalog
+from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.certified import load_certified
+from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
 
-from .sides import DSide, JoinAnswer, MetricFilter, NSide, SharedMetric, d_name
+from ...pharma_data.conftest import data_dir  # noqa: F401
+from .sides import (
+    DSide,
+    JoinAnswer,
+    MetricFilter,
+    NSide,
+    PairGraph,
+    SharedMetric,
+    d_name,
+)
 
 # Contract 3.8: remove each mark once its branch merges into b3.
-STOP_P2 = pytest.mark.xfail(strict=True, reason="dbx-layer-11 rebuilds D's P2")
 STOP_P7 = pytest.mark.xfail(
     strict=True,
     reason="D's stand-in has no warehouse tables until the DuckDB seeding branch "
@@ -123,10 +134,24 @@ def _n_terms(value: object) -> object:
     return value
 
 
-def _column_order() -> dict[str, list[str]]:
-    """Each table's column names in the frozen tables.json order [contract 3.8]."""
+def _frozen_columns() -> dict[str, list[tuple[str, str]]]:
+    """Each table's column names and types in the frozen tables.json order
+    [contract 3.8]."""
     tables = json.loads(TABLES.read_text())["tables"]
-    return {t["fq_name"]: [c["name"] for c in t["columns"]] for t in tables}
+    return {
+        t["fq_name"]: [(c["name"], c["type"]) for c in t["columns"]] for t in tables
+    }
+
+
+def _typed(out: Mapping[str, Any]) -> list[tuple[str, str]]:
+    return [(c["name"], c["type"]) for c in out["columns"]]
+
+
+def _untyped(out: Mapping[str, Any]) -> dict[str, Any]:
+    """A P2 answer less each column's ``type``, which each side checks against
+    tables.json on its own (dbx-layer-11 rule 14)."""
+    columns = [{k: v for k, v in c.items() if k != "type"} for c in out["columns"]]
+    return {**out, "columns": columns}
 
 
 def _in_d_names(out: Mapping[str, Any]) -> dict[str, Any]:
@@ -160,11 +185,13 @@ def test_p1_context_gives_equal_knowledge_keys(
     assert d_keys == n_side.context_keys(question, role, focus)
 
 
-@STOP_P2
 def test_p2_describe_object_is_equal_after_the_term_map(
     d_side: DSide, n_side: NSide, metrics: list[SharedMetric]
 ) -> None:
-    columns = _column_order()
+    """dbx-layer-11 rule 14: every field is equal except column ``type``. The
+    fixture manifest N reads here holds other types, so D's types meet
+    tables.json here and N's in the seed-42 test below."""
+    columns = _frozen_columns()
     tables = ["pharma_demo.core.product", "SUPPLY_DEMO.dbo.SUPPLIER"]
     names = [*tables, *(m.name for m in metrics)]
     names += [path.stem for path in sorted(CERTIFIED.glob("*.sql"))]
@@ -173,10 +200,32 @@ def test_p2_describe_object_is_equal_after_the_term_map(
         n_out = n_side.describe_object(name)
         assert d_out["found"] and n_out["found"], name
         if name in tables:
+            want = [column for column, _ in columns[name]]
             for side, out in (("N", n_out), ("D", d_out)):
                 got = [c["name"] for c in out["columns"]]
-                assert got == columns[name], (side, name)
-        assert _n_terms(d_out) == _n_terms(_in_d_names(n_out)), name
+                assert got == want, (side, name)
+            assert _typed(d_out) == columns[name], name
+        d_terms = _n_terms(_untyped(d_out))
+        assert d_terms == _n_terms(_in_d_names(_untyped(n_out))), name
+
+
+@pytest.fixture(scope="module")
+def n_seed42(data_dir: Path, ctx: BuildContext) -> NSide:  # noqa: F811
+    """N's catalog as production builds it, from a fresh seed-42 manifest, never
+    the test fixture manifest or a local ``data/`` folder [seq M1 on db9de727]."""
+    manifest = load_manifest(data_dir / "manifest.json")
+    plan = LoadPlan()
+    compile_catalog(plan, ManifestCatalogReader(manifest), ctx.kb)
+    return NSide(PairGraph(plan))
+
+
+def test_p2_n_column_types_are_tables_json_s(n_seed42: NSide) -> None:
+    """dbx-layer-11 rule 14: N's P2 column types meet tables.json for all 43
+    tables, so with D's check above both sides meet one source."""
+    columns = _frozen_columns()
+    assert len(columns) == 43
+    for name, want in columns.items():
+        assert _typed(n_seed42.describe_object(name)) == want, name
 
 
 def test_p3_both_sides_compile_from_the_same_shared_spec(
