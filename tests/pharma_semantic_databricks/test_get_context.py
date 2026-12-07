@@ -15,12 +15,8 @@ import pytest
 import sqlglot
 
 from pharma_eval.agent.sql_guard import check_read_only
-from pharma_semantic.databricks import tools
-from pharma_semantic.databricks.common import (
-    CONTEXT_STORE_FUNCTION,
-    TOOLS_SCHEMA,
-    uc_table,
-)
+from pharma_semantic.databricks import common, tools
+from pharma_semantic.databricks.common import uc_table
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.context_shape import UNRATIFIED_FIELDS, prior_decisions
@@ -118,19 +114,17 @@ class FixedExecutor:
 
 @pytest.fixture(scope="module")
 def store(compiled: Path) -> duckdb.DuckDBPyConnection:
-    """The store with the compiled store function as a DuckDB table macro."""
     con = _duck(_load_sql(compiled))
-    body = _create(compiled, CONTEXT_STORE_FUNCTION).split("\nRETURN\n", 1)[1]
+    body = _create(compiled, common.CONTEXT_STORE_FUNCTION).split("\nRETURN\n", 1)[1]
     [duck] = sqlglot.transpile(body, read="databricks", write="duckdb")
-    con.execute(f"CREATE SCHEMA {TOOLS_SCHEMA}")
-    con.execute(f"CREATE MACRO {CONTEXT_STORE_FUNCTION}() AS TABLE {duck}")
+    con.execute(f"CREATE SCHEMA {common.TOOLS_SCHEMA}")
+    con.execute(f"CREATE MACRO {common.CONTEXT_STORE_FUNCTION}() AS TABLE {duck}")
     return con
 
 
 def test_p1_runs_one_select_over_the_store_function() -> None:
-    """dbx-layer-9b rule 2: P1 reads its store only through the function."""
-    store = f"{CONTEXT_STORE_FUNCTION}()"
-    assert tools.context_sql() == f"SELECT name, body FROM {store}"  # noqa: S608
+    fn = common.CONTEXT_STORE_FUNCTION
+    assert tools.context_sql() == f"SELECT name, body FROM {fn}()"  # noqa: S608
 
 
 def _d(
