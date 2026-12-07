@@ -6,9 +6,8 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -25,10 +24,16 @@ from pharma_semantic.databricks.common import (
     JOIN_PATHS_FUNCTION,
     METRICS_SCHEMA,
     TOOLS_SCHEMA,
+    uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.functions import compile_functions
 from pharma_semantic.databricks.joins import join_edges
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.knowledge_schema import ColumnFacts
+from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_semantic.shared.tags_constraints import FACTS
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -38,8 +43,10 @@ from pharma_semantic.shared.tool_contract import (
     TUNED_D_TOOLS,
     Platform,
 )
+from pharma_settings.resources import DEFAULT_NAMES
 
-ARMS = Path(__file__).resolve().parents[2] / "eval" / "config" / "arms.yaml"
+REPO = Path(__file__).resolve().parents[2]
+ARMS = REPO / "eval" / "config" / "arms.yaml"
 # The arms B2 ran: the sha256 of each system prompt and of each arms.yaml entry
 # as canonical JSON, taken before the B3 arms were added.
 B2_ARM_PINS = {
@@ -57,6 +64,13 @@ B2_ARM_PINS = {
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"
 TERRITORY = "pharma_demo.core.territory"
+METRIC = f"{METRICS_SCHEMA}.paid_rate"
+CERTIFIED = f"{TOOLS_SCHEMA}.trace_supply_exposure"
+P2_KEYS = (
+    *("object", "type", "comment", "warehouse_comment", "tags", "columns"),
+    *("constraints", "definition", "parameters", "found", "truncated"),
+)
+"""Contract revision 3, "P2"."""
 UC_VALUES = ("MANAGED", "FOREIGN", "METRIC_VIEW", "STRING", "YES")
 MANAGED, FOREIGN, METRIC_VIEW, STRING, YES = UC_VALUES
 
@@ -134,7 +148,6 @@ class FakeExecutor:
 @dataclass
 class UcExecutor:
     con: duckdb.DuckDBPyConnection
-    docs: dict[str, list[list[Any]]]
     calls: list[str] = field(default_factory=list)
 
     def execute(
@@ -147,8 +160,6 @@ class UcExecutor:
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
         self.calls.append(sql)
-        if sql in self.docs:
-            return Rows(["name", "comment"], self.docs[sql])
         cur = self.con.execute(sql.replace("system.information_schema.", "uc."))
         return Rows([d[0] for d in cur.description], [list(r) for r in cur.fetchall()])
 
@@ -157,17 +168,17 @@ class UcExecutor:
 def uc(compiled: Path) -> UcExecutor:
     meta = json.loads((compiled / "uc_metadata.json").read_text())
     rows: dict[str, list[tuple[Any, ...]]] = {table: [] for table in UC_SCHEMA}
-    docs: dict[str, list[list[Any]]] = {}
     for t in meta["tables"]:
-        parts, foreign = t["uc_name"].split("."), tools.is_foreign_object(t["uc_name"])
+        parts = t["uc_name"].split(".")
+        foreign = parts[0] == DEFAULT_NAMES.foreign_catalog
         kind, comment = (FOREIGN, None) if foreign else (MANAGED, t["comment"])
         rows["tables"].append((*parts, kind, comment))
         for i, (col, text) in enumerate(t["columns"].items(), 1):
             col_comment = None if foreign else text
             rows["columns"].append((*parts, col, STRING, col_comment, YES, i))
-        if foreign:
-            doc_rows = [[None, t["comment"]], *map(list, t["columns"].items())]
-            docs[tools.docs_sql(t["uc_name"])] = doc_rows
+    for q in tools.certified_queries().values():  # dbx-layer-11 rule 8
+        routine = (*TOOLS_SCHEMA.split("."), q.name, q.name, "TABLE", None, q.text)
+        rows["routines"].append(routine)
     for path in sorted((compiled / "metric_views").glob("*.yaml")):
         view = (*METRICS_SCHEMA.split("."), path.stem)
         text = path.read_text()
@@ -199,7 +210,7 @@ def uc(compiled: Path) -> UcExecutor:
         insert = f"INSERT INTO uc.{table} VALUES ({', '.join('?' * len(types))})"  # noqa: S608 - names from UC_SCHEMA
         if rows[table]:
             con.executemany(insert, rows[table])
-    return UcExecutor(con, docs)
+    return UcExecutor(con)
 
 
 def _domain_objects(domain: dict[str, Any]) -> list[str]:
@@ -329,8 +340,8 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_get_reference", {"set_name": "lead_times", "x": 1}, "unknown input"),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
-        ("uc_describe", {"object": "core.account"}, ""),
-        ("uc_describe", {"object": "a.b.c; DROP TABLE x"}, ""),
+        ("uc_describe", {"object": " "}, "object is required"),
+        ("uc_describe", {"object": 3}, "object must be a string"),
         ("uc_get_context", {"role": "R"}, "question is required"),
         ("uc_get_context", {"question": "", "role": "R"}, "question is required"),
         ("uc_get_context", {"question": "Q"}, "role is required"),
@@ -350,12 +361,10 @@ def test_bad_input_returns_an_error_without_sql(
 
 
 def test_every_tool_sql_passes_the_harness_guard() -> None:
-    executor = FakeExecutor(
-        Rows(["section", "name", "data_type", "comment", "value"], [])
-    )
+    executor = FakeExecutor(Rows(["table_type"], []))
     handlers = tools.DatabricksTools(executor).handlers()
-    handlers["uc_describe"]({"object": "pharma_semantic.metrics.paid_rate"}, Ctx())
-    handlers["uc_describe"]({"object": "supply_demo.dbo.bom"}, Ctx())
+    for obj in (METRIC, "supply_demo.dbo.bom", CERTIFIED):
+        handlers["uc_describe"]({"object": obj}, Ctx())
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
     handlers["uc_shortest_bom_path"]({"material_id": "a", "finished_good": "b"}, Ctx())
     handlers["uc_get_reference"]({"set_name": "lead_times", "key": "API"}, Ctx())
@@ -365,9 +374,6 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
         check_read_only(sql)
 
 
-FACTS = ["section", "name", "data_type", "comment", "value"]
-
-
 def _describe(executor: Any, obj: str) -> dict[str, Any]:
     out = tools.DatabricksTools(executor).uc_describe({"object": obj}, Ctx())
     assert out.error is None, out.error
@@ -375,29 +381,134 @@ def _describe(executor: Any, obj: str) -> dict[str, Any]:
     return result
 
 
-def test_uc_describe_folds_facts() -> None:
-    """Contract revision 3.1, "P2 tags and constraints": D's P2 reads no tag
-    or constraint live from the information schema."""
-    rows: list[list[Any]] = [
-        ["column", "acct_id", "string", "Account key", "NO"],
-        ["object", "account", "MANAGED", "Customer accounts", None],
+@pytest.mark.parametrize(
+    ("obj", "kind"),
+    [
+        ("PHARMA_DEMO.Core.Prescriber", "TABLE"),
+        ("supply_demo.dbo.BOM", "TABLE"),
+        (METRIC.upper(), "METRIC"),
+        (CERTIFIED, "CERTIFIED_QUERY"),
+    ],
+)
+def test_p2_has_the_revision_3_keys_and_types(
+    uc: UcExecutor, obj: str, kind: str
+) -> None:
+    """Contract revision 3, "P2": the eleven keys, found without regard to case.
+    Revision 3.1: no ``docs_unavailable`` or ``return_type``, and D's UC types
+    map to TABLE, METRIC or CERTIFIED_QUERY."""
+    result = _describe(uc, obj)
+    assert tuple(result) == P2_KEYS
+    assert (result["found"], result["type"]) == (True, kind)
+    assert result["object"] == obj.lower()
+
+
+@pytest.mark.parametrize(
+    "obj",
+    [
+        f"{METRICS_SCHEMA}.paid_rate_rep_v1",
+        "pharma_demo.core.not_in_knowledge",
+        "core.account",
+        "a.b.c; DROP TABLE x",
+    ],
+)
+def test_p2_of_an_unknown_name_is_not_found_and_runs_no_sql(obj: str) -> None:
+    """Contract revision 3, "P2": an unknown name gives ``found: false``, not an
+    error. "Unratified metrics": no tool serves ``paid_rate_rep_v1``."""
+    executor = FakeExecutor()
+    assert _describe(executor, obj) == {
+        **dict.fromkeys(P2_KEYS),
+        **{"object": obj, "tags": {}, "columns": [], "constraints": []},
+        **{"parameters": [], "found": False, "truncated": False},
+    }
+    assert executor.calls == []
+
+
+@pytest.mark.parametrize(
+    ("obj", "rows"), [(PRESCRIBER, []), (METRIC, [[MANAGED]]), (CERTIFIED, [])]
+)
+def test_p2_of_a_name_uc_does_not_hold_as_that_type_is_not_found(
+    obj: str, rows: list[list[Any]]
+) -> None:
+    """Contract revision 3.1, "P2 type": D reads only the object's UC type, never
+    a live UC comment [revision 3, seq S1]. A missing object, or one of another
+    type, is not found."""
+    executor = FakeExecutor(Rows(["table_type"], rows))
+    result = _describe(executor, obj)
+    assert (result["found"], result["object"]) == (False, obj)
+    [(sql, *_)] = executor.calls
+    assert f"= '{obj.rpartition('.')[2]}'" in sql and "comment" not in sql
+    check_read_only(sql)
+
+
+def test_p2_of_every_table_is_n_s_p2(uc: UcExecutor, arm_n: NeoTools) -> None:
+    """Contract revisions 3, 3.1, 3.6 and 3.8: a table's and a column's
+    ``comment`` is the curated description, else the frozen ``tables.json``
+    comment, ``warehouse_comment`` is the ``warehouse_metadata.yaml`` comment
+    when it differs, the columns follow ``tables.json`` with lane A's facts,
+    and the tags and constraints are the shared ones. N's ``describe_object``
+    gives the same after the name mapping. The fixture manifest N reads holds
+    other column types, so the types are checked against ``tables.json``."""
+    frozen = json.loads((REPO / "contracts" / "tables.json").read_text())
+    for table in frozen["tables"]:
+        d = _describe(uc, uc_table(table["fq_name"]))
+        n = arm_n.describe_object({"object": table["fq_name"]}).result
+        want = [(c["name"], c["type"], c["nullable"]) for c in table["columns"]]
+        assert [(c["name"], c.pop("type"), c["nullable"]) for c in d["columns"]] == want
+        for c in n["columns"]:
+            del c["type"]
+        for key in n["constraints"]:
+            key["references"] = key["references"] and uc_table(key["references"])
+        assert d == n | {"object": uc_table(n["object"])}, table["fq_name"]
+    account = _describe(uc, ACCOUNT)
+    assert account["warehouse_comment"] not in (None, account["comment"])
+
+
+def test_p2_serves_a_column_s_lane_a_facts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Contract revision 3, "Output shapes": a column has lane A's
+    ``allowed_values``, ``unit`` and ``status`` when the shared knowledge
+    declares them, and not otherwise (dbx-layer-11 review SHOULD 1). No
+    committed table declares a fact yet, so the knowledge is patched."""
+    kb = load_knowledge()
+    facts = ColumnFacts(allowed_values=("A", "B"), unit="USD", status="certified")
+    patched = tuple(
+        replace(d, facts={"account_id": facts}) if d.table == ACCOUNT else d
+        for d in kb.table_descriptions
+    )
+    monkeypatch.setattr(
+        tools, "load_knowledge", lambda: replace(kb, table_descriptions=patched)
+    )
+    result = _describe(FakeExecutor(Rows(["table_type"], [[MANAGED]])), ACCOUNT)
+    by_name = {c["name"]: c for c in result["columns"]}
+    served = {k: by_name["account_id"].get(k) for k in FACTS}
+    assert served == {
+        "allowed_values": ["A", "B"],
+        "unit": "USD",
+        "status": "certified",
+    }
+    assert not set(FACTS) & set(by_name["account_nm"])
+
+
+def test_p2_of_a_metric_or_certified_query_is_its_shared_spec(uc: UcExecutor) -> None:
+    """Contract revisions 3 and 3.1: a metric's ``definition`` is its shared
+    spec's measure, not its metric view YAML, with its certification tag. A
+    certified query's ``definition`` is its shared SQL text and ``parameters``
+    holds ``{name, type, required}`` from the shared input schema."""
+    metric = _describe(uc, METRIC)
+    assert metric["comment"] == load_knowledge().metrics()["paid_rate"].description
+    assert metric["definition"] == load_metric_specs("2024-06-01")["paid_rate"].measure
+    assert metric["tags"] == {CERTIFICATION_TAG: "certified"}
+    query = tools.certified_query("trace_supply_exposure")
+    certified = _describe(uc, CERTIFIED)
+    assert certified["comment"] == query.description
+    assert certified["definition"] == query.text
+    assert certified["parameters"] == [
+        {"name": "supplier_id", "type": "string", "required": True},
+        {"name": "material_id", "type": "string", "required": False},
     ]
-    executor = FakeExecutor(Rows(FACTS, rows))
-    result = _describe(executor, ACCOUNT)
-    assert result["found"] is True
-    assert result["comment"] == "Customer accounts"
-    assert result["columns"][0]["name"] == "acct_id"
-    assert "table_name = 'account'" in executor.calls[0][0]
-    for view in ("table_tags", "column_tags", "table_constraints"):
-        assert view not in executor.calls[0][0]
-
-
-@pytest.mark.parametrize("obj", ["a.b.c", PRESCRIBER])
-def test_uc_describe_reports_a_missing_object(obj: str) -> None:
-    """A missing object keeps ``found`` false, with no tags or constraints."""
-    result = _describe(FakeExecutor(Rows(FACTS, [])), obj)
-    assert result["found"] is False
-    assert (result["object"], result["tags"], result["constraints"]) == (obj, {}, [])
+    assert (metric["parameters"], certified["tags"]) == ([], {})
+    for result in (metric, certified):
+        assert (result["columns"], result["constraints"]) == ([], [])
+        assert result["warehouse_comment"] is None
 
 
 def test_p2_tags_and_constraints_are_the_shared_ones(uc: UcExecutor) -> None:
@@ -427,8 +538,7 @@ def test_p2_names_are_the_run_s_uc_names(monkeypatch: pytest.MonkeyPatch) -> Non
     """steps.md "Lane C round 4 review": D names ``object`` and each
     ``references`` in the run's UC catalogs."""
     monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "bench_data")
-    rows = [["object", "prescriber", MANAGED, "Prescribers", None]]
-    executor = FakeExecutor(Rows(FACTS, rows))
+    executor = FakeExecutor(Rows(["table_type"], [[MANAGED]]))
     result = _describe(executor, "bench_data.core.prescriber")
     assert "table_catalog = 'bench_data'" in executor.calls[0][0]
     assert result["object"] == "bench_data.core.prescriber"
@@ -436,43 +546,15 @@ def test_p2_names_are_the_run_s_uc_names(monkeypatch: pytest.MonkeyPatch) -> Non
     assert references == [None, "bench_data.core.account", "bench_data.core.territory"]
 
 
-def test_p2_lookup_raises_on_names_that_differ_only_in_case(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """dbx-layer-4 review NIT 2: the case-free lookup never lets one knowledge
-    name hide another that differs only in case."""
-    kb = SimpleNamespace(metrics=lambda: ["paid_rate", "Paid_Rate"])
-    monkeypatch.setattr(tools, "load_knowledge", lambda: kb)
-    monkeypatch.setattr(tools, "_knowledge_tables", lambda kb: [])
-    tools._knowledge_objects.cache_clear()
-    try:
-        with pytest.raises(ValueError, match="differ only in case") as raised:
-            tools._knowledge_objects()
-    finally:
-        tools._knowledge_objects.cache_clear()
-    assert "paid_rate" in str(raised.value) and "Paid_Rate" in str(raised.value)
-
-
-@pytest.mark.parametrize(
-    ("obj", "tags"),
-    [
-        (f"{METRICS_SCHEMA}.paid_rate", {CERTIFICATION_TAG: "certified"}),
-        (f"{METRICS_SCHEMA}.paid_rate_rep_v1", {}),
-        ("pharma_demo.core.not_in_knowledge", {}),
-        (f"{TOOLS_SCHEMA}.certified_query", {}),
-    ],
-)
-def test_p2_of_a_metric_or_other_object(obj: str, tags: dict[str, str]) -> None:
-    """Revision 3.1: a metric gets its certification tag and no constraints. A
-    UC object that is no knowledge table or metric, such as a certified query's
-    function, gets no tags and no constraints."""
-    rows = [
-        ["column", "x", "string", None, "YES"],
-        ["object", obj.rpartition(".")[2], MANAGED, None, None],
-    ]
-    result = _describe(FakeExecutor(Rows(FACTS, rows)), obj)
-    assert (result["object"], result["tags"], result["constraints"]) == (obj, tags, [])
-    assert result["columns"][0]["tags"] == {}
+def test_p2_lookup_lets_a_table_win_and_refuses_a_case_clash() -> None:
+    """Contract revision 3, "P2": a table wins a tie. dbx-layer-4 review NIT 2:
+    two names of one kind that differ only in case raise, so neither hides
+    the other."""
+    named = [(0, "c.s.Account", "c.s.Account"), (1, "C.S.account", "account")]
+    assert tools.p2_lookup(named) == {"c.s.account": (0, "c.s.Account", "c.s.Account")}
+    clash = [(1, "m.s.paid_rate", "paid_rate"), (1, "m.s.Paid_Rate", "Paid_Rate")]
+    with pytest.raises(ValueError, match="differ only in case: paid_rate, Paid_Rate"):
+        tools.p2_lookup(clash)
 
 
 def _linked(paths: list[set[str]], start: str, end: str) -> bool:
