@@ -954,3 +954,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **seq on the dbx-layer-9b ruling:** seq agreed and saw no fairness problem. N's P1 reads its whole graph with one service credential and shapes by role in the shared helpers, so an owner's-rights function over D's whole store is symmetric. Two changes were applied:
   - **C1:** The function takes no argument and filters nothing by caller, checked on the compiled body. This went into `9b` rule 1.
   - **M1:** The refusal test covers all four arms' `run_sql`, with bare, qualified and backticked names. This went into `9b` rule 4. The R4 check of G's fresh space also confirms the space lists no D store function. The refusal test's node id goes to seq when `9b` lands.
+- **dbx-layer-9 recheck and merge:** The reviewer rechecked 7a7f99b2 and gave AGREE, with no MUST or SHOULD and 2 new NITs, review sha256 `52240a40`. MUST 1, MUST 2, SHOULD 1 and NIT 3 are fixed, and each mutant fails its own case.
+  - **Ruling, the nested fill:** It is accepted. The nested struct fields are required in `knowledge_schema.py`. The reviewer's probe set each one to null, and the drop-nulls test failed.
+  - **Merge:** It merged as `e03d5326`. The touched files passed 271 tests, and full mypy was clean on 404 files.
+  - **Later:** NIT 7 is that `uc_get_context`'s `try` does not cover `get_context`. NIT 8 is that `_fields` counts only top-level keys.
+  - **Ruling, lane E starts now:** D's P1 inputs and description are final with this merge, and `9b` and `10` change only D's internals. So lane E starts `arms-wire` now, in parallel with `9b`. It merges b3 before its last review.
