@@ -807,3 +807,5 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - Each platform description also holds catalog names. Both sides map the description through the same ResourceNames mapping as the physical names, so a renamed catalog shows the same on both sides.
   - `test_certified.py` (the new `key` field in one expected dict) and `test_arm_neutral_text.py` join `neo-layer-3.md`'s paths.
 - **Lane B round 2 brief:** `dbx-layer-2.md` gains the test folders in its paths, revisions 3.3 and 3.4, the P1 key list, the platform text rule and the p2-shared recheck NIT. Lane B round 2 starts from b3 `7b4f2736` or later.
+- **Lane C round 3 stop:** `op/b3-neo-layer-3` reached 628 changed lines with rule 1, rule 6, item parity and the "Platform text" rulings built. Ruling: lane C pushes it as it stands for review, and the b3 merge, P2's tags and constraints, the round 2 NITs and 3.4's `json.dumps` binding go to `op/b3-neo-layer-4`, brief `neo-layer-4.md`, with a 400-line stop line.
+- **CI after p2-shared:** b3 `7b4f2736` passed every CI job, with the test ratio clean too.
