@@ -545,6 +545,8 @@ _SCORE_ARGS = "--schemas s --manifest m"
 LEAD_STEPS = (
     "uv run python scripts/live/ready.py",
     "timeout 900 uv run python scripts/live/reset_aura.py",
+    "timeout 3600 uv run python scripts/live/deploy_layers.py --databricks-only",
+    "timeout 900 uv run python scripts/live/fresh_genie.py",
     f"{_BENCH} pharma-bench manifest --plan eval/plans/b3-cal1.yaml",
     f"timeout 5400 {_BENCH} pharma-bench run --plan eval/plans/b3-cal2.yaml",
     f"{_BENCH} pharma-score extract --results-dir eval/results/b3-cal1 {_SCORE_ARGS}"
@@ -564,6 +566,14 @@ LEAD_STEPS = (
 NOT_LEAD_STEPS = (
     "uv run python scripts/live/ready.py x",
     "uv run python scripts/live/reset_aura.py --x",
+    # The R4 redeploy runs the Databricks layer only, never the Genie section.
+    "uv run python scripts/live/deploy_layers.py",
+    "uv run python scripts/live/deploy_layers.py --key-check-only",
+    "uv run python scripts/live/deploy_layers.py --databricks-only --key-check-only",
+    "uv run python scripts/live/deploy_layers.py --databricks-only --databricks-only",
+    # Arm G's fresh space takes no argument, and the old redeploy stays shut.
+    "uv run python scripts/live/fresh_genie.py --x",
+    "uv run python scripts/live/redeploy_genie.py",
     f"{_BENCH} pharma-bench run --plan eval/plans/b2.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3-cal3.yaml",
     f"{_BENCH} pharma-bench run --plan eval/plans/b3x.yaml",
@@ -1217,7 +1227,30 @@ def test_the_aura_rebuild_needs_the_committed_layer(
 
     monkeypatch.setattr(rules, "git_out", dirty)
     assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
-    inputs = ("semantic/neo4j", "semantic/shared/knowledge")
+    inputs = ("contracts", "semantic", "src", "scripts/live")
+    assert ("status", "--porcelain", "--", *inputs) in seen
+
+
+@pytest.mark.usefixtures("_b3_branch")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run python scripts/live/deploy_layers.py --databricks-only",
+        "uv run python scripts/live/fresh_genie.py",
+    ],
+)
+def test_the_databricks_redeploy_needs_the_committed_layer(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[str, ...]] = []
+
+    def dirty(_: Path, *args: str) -> str:
+        seen.append(args)
+        return " M semantic/databricks/x.sql\n"
+
+    monkeypatch.setattr(rules, "git_out", dirty)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+    inputs = ("contracts", "semantic", "src", "scripts/live")
     assert ("status", "--porcelain", "--", *inputs) in seen
 
 

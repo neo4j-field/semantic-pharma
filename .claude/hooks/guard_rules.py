@@ -98,6 +98,7 @@ They also hold the rules a pattern cannot express:
   except the steps open to the lead (lead_live_step): the W calibration steps
   the user opened on 2026-12-06, ready.py and bench.py over the plans b3-cal1
   and b3-cal2, and from task 4.3 the dry run plan b3-dry and the batch plan b3.
+  Phase R4 adds the layer deploys, each with its own patch.
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
@@ -238,8 +239,17 @@ LEAD_RESULTS = re.compile(r"eval/results/(b3-cal[12]|b3-dry|b3)/?")
 LIVE_ARG = re.compile(r"[\w./-]+")
 # A live step reads its plan and harness as committed.
 LIVE_INPUTS = ("eval/plans", "eval/config")
-# The inputs of arm N's rebuild, which must be as committed.
-RESET_INPUTS = ("semantic/neo4j", "semantic/shared/knowledge")
+# The inputs of a B3 phase R4 layer deploy, which must be as committed: the
+# data pin in contracts, the layer sources, the code and the live scripts.
+# data/ is git-ignored, so each script checks it against that pin.
+LAYER_INPUTS = ("contracts", "semantic", "src", "scripts/live")
+# The layer steps open to the lead: each script, its only argument list and
+# the inputs that must be as committed.
+LAYER_STEPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "scripts/live/reset_aura.py": ((), LAYER_INPUTS),
+    "scripts/live/deploy_layers.py": (("--databricks-only",), LAYER_INPUTS),
+    "scripts/live/fresh_genie.py": ((), LAYER_INPUTS),
+}
 # The wrapper that runs a live step after asking this guard; the lead's only.
 CAL_STEP = re.compile(r"(?<![\w.-])cal-step\.sh(?![\w.-])")
 FIXED_PYTHON = (("scripts", "b2"), ("scripts", "live"))
@@ -1047,8 +1057,12 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     `[timeout N] uv run python scripts/live/<script>` in the lead tree: no
     assignment, uv option, other wrapper, --resume, report, `--opt=value` form
     or shell expansion. eval/plans and eval/config must be as committed.
-    Pre-registration 2.3's rebuild of arm N adds reset_aura.py, with no
-    arguments, when semantic/neo4j and the knowledge folder are as committed.
+    Arm N's rebuild adds reset_aura.py, with no arguments, when LAYER_INPUTS
+    are as committed (phase R4; pre-registration 2.3 needed only
+    semantic/neo4j and the knowledge folder).
+    Phase R4 adds the Databricks layer redeploy, deploy_layers.py with only
+    --databricks-only, when LAYER_INPUTS are as committed. Arm G's fresh Genie
+    space adds fresh_genie.py, with no arguments, on the same condition.
     """
     if agent is not None or cwd != LEAD_TREE:
         return False
@@ -1059,9 +1073,10 @@ def lead_live_step(raw: list[str], cwd: Path, agent: str | None) -> bool:
     script, args = raw[3], raw[4:]
     if script == "scripts/live/ready.py":
         return not args
-    if script == "scripts/live/reset_aura.py":
-        dirty = git_must(LEAD_TREE, "status", "--porcelain", "--", *RESET_INPUTS)
-        return not args and not dirty
+    if step := LAYER_STEPS.get(script):
+        want, inputs = step
+        dirty = git_must(LEAD_TREE, "status", "--porcelain", "--", *inputs)
+        return tuple(args) == want and not dirty
     if script != "scripts/live/bench.py" or not lead_bench(args):
         return False
     return not git_must(LEAD_TREE, "status", "--porcelain", "--", *LIVE_INPUTS)
