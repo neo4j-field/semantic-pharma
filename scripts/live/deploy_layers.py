@@ -43,6 +43,7 @@ from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
@@ -296,7 +297,7 @@ def databricks_only() -> None:
         sys.exit("deploy could not check the warehouse name")
     print("checks passed")
     for call in deploy_argv(DATABRICKS_ONLY):
-        _step(f"deploy {call[-1]}", lambda call=call: cli.main(call))
+        _step(f"deploy {call[-1]}", partial(cli.main, call))
     _step("grants", lambda: grant_semantic(ctx))
 
 
