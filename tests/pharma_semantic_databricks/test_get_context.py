@@ -3,7 +3,9 @@ rules 1 to 7 of dbx-layer-7.md). N's P1 runs over the arm N load plan."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,7 @@ QUESTIONS: list[Ask] = [
     ("Which customers are exposed if a supplier fails?", "SUPPLY_PLANNER", []),
     ("How did each rep do against the call plan?", "FIELD_SALES", ["SalesRep"]),
     ("What is the weather today?", "COMMERCIAL_ANALYST", []),
+    ("Which patient fields can I see in the claims extract?", "COMMERCIAL_ANALYST", []),
 ]
 KEY_FORMS = {
     "business_rules",
@@ -74,14 +77,60 @@ class StoreExecutor:
         return Rows(names, rows[:max_rows], len(rows) > max_rows)
 
 
+def _spark_json(value: object) -> object:
+    """``value`` as Spark's ``to_json`` writes it: a null struct field is left
+    out (``spark.sql.jsonGenerator.ignoreNullFields``, review MUST 2)."""
+    if isinstance(value, dict):
+        return {k: _spark_json(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_spark_json(v) for v in value]
+    return value
+
+
+@dataclass
+class SparkStoreExecutor(StoreExecutor):
+    """The store as Databricks returns it, without null fields."""
+
+    dropped: int = 0
+
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        _: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
+        out = super().execute(sql, principal, max_rows, _)
+        rows = []
+        for name, body in out.rows:
+            spark = json.dumps(_spark_json(json.loads(body or "[]")))
+            self.dropped += len(json.dumps(json.loads(body or "[]"))) > len(spark)
+            rows.append([name, spark])
+        return Rows(out.columns, rows, out.truncated)
+
+
+@dataclass
+class FixedExecutor:
+    """Returns one fixed result for any statement."""
+
+    result: Rows
+
+    def execute(self, *_: object, **__: object) -> Rows:
+        return self.result
+
+
 @pytest.fixture(scope="module")
 def store(compiled: Path) -> duckdb.DuckDBPyConnection:
     return _duck(_load_sql(compiled))
 
 
-def _d(store: duckdb.DuckDBPyConnection, ask: Ask) -> dict[str, Any]:
+def _d(
+    store: duckdb.DuckDBPyConnection, ask: Ask, executor: StoreExecutor | None = None
+) -> dict[str, Any]:
     question, role, focus = ask
-    executor = StoreExecutor(store)
+    executor = executor or StoreExecutor(store)
     tool_input: dict[str, Any] = {"question": question, "role": role}
     out = tools.DatabricksTools(executor).uc_get_context(
         tool_input | ({"focus": focus} if focus else {}), Ctx()
@@ -112,9 +161,53 @@ def test_d_p1_equals_n_p1_without_prior_decisions(
     assert d == _without_decisions(n.result)
 
 
+@pytest.mark.parametrize("ask", QUESTIONS, ids=lambda a: a[0])
+def test_d_p1_without_null_fields_equals_n_p1(
+    store: duckdb.DuckDBPyConnection, arm_n: NeoTools, ask: Ask
+) -> None:
+    question, role, focus = ask
+    n = arm_n.get_context({"question": question, "role": role, "focus": focus})
+    spark = SparkStoreExecutor(store)
+    d = _d(store, ask, spark)
+    assert spark.dropped
+    assert d == _d(store, ask)
+    assert _without_decisions(d) == _without_decisions(n.result)
+
+
+@pytest.mark.parametrize(
+    ("cut", "error"),
+    [
+        (lambda r: Rows(r.columns, r.rows, True), "the store result was truncated"),
+        (
+            lambda r: Rows(r.columns, [x for x in r.rows if x[0] != "catalog_tables"]),
+            "the store result has no table ['catalog_tables']",
+        ),
+    ],
+    ids=["truncated", "missing"],
+)
+def test_an_incomplete_store_result_is_an_error(
+    store: duckdb.DuckDBPyConnection, cut: Callable[[Rows], Rows], error: str
+) -> None:
+    full = StoreExecutor(store).execute(tools.context_sql(), None, 100, 0)
+    executor = FixedExecutor(cut(full))
+    tool_input = {"question": "patient", "role": "COMMERCIAL_ANALYST"}
+    out = tools.DatabricksTools(executor).uc_get_context(tool_input, Ctx())
+    assert (out.result, out.error) == (None, error)
+    with pytest.raises(tools.ContextStoreError, match=re.escape(error)):
+        tools.context_store(cut(full))
+
+
 def test_the_questions_cover_every_key_form(store: duckdb.DuckDBPyConnection) -> None:
     keys = {k for ask in QUESTIONS for k in _d(store, ask)["knowledge_keys"]}
     assert {k.split(":", 1)[0] for k in keys} - {DECISIONS} == KEY_FORMS
+
+
+def test_a_question_reaches_a_column_only_a_policy_restricts(
+    store: duckdb.DuckDBPyConnection,
+) -> None:
+    tables = [t for ask in QUESTIONS for t in _d(store, ask)["tables"]]
+    columns = [c for t in tables for c in t["columns"]]
+    assert any(c["policies"] and not c["metrics"] for c in columns)
 
 
 def _memory(store: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
