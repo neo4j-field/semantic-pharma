@@ -17,10 +17,14 @@ import yaml
 
 from pharma_eval.agent.config import ArmToolConfig, load_arms_config
 from pharma_eval.agent.prompts import system_prompt
-from pharma_eval.agent.sql_guard import check_read_only
+from pharma_eval.agent.sql_guard import check_read_only, semantic_fence
 from pharma_eval.records import Arm
 from pharma_semantic.databricks import tools
-from pharma_semantic.databricks.common import CERTIFICATION_TAG, METRICS_SCHEMA
+from pharma_semantic.databricks.common import (
+    CERTIFICATION_TAG,
+    METRICS_SCHEMA,
+    TOOLS_SCHEMA,
+)
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.functions import compile_functions
 from pharma_semantic.databricks.joins import join_edges
@@ -376,33 +380,120 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
         check_read_only(sql)
 
 
+FACTS = ["section", "name", "data_type", "comment", "value"]
+
+
+def _describe(executor: Any, obj: str) -> dict[str, Any]:
+    out = tools.DatabricksTools(executor).uc_describe({"object": obj}, Ctx())
+    assert out.error is None, out.error
+    result: dict[str, Any] = out.result
+    return result
+
+
 def test_uc_describe_folds_facts() -> None:
-    columns = ["section", "name", "data_type", "comment", "value"]
+    """Contract revision 3.1, "P2 tags and constraints": D's P2 reads no tag
+    or constraint live from the information schema."""
     rows: list[list[Any]] = [
         ["column", "acct_id", "string", "Account key", "NO"],
-        ["column_tag", "acct_id.pii", None, None, "false"],
-        ["constraint", "account_pk", "PRIMARY KEY", None, None],
         ["object", "account", "MANAGED", "Customer accounts", None],
-        ["table_tag", "system.certification_status", None, None, "certified"],
     ]
-    executor = FakeExecutor(Rows(columns, rows))
-    out = tools.DatabricksTools(executor).uc_describe(
-        {"object": "pharma_demo.core.account"}, Ctx()
-    )
-    result = out.result
+    executor = FakeExecutor(Rows(FACTS, rows))
+    result = _describe(executor, ACCOUNT)
     assert result["found"] is True
     assert result["comment"] == "Customer accounts"
-    assert result["tags"] == {"system.certification_status": "certified"}
-    assert result["columns"][0]["tags"] == {"pii": "false"}
-    assert result["constraints"] == [{"name": "account_pk", "type": "PRIMARY KEY"}]
+    assert result["columns"][0]["name"] == "acct_id"
     assert "table_name = 'account'" in executor.calls[0][0]
+    for view in ("table_tags", "column_tags", "table_constraints"):
+        assert view not in executor.calls[0][0]
 
 
-def test_uc_describe_reports_a_missing_object() -> None:
-    columns = ["section", "name", "data_type", "comment", "value"]
-    executor = FakeExecutor(Rows(columns, []))
-    out = tools.DatabricksTools(executor).uc_describe({"object": "a.b.c"}, Ctx())
-    assert out.result["found"] is False
+@pytest.mark.parametrize("obj", ["a.b.c", PRESCRIBER])
+def test_uc_describe_reports_a_missing_object(obj: str) -> None:
+    """A missing object keeps ``found`` false, with no tags or constraints."""
+    result = _describe(FakeExecutor(Rows(FACTS, [])), obj)
+    assert result["found"] is False
+    assert (result["object"], result["tags"], result["constraints"]) == (obj, {}, [])
+
+
+def test_p2_tags_and_constraints_are_the_shared_ones(uc: UcExecutor) -> None:
+    """Contract revision 3.1, "P2 tags and constraints", in N's shape (b3
+    c36fbb16): the exact knowledge name, found case-free, gives the shared
+    tags and keys. ``object`` and each ``references`` are D's UC names
+    through ``uc_table`` (steps.md "Lane C round 4 review")."""
+    result = _describe(uc, "PHARMA_DEMO.Core.Prescriber")
+    assert result["object"] == PRESCRIBER
+    assert result["tags"] == {CERTIFICATION_TAG: "certified"}
+    assert result["constraints"] == [
+        {"type": "PRIMARY KEY", "columns": ["prscrbr_me"], "references": None},
+        {"type": "FOREIGN KEY", "columns": ["account_id"], "references": ACCOUNT},
+        {"type": "FOREIGN KEY", "columns": ["terr_id"], "references": TERRITORY},
+    ]
+    patients = _describe(uc, "pharma_demo.raw_3p.pathpt_lvl")
+    assert patients["tags"] == {
+        "pharma_policy_pol_dua_01": "deny",
+        "pharma_policy_pol_phi_02": "mask",
+    }
+    tagged = {c["name"]: c["tags"] for c in patients["columns"] if c["tags"]}
+    assert tagged == {"pat_key": {"pharma_policy_pol_phi_02": "mask"}}
+    assert patients["constraints"] == []
+
+
+def test_p2_names_are_the_run_s_uc_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """steps.md "Lane C round 4 review": D names ``object`` and each
+    ``references`` in the run's UC catalogs."""
+    monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "bench_data")
+    rows = [["object", "prescriber", MANAGED, "Prescribers", None]]
+    executor = FakeExecutor(Rows(FACTS, rows))
+    result = _describe(executor, "bench_data.core.prescriber")
+    assert "table_catalog = 'bench_data'" in executor.calls[0][0]
+    assert result["object"] == "bench_data.core.prescriber"
+    references = [c["references"] for c in result["constraints"]]
+    assert references == [None, "bench_data.core.account", "bench_data.core.territory"]
+
+
+@pytest.mark.parametrize(
+    ("obj", "tags"),
+    [
+        (f"{METRICS_SCHEMA}.paid_rate", {CERTIFICATION_TAG: "certified"}),
+        (f"{METRICS_SCHEMA}.paid_rate_rep_v1", {}),
+        ("pharma_demo.core.not_in_knowledge", {}),
+        (f"{TOOLS_SCHEMA}.certified_query", {}),
+    ],
+)
+def test_p2_of_a_metric_or_other_object(obj: str, tags: dict[str, str]) -> None:
+    """Revision 3.1: a metric gets its certification tag and no constraints. A
+    UC object that is no knowledge table or metric, such as a certified query's
+    function, gets no tags and no constraints."""
+    rows = [
+        ["column", "x", "string", None, "YES"],
+        ["object", obj.rpartition(".")[2], MANAGED, None, None],
+    ]
+    result = _describe(FakeExecutor(Rows(FACTS, rows)), obj)
+    assert (result["object"], result["tags"], result["constraints"]) == (obj, tags, [])
+    assert result["columns"][0]["tags"] == {}
+
+
+def test_p2_names_are_usable_by_run_sql_and_uc_describe(
+    uc: UcExecutor, compiled: Path, plan: dict[str, Any]
+) -> None:
+    """steps.md "P2 names usable": for every FK in the plan, each ``object``
+    and ``references`` name D's P2 gives is a table name D's ``run_sql``
+    accepts and ``uc_describe`` finds under the same name."""
+    meta = json.loads((compiled / "uc_metadata.json").read_text())
+    fks = meta["constraints"]["foreign_keys"]
+    steps = [s["sql"] for s in plan["steps"] if s["section"] == "constraints"]
+    assert fks and len(fks) == sum(" FOREIGN KEY (" in s for s in steps)
+    fence = semantic_fence()
+    for fk in fks:
+        p2 = _describe(uc, fk["table"])
+        refs = [c["references"] for c in p2["constraints"] if c["references"]]
+        assert fk["references"] in refs, fk
+        for name in [p2["object"], *refs]:
+            sql = f"SELECT * FROM {name} LIMIT 1"  # noqa: S608 - names from D's P2
+            check_read_only(sql)
+            assert fence.refusal(sql) is None, name
+            again = _describe(uc, name)
+            assert again["found"] and again["object"] == name, name
 
 
 def test_factory_without_executor_returns_an_error() -> None:

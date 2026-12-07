@@ -8,6 +8,7 @@ value goes to the executor as a STRING named parameter, never into the SQL text.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +152,16 @@ def test_an_undeclared_or_bad_input_runs_no_sql(extra: dict[str, Any]) -> None:
     executor = FakeExecutor()
     out = call(args(**extra), executor)
     assert out.result is None and out.error
+    assert executor.calls == []
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+def test_a_non_finite_value_runs_no_sql(value: float) -> None:
+    """Lane B round 2 review N1: inf and NaN are no filter value."""
+    executor = FakeExecutor()
+    filters = [{"column": "supplier", "op": "=", "value": value}]
+    out = call(args(filters=filters), executor)
+    assert out.result is None and out.error and "value" in out.error
     assert executor.calls == []
 
 
