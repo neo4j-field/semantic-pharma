@@ -190,6 +190,10 @@ Lane C's round 2 review found three points where D and N could differ. These rul
 - **P3 names:** `metric` and each dimension or filter column match exactly, with case, on both sides. The metric enum and each metric's declared dimensions give the spellings.
 - **P4 input shape:** A missing `from` or `to`, or one that is not a string, is an input error on both sides, with the same error envelope type. Only an empty, space-only or unknown string gives "no approved join path".
 
+## Revision 3.5, the unratified metric's description
+
+- **Unratified metric entry in P1:** The P1 entry for an unratified metric, such as `paid_rate_rep_v1`, holds its name, its unratified status, `variant_of`, the `metric_guidance` text, its knowledge `description` and its key. The description is the same prose G's instructions give under "Metrics you must not report", and it tells the agent why the metric is not reported. The entry still holds no expression, measure, source table, filter or SQL. It is equal value for value on both sides. This replaces the field list in revision 3's "Unratified metrics" rule, and the rest of that rule stands.
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
