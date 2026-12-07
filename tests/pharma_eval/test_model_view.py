@@ -16,6 +16,7 @@ import pytest
 from neo4j.exceptions import Neo4jError
 
 from pharma_eval.agent import arm_adapters, cli, loop
+from pharma_eval.agent.arm_tools import STUB_ERROR
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import HarnessConfig, Principal, load_arms_config
@@ -36,7 +37,10 @@ PRINCIPAL = Principal(role=Role.SUPPLY_PLANNER, name="sp-test-supply-planner")
 CTX = ToolContext("t_N_Q1_r1", "Q1", Role.SUPPLY_PLANNER, PRINCIPAL)
 WAREHOUSE_SET = load_knowledge().warehouse_sets[0].name
 SAMPLE = {"string": "x", "array": ["x"], "number": 1, "integer": 1, "object": {}}
-UNREACHED = ("tool by that name", "is configured", "unknown tool")  # S1, rule 4
+# Rule 4 [arms-wire S1, arms-wire-2 N1]: a tool did not reach its handler when its
+# error is neo_tool's "no arm N tool by that name", a "no ... is configured" seam,
+# the registry's "unknown tool", or an impl: stub tool's STUB_ERROR.
+UNREACHED = ("tool by that name", "is configured", "unknown tool", STUB_ERROR)
 
 
 class NoGraph:
