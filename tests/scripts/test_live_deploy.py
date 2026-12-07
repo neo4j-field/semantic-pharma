@@ -16,7 +16,7 @@ from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
 from pharma_semantic.databricks.deploy import select_steps
-from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.resources import DEFAULT_NAMES
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _ENV = {
@@ -323,7 +323,6 @@ class DbxOnly:
         self.case = case
         self.calls: list[str] = []
         self.argv: list[list[str]] = []
-        self.granted: list[ResourceNames] = []
         env = LIVE_ENV if case == "default catalogs" else BENCH_ENV
         shared = {"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}
         self.env = env | (shared if case == "shared warehouse" else {})
@@ -350,7 +349,7 @@ class DbxOnly:
 
     def grant(self, ctx: Context, *, semantic_only: bool) -> int:
         self.calls.append("grants" if semantic_only else "all grants")
-        self.granted.append(ctx.resources)
+        assert self.case != "default catalogs" or ctx.resources == DEFAULT_NAMES
         sys.stderr.write("+ SQL on warehouse wh-bench: GRANT SELECT\n")
         if self.case == "grants fail":
             raise InfraError("GRANT SELECT failed")
@@ -409,8 +408,6 @@ def test_databricks_only_deploys_three_sections_then_grants(
     assert fake.argv == script.deploy_argv()[: len(fake.argv)]
     assert [args[-2:] for args in fake.argv] == SELECTIONS[: len(fake.argv)]
     assert out.out.splitlines() == lines
-    if case == "default catalogs":
-        assert fake.granted == [DEFAULT_NAMES]
     for secret in ("CREATE", "GRANT", "space-1", "host="):
         assert secret not in out.out + out.err + str(stop and stop.value.code)
     assert script.guard.git("status", "--porcelain") == before
