@@ -1,5 +1,5 @@
-"""Behavior of scripts/live/fresh_genie.py on fakes, rules 1 to 14 of
-docs/b3/briefs/r4-fresh-genie.md. No test makes a live call."""
+"""Behavior of scripts/live/fresh_genie.py on fakes, rules 1 to 6, 8, 10, 11,
+13 and 14 of docs/b3/briefs/r4-fresh-genie.md. No test makes a live call."""
 
 import hashlib
 import importlib.util
@@ -8,24 +8,14 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 import pytest
 from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpace
-from databricks.sdk.service.iam import (
-    AccessControlRequest,
-    AccessControlResponse,
-    ComplexValue,
-    Group,
-    ObjectPermissions,
-    Permission,
-    PermissionLevel,
-    ServicePrincipal,
-)
+from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
 
 from pharma_infra.core.context import Context
-from pharma_infra.core.roles import role_names
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks.common import (
     CONTEXT_STORE_FUNCTION,
@@ -43,18 +33,8 @@ NEW_ID = "01f1new0space0id"
 OLD_ID = "01f1old0space0id"
 PARENT = "/Workspace/Shared/b3"
 SERIALIZED = json.dumps({"instructions": {"sql_functions": []}, "version": 2})
-SP = role_names(env={})[0].name
-ROLE = BENCHMARK_ROLES[1]
 TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 CERTIFIED = ("shortest_bom_path", "check_policy", "trace_supply_exposure")
-POST_CREATE = "space exists and the env file holds its id"
-
-
-def _entry(name: str, level: str, *, group: bool = False) -> AccessControlResponse:
-    permission = Permission(permission_level=PermissionLevel(level))
-    if group:
-        return AccessControlResponse(group_name=name, all_permissions=[permission])
-    return AccessControlResponse(display_name=name, all_permissions=[permission])
 
 
 def _space(title: str, parent: str | None) -> GenieSpace:
@@ -63,13 +43,9 @@ def _space(title: str, parent: str | None) -> GenieSpace:
 
 @dataclass
 class Workspace:
-    """Records every call. ``parents`` maps a principal to the groups it is in."""
+    """Records every call as ``<api>.<method>``; runs ``<api>_<method>``."""
 
     spaces: list[GenieSpace] = field(default_factory=list)
-    parents: dict[str, list[str]] = field(default_factory=dict)
-    acl: list[AccessControlResponse] = field(
-        default_factory=lambda: [_entry("operator", "CAN_MANAGE")]
-    )
     fail_grant: bool = False
     calls: list[str] = field(default_factory=list)
     created: dict[str, str] = field(default_factory=dict)
@@ -77,10 +53,10 @@ class Workspace:
         default_factory=list
     )
 
-    def __getattr__(self, api: str) -> SimpleNamespace:
-        if api.startswith("_") or api not in _APIS:
+    def __getattr__(self, api: str) -> "_Recorder":
+        if api not in {"genie", "permissions"}:
             raise AttributeError(api)
-        return _Recorder(self, api)  # type: ignore[return-value]
+        return _Recorder(self, api)
 
     def genie_list_spaces(
         self, page_size: int | None = None, page_token: str | None = None
@@ -106,41 +82,12 @@ class Workspace:
             raise DatabricksError(f"cannot update space {space_id}")
         assert (kind, space_id) == ("genie", NEW_ID)
         self.granted = [(a.group_name, a.permission_level) for a in access_control_list]
-        for group, level in self.granted:
-            assert group is not None and level is not None
-            self.acl.append(_entry(group, level.value, group=True))
-
-    def permissions_get(self, kind: str, space_id: str) -> ObjectPermissions:
-        assert (kind, space_id) == ("genie", NEW_ID)
-        return ObjectPermissions(access_control_list=self.acl)
-
-    def groups_get(self, group_id: str) -> Group:
-        return Group(display_name=group_id, groups=self._of(group_id))
-
-    def groups_list(self, *, filter: str, attributes: str) -> list[Group]:
-        name = filter.split('"')[1]
-        return [Group(display_name=name, id=name, groups=self._of(name))]
-
-    def service_principals_list(
-        self, *, filter: str, attributes: str
-    ) -> list[ServicePrincipal]:
-        name = filter.split('"')[1]
-        return [ServicePrincipal(display_name=name, groups=self._of(name))]
-
-    def _of(self, name: str) -> list[ComplexValue]:
-        return [ComplexValue(display=g, value=g) for g in self.parents.get(name, [])]
-
-
-_APIS = ("genie", "permissions", "groups", "service_principals", "config")
 
 
 class _Recorder:
-    """One API of the fake. Records each call, then runs ``<api>_<method>``."""
-
     def __init__(self, workspace: Workspace, api: str) -> None:
         self._workspace = workspace
         self._api = api
-        self.host = "https://dbx"
 
     def __getattr__(self, method: str) -> Callable[..., object]:
         def call(*args: object, **kw: object) -> object:
@@ -251,17 +198,6 @@ def test_refusals_before_any_write(
     assert f"PHARMA_GENIE_SPACE_ID={OLD_ID}" in done.env_file.read_text()
 
 
-def test_title_is_distinct_and_a_same_title_elsewhere_is_allowed(
-    run: Runner, script: ModuleType
-) -> None:
-    """Rules 1 and 2: with GENIE_PARENT_PATH set, only that folder counts."""
-    assert script.TITLE == TITLE
-    done = run(workspace=Workspace([_space(TITLE, "/Users/x")]))
-    assert done.code == 0
-    assert done.workspace.created["title"] == TITLE
-    assert done.workspace.created["parent_path"] == PARENT
-
-
 def test_repo_body_lists_no_store_function(script: ModuleType) -> None:
     """Rule 3 on the body compiled from the repo, as pharma-dbx deploy does it."""
     body = script.space_body(FIXTURES / "manifest.json", FIXTURES)
@@ -285,20 +221,33 @@ def test_a_store_function_is_refused_before_the_create(
     assert done.workspace.calls == []
 
 
-def test_create_only_id_hidden_hash_printed(
-    run: Runner, capsys: pytest.CaptureFixture[str]
+def test_create_grant_id_hidden_hash_printed(
+    run: Runner, script: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Rules 4, 5, 8 and 13: one create, no update, trash or delete, the id
-    only in the env file, and the hash of the space as created."""
-    held = [_space(DEFAULT_NAMES.genie_title, PARENT), _space("x", None)]
+    """Rules 1, 2, 4 to 6, 13 and 14: a same title in another folder is fine,
+    one create and nothing else to the space, CAN_RUN per role group, the id
+    only in the env file, the hash printed and no tracked file changed."""
+    before = script.guard.git("status", "--porcelain")
+    held = [_space(TITLE, "/Users/x"), _space(DEFAULT_NAMES.genie_title, PARENT)]
     done = run(workspace=Workspace(held))
     assert done.code == 0
-    calls = done.workspace.calls
-    genie = sorted({c for c in calls if c.startswith("genie.")})
-    assert genie == ["genie.create_space", "genie.list_spaces"]
-    assert calls.count("genie.create_space") == 1
-    assert done.workspace.created["warehouse_id"] == "wh-bench"
-    assert done.workspace.created["serialized"] == SERIALIZED
+    assert script.TITLE == TITLE
+    assert done.workspace.calls == [
+        "genie.list_spaces",
+        "genie.list_spaces",
+        "genie.create_space",
+        "permissions.update",
+    ]
+    assert done.workspace.created == {
+        "warehouse_id": "wh-bench",
+        "serialized": SERIALIZED,
+        "title": TITLE,
+        "description": "d",
+        "parent_path": PARENT,
+    }
+    assert done.workspace.granted == [
+        (group, PermissionLevel.CAN_RUN) for group in BENCHMARK_ROLES
+    ]
     out = capsys.readouterr()
     for space_id in (NEW_ID, OLD_ID):
         assert space_id not in out.out + out.err
@@ -306,50 +255,7 @@ def test_create_only_id_hidden_hash_printed(
     assert f"serialized space sha256 {digest}" in out.out.splitlines()
     saved = read_env_file(done.env_file)
     assert saved == {"A": "1", "PHARMA_GENIE_SPACE_ID": NEW_ID, "B": "2"}
-
-
-def test_role_groups_get_can_run_only(run: Runner) -> None:
-    """Rule 6: one grant, CAN_RUN for each role group, nothing higher."""
-    done = run()
-    assert done.code == 0
-    assert done.workspace.calls.count("permissions.update") == 1
-    assert done.workspace.granted == [
-        (group, PermissionLevel.CAN_RUN) for group in BENCHMARK_ROLES
-    ]
-
-
-@pytest.mark.parametrize(
-    ("held", "parents", "named"),
-    [
-        ([_entry(ROLE, "CAN_MANAGE", group=True)], {}, f"{ROLE}: CAN_MANAGE"),
-        ([_entry(SP, "CAN_EDIT")], {}, f"{SP}: CAN_EDIT"),
-        (
-            [_entry("team", "CAN_EDIT", group=True)],
-            {SP: ["inner"], "inner": ["team"]},
-            "team: CAN_EDIT",
-        ),
-        ([], {SP: ["inner"], "inner": ["admins"]}, f"{SP} is a workspace admin"),
-        ([], {ROLE: ["admins"]}, f"{ROLE} is a workspace admin"),
-    ],
-)
-def test_learning_check_fails_on_an_editing_role(
-    run: Runner,
-    capsys: pytest.CaptureFixture[str],
-    held: list[AccessControlResponse],
-    parents: dict[str, list[str]],
-    named: str,
-) -> None:
-    """Rules 7, 8 and 12: exit 1 after the create, naming principals and levels."""
-    workspace = Workspace(parents=parents)
-    workspace.acl += held
-    done = run(workspace=workspace)
-    out = capsys.readouterr()
-    assert POST_CREATE in str(done.code)
-    assert named in out.out + str(done.code)
-    assert NEW_ID not in out.out + out.err + str(done.code)
-    reads = ("list", "get", "list_spaces")
-    writes = {c for c in done.workspace.calls if not c.endswith(reads)}
-    assert writes == {"genie.create_space", "permissions.update"}
+    assert script.guard.git("status", "--porcelain") == before
 
 
 def test_a_failure_after_the_create_says_where_the_id_is(
@@ -357,14 +263,7 @@ def test_a_failure_after_the_create_says_where_the_id_is(
 ) -> None:
     """Rule 8: the grant fails, the message hides the id, the env file holds it."""
     done = run(workspace=Workspace(fail_grant=True))
-    assert POST_CREATE in str(done.code)
+    assert "space exists and the env file holds its id" in str(done.code)
     out = capsys.readouterr()
     assert NEW_ID not in out.out + out.err + str(done.code)
     assert read_env_file(done.env_file)["PHARMA_GENIE_SPACE_ID"] == NEW_ID
-
-
-def test_writes_no_tracked_file(run: Runner, script: ModuleType) -> None:
-    """Rule 14: git status is the same before and after a run."""
-    before = script.guard.git("status", "--porcelain")
-    assert run().code == 0
-    assert script.guard.git("status", "--porcelain") == before

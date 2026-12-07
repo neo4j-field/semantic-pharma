@@ -10,9 +10,10 @@ It builds the Genie body in memory the way ``pharma-dbx deploy --section
 genie`` does, from the repo's data/manifest.json and data/, and creates the
 space. It never updates, trashes or deletes a space. The new id replaces
 PHARMA_GENIE_SPACE_ID in the env file and is never printed. Each role group
-gets CAN_RUN. The learning check then reads the space's permissions and SCIM
-groups and exits 1 when a role principal can edit or manage the space, directly
-or through a group, or is a workspace admin.
+gets CAN_RUN.
+
+The learning check (brief rules 7 and 12) comes in op/b3-r4-genie-learning.
+The live run waits for that branch to merge.
 """
 
 import hashlib
@@ -26,11 +27,9 @@ from pathlib import Path
 import guard  # type: ignore[import-not-found]
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.iam import AccessControlResponse, ComplexValue
 
 from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
-from pharma_infra.core.roles import role_names
 from pharma_infra.databricks.grants import genie_can_run
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks import deploy
@@ -53,8 +52,6 @@ TITLE = f"{DEFAULT_NAMES.genie_title} (B3 arm G)"
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 STORE_FUNCTIONS = (TABLE_DOCS_FUNCTION, JOIN_PATHS_FUNCTION, CONTEXT_STORE_FUNCTION)
-EDIT_LEVELS = frozenset({"CAN_EDIT", "CAN_MANAGE"})
-ADMINS = "admins"
 POST_CREATE = "The space exists and the env file holds its id."
 
 
@@ -64,15 +61,6 @@ class SpaceBody:
 
     description: str
     serialized: str
-
-
-@dataclass(frozen=True)
-class Principal:
-    """A role group or role service principal and every group it is in."""
-
-    name: str
-    names: frozenset[str]
-    groups: frozenset[str]
 
 
 def space_body(manifest: Path, data: Path) -> SpaceBody:
@@ -108,76 +96,6 @@ def _same_title(ws: WorkspaceClient, parent: str) -> bool:
         token = page.next_page_token
         if not token:
             return False
-
-
-def _groups(ws: WorkspaceClient, start: list[ComplexValue] | None) -> set[str]:
-    """Every group above ``start``, by display name, read through SCIM."""
-    names: set[str] = set()
-    seen: set[str] = set()
-    todo = list(start or [])
-    while todo:
-        value = todo.pop()
-        if value.value is None or value.value in seen:
-            continue
-        seen.add(value.value)
-        group = ws.groups.get(value.value)
-        names.add(group.display_name or value.display or value.value)
-        todo += group.groups or []
-    return names
-
-
-def _principals(ctx: Context, ws: WorkspaceClient) -> list[Principal]:
-    out = []
-    attributes = "id,displayName,groups"
-    for group_name in ctx.resources.role_groups:
-        query = f'displayName eq "{group_name}"'
-        found = list(ws.groups.list(filter=query, attributes=attributes))
-        if len(found) != 1:
-            raise InfraError(f"role group {group_name} not found once")
-        above = _groups(ws, found[0].groups)
-        out.append(Principal(group_name, frozenset(), frozenset({group_name, *above})))
-    for role in role_names(env=ctx.env):
-        query = f'displayName eq "{role.name}"'
-        sps = list(ws.service_principals.list(filter=query, attributes=attributes))
-        if len(sps) != 1:
-            raise InfraError(f"role service principal {role.name} not found once")
-        ids = {role.name, ctx.get(role.dbx_client_id_key)} - {""}
-        out.append(
-            Principal(role.name, frozenset(ids), frozenset(_groups(ws, sps[0].groups)))
-        )
-    return out
-
-
-def _holder(entry: AccessControlResponse) -> str:
-    return (
-        entry.group_name
-        or entry.display_name
-        or entry.service_principal_name
-        or entry.user_name
-        or "unnamed"
-    )
-
-
-def learning_check(ctx: Context, ws: WorkspaceClient, space_id: str) -> list[str]:
-    """Print each ACL entry's name and levels; return the failures."""
-    acl = ws.permissions.get("genie", space_id).access_control_list or []
-    principals = _principals(ctx, ws)
-    failures = [
-        f"{p.name} is a workspace admin" for p in principals if ADMINS in p.groups
-    ]
-    for entry in acl:
-        levels = {
-            p.permission_level.value
-            for p in entry.all_permissions or []
-            if p.permission_level is not None
-        }
-        line = f"{_holder(entry)}: {', '.join(sorted(levels))}"
-        print(line)
-        users = {entry.display_name, entry.service_principal_name} - {None}
-        role = any(entry.group_name in p.groups or users & p.names for p in principals)
-        if role and levels & EDIT_LEVELS:
-            failures.append(line)
-    return failures
 
 
 def main() -> None:
@@ -228,14 +146,10 @@ def main() -> None:
     print(f"{SPACE_ENV} written to the env file")
     try:
         genie_can_run(ctx, space_id)
-        print("CAN_RUN granted to the role groups")
-        failures = learning_check(ctx, ws, space_id)
     except (DatabricksError, InfraError, ValueError, OSError) as err:
         message = str(err).replace(space_id, "<new space>")
         sys.exit(f"fresh Genie failed after the create: {message}. {POST_CREATE}")
-    if failures:
-        sys.exit(f"learning check failed: {'; '.join(failures)}. {POST_CREATE}")
-    print("learning check passed")
+    print("CAN_RUN granted to the role groups")
     sys.exit(0)
 
 
