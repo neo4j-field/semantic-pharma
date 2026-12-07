@@ -1204,3 +1204,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The diff is two lines in `fast_checks.py`. The driver checked it by hand and recounted 14262 at `09dbf465`. The builder's run had no safety check for part of its work.
   - CI run 47765213467 at `f3c943de` was green. The fast-check tests pass.
   - The old `op/b3-redesign-budget` branch, at `cd3c41f9`, is replaced. It goes on the stage-end branch delete list.
+- **Merged `arm-pins` `b8725071` into b3:**
+  - `B3_ARM_PINS` pins W, K, D, N and G, taken at `ba63b9bf`. W's pin equals its B2 pin.
+  - The lane A review is AGREE, with 2 NITs, sha256 3e26f486…cc2a. All three brief mutants and eight more are killed. A YAML comment rightly survives, because it never reaches K's text.
+  - CI at `b8725071` is fully green.
+  - The NITs go on the Later list:
+    - **N1:** Both pin tests depend on `PHARMA_DBX_*` variables. They would fail in a shell where the bench names are exported. Fix: `monkeypatch.delenv` in both tests.
+    - **N2:** A blank line is missing between the B2 and B3 comments.
