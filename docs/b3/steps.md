@@ -1294,3 +1294,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Values file:** Its sha is unchanged, at 83d8e63c.
   - **Size:** The diff is 517 lines against the 400 stop line. Most of it is tests, which the driver accepts.
 - **op/b3-p7-seed MUST 1:** It was already fixed in d598fe32 and merged in 866c5dc6. The builder reran mutant E1, and it is killed in all 5 cases.
+- **certified-tiebreak, 2026-12-07:** The local tip is 612fef50, at +104 -10, with 6 mutants killed. The driver read the SQL diff by hand, because the classifier was down.
+  - **The pin:** The arm D layer snapshot moves from `7fa662bc` to `0dea18a4`. The ruling is option (a): the fence test is added to the brief's paths, and the builder updates `ARM_D_LAYER` only, under "Layer pins".
+  - **Earlier mentions:** Where this file quotes `7fa662bc` higher up, those lines record history and stay as they are.

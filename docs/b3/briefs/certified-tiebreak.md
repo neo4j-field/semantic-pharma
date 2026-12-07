@@ -36,7 +36,10 @@ semantic/neo4j/snapshot/
 tests/pharma_semantic_databricks/test_certified.py
 tests/pharma_semantic_neo4j/tools/test_certified_tools.py
 tests/pharma_semantic_shared/cross_layer/
+tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+The driver added the fence test on 2026-12-07 under the "Layer pins" ruling. Only its `ARM_D_LAYER` constant may change, set to the snapshot that a fresh compile on this branch prints.
 
 ## Stop line
 
