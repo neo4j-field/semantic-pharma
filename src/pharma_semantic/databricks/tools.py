@@ -66,6 +66,11 @@ from pharma_semantic.shared.knowledge import (
 )
 from pharma_semantic.shared.knowledge_schema import RATIFIED
 from pharma_semantic.shared.metric_specs import load_metric_specs
+from pharma_semantic.shared.reference_sql import (
+    ReferenceInputError,
+    reference_envelope,
+    reference_input,
+)
 from pharma_semantic.shared.tags_constraints import (
     TagsAndConstraints,
     _knowledge_tables,
@@ -163,14 +168,15 @@ def _uc_tool(function: str, *, certified: bool = False) -> MirroredTool:
     return MirroredTool(tool, function, _params(schema.input_schema), certified)
 
 
+_GET_REFERENCE = _uc_tool("get_reference")
 MIRRORED: tuple[MirroredTool, ...] = (
     _uc_tool("trace_supply_exposure", certified=True),
     _uc_tool("shortest_bom_path", certified=True),
-    _uc_tool("get_reference"),
+    _GET_REFERENCE,
     _uc_tool("check_policy"),
 )
 """Tool names follow ``eval/config/arms.yaml``. The first two run the certified
-queries."""
+queries. ``uc_get_reference`` has its own handler."""
 
 UC_DESCRIBE = "uc_describe"
 _UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
@@ -1157,9 +1163,27 @@ class DatabricksTools:
         }
         return ToolResult(result=result, meta=meta)
 
+    def uc_get_reference(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Contract P7 with N's input checks and unknown-set error, and the set
+        name and key as named parameters [contract 3.1, 3.8, seq S1, check 1]."""
+        try:
+            given = reference_input(tool_input)
+            _check_input(tool_input, _GET_REFERENCE.params)
+        except (ToolInputError, ReferenceInputError) as exc:
+            meta = ToolMeta(platform=Platform.DATABRICKS)
+            return ToolResult(result=None, meta=meta, error=str(exc))
+
+        def shape(columns: list[str], rows: list[list[Any]], truncated: bool) -> Any:
+            function = _GET_REFERENCE.fq_function
+            return reference_envelope(function, columns, rows, truncated)
+
+        sql = certified_call_sql(_GET_REFERENCE)
+        return self._run(sql, ctx, shape, given.parameters())
+
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
+        out[_GET_REFERENCE.tool] = self.uc_get_reference
         out[UC_GET_CONTEXT] = self.uc_get_context
         return out
 

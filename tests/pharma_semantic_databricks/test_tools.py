@@ -288,13 +288,23 @@ def test_optional_inputs_become_null() -> None:
     assert executor.parameters == [{"supplier_id": "SUP-014", "material_id": None}]
 
 
-def test_quotes_are_escaped() -> None:
+def test_reference_inputs_never_enter_the_sql() -> None:
+    """Contract 3.1 and 3.8 [seq 3.1 M1, seq S1]: an unknown set runs no SQL,
+    and a known set and its key go as named parameters."""
     executor = FakeExecutor()
     handlers = tools.DatabricksTools(executor).handlers()
-    handlers["uc_get_reference"]({"set_name": "x' OR 1=1 --"}, Ctx())
-    sql = executor.calls[0][0]
+    out = handlers["uc_get_reference"]({"set_name": "x' OR 1=1 --"}, Ctx())
+    assert out.error is not None and out.error.startswith("unknown reference set")
+    assert not executor.calls
+    key = "x' OR 1=1 --"
+    handlers["uc_get_reference"]({"set_name": "lead_times", "key": key}, Ctx())
+    [(sql, *_)] = executor.calls
     check_read_only(sql)
-    assert "'x\\' OR 1=1 --'" in sql or "'x'' OR 1=1 --'" in sql
+    assert "OR 1=1" not in sql
+    assert sql.endswith(
+        "get_reference(CAST(:set_name AS STRING), CAST(:key AS STRING))"
+    )
+    assert executor.parameters == [{"set_name": "lead_times", "key": key}]
 
 
 def test_failed_statement_is_recorded() -> None:
@@ -318,7 +328,8 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_shortest_bom_path", {"material_id": "RM-221"}, ""),
         ("uc_shortest_bom_path", {"material_id": "", "finished_good": "F"}, "required"),
         ("uc_trace_supply_exposure", {"supplier_id": ""}, "supplier_id is required"),
-        ("uc_get_reference", {"set_name": 3}, ""),
+        ("uc_get_reference", {"set_name": 3}, "input 'set_name' must be a string"),
+        ("uc_get_reference", {"set_name": "lead_times", "x": 1}, "unknown input"),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
         ("uc_describe", {"object": "core.account"}, ""),

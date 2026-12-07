@@ -286,13 +286,11 @@ RETURN s.name AS name, s.kind AS kind, s.source AS source, s.key AS key,
 ORDER BY name
 
 // name: reference_imported
-// Keys match without regard to case.
+// Every row of one imported set. tools.py joins the key parts, matches the key,
+// orders the rows and cuts them as D's get_reference does (contract 3.9).
 CYPHER 25
 MATCH (:ReferenceSet {name: $setName})-[:HAS_ROW]->(r:ReferenceRow)
-WHERE $key IS NULL OR toLower($key) IN [v IN r.keyValues | toLower(v)]
-RETURN r.data AS data, r.ordinal AS ordinal
-ORDER BY ordinal
-LIMIT $limit
+RETURN r.keyValues AS keyValues, r.data AS data
 
 // name: policy_tables
 // Resolve each requested name against the lower-case aliases of every table.

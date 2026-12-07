@@ -100,7 +100,9 @@ class Graph:
         self.rows = rows or []
         self.reads: list[str] = []
 
-    def read(self, query: str, params: Mapping[str, Any] | None = None) -> Any:
+    def read(
+        self, query: str, params: Mapping[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         self.reads.append(query)
         return self.rows
 

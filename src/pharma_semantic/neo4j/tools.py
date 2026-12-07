@@ -7,14 +7,15 @@ Bad input and graph errors come back as ``ToolResult.error``.
 ``registry`` holds the tools that read only the graph: get_context,
 get_reference, check_policy, join_path (P4) and describe_object (P2). Their
 ``meta.platform`` is ``None`` and ``meta.sql`` stays empty. The graph holds
-metadata only. ``get_reference`` returns an imported set's rows, and for a
-warehouse set the source table, key, fields and join to query it with.
+metadata only. ``get_reference`` (P7) returns an imported set's rows from the
+graph in D's envelope.
 
 ``warehouse_registry`` holds trace_supply_exposure (P5), shortest_bom_path
-(P6) and query_metric (P3). The first two read their certified query text from
-the graph, and query_metric builds SQL from a ratified metric's shared spec.
-Each runs on the warehouse with the inputs as named parameters, as the
-caller's principal.
+(P6), query_metric (P3) and get_reference (P7). The first two read their
+certified query text from the graph, query_metric builds SQL from a ratified
+metric's shared spec, and get_reference runs a warehouse set's branch of D's
+compiled function from the shared builder. Each runs on the warehouse with the
+inputs as named parameters, as the caller's principal.
 
 The Cypher lives in ``semantic/neo4j/tools.cypher``. Python ranks concepts and
 prior decisions, applies the policy effects, picks join paths and shapes the
@@ -23,12 +24,11 @@ rows the graph returns.
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
 from neo4j.exceptions import Neo4jError
@@ -49,8 +49,21 @@ from pharma_semantic.shared.context_shape import (
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
     KnowledgeBase,
+    WarehouseSet,
     load_knowledge,
     unknown_role_error,
+)
+from pharma_semantic.shared.reference_sql import (
+    N_KEY,
+    N_SET_NAME,
+    REFERENCE_COLUMNS,
+    JoinEdge,
+    ReferenceInputError,
+    join_edges,
+    reference_envelope,
+    reference_input,
+    reference_select,
+    warehouse_set_sql,
 )
 from pharma_semantic.shared.tags_constraints import (
     TagsAndConstraints,
@@ -58,7 +71,6 @@ from pharma_semantic.shared.tags_constraints import (
 )
 from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
-    ROW_LIMIT,
     Platform,
     ToolMeta,
     ToolResult,
@@ -95,6 +107,26 @@ def _shared_knowledge() -> KnowledgeBase:
     return load_knowledge()
 
 
+@cache
+def _warehouse_sets() -> dict[str, WarehouseSet]:
+    return {w.name: w for w in _shared_knowledge().warehouse_sets}
+
+
+@cache
+def _shared_edges() -> tuple[JoinEdge, ...]:
+    return tuple(join_edges(_shared_knowledge()))
+
+
+def _reference_statement(args: Mapping[str, Any]) -> Statement:
+    """A warehouse set's branch of D's ``get_reference``, from the same builder,
+    with the set name and key as named parameters [contract 3.8, seq M1, M2]."""
+    given = reference_input(args)
+    ws = _warehouse_sets()[given.set_name]
+    sql = reference_select([warehouse_set_sql(ws, _shared_edges(), N_SET_NAME, N_KEY)])
+    head = {"function": "get_reference"}
+    return head, ResourceNames.from_env().physical(sql), given.parameters()
+
+
 def shared_tags(name: str) -> TagsAndConstraints:
     """P2's tags and constraints of ``name`` over the shared knowledge. A name
     the knowledge does not hold raises ``UnknownNameError``."""
@@ -107,6 +139,8 @@ class Truncatable:
 
     result: Any
     truncated: bool
+    rows: int | None = None
+    """``meta.rows_returned`` for a result that is not a list."""
 
 
 def _text(args: Mapping[str, Any], name: str, required: bool = True) -> str | None:
@@ -177,6 +211,7 @@ class NeoTools:
             "trace_supply_exposure": self.trace_supply_exposure,
             "shortest_bom_path": self.shortest_bom_path,
             "query_metric": self.query_metric,
+            "get_reference": self.get_reference,
         }
 
     # ------------------------------------------------------------ plumbing
@@ -193,12 +228,18 @@ class NeoTools:
             if not isinstance(args, Mapping):
                 raise ToolInputError("tool input must be a JSON object")
             result = body(args)
-        except (ToolInputError, NoJoinPathError, Neo4jError) as exc:
+        except (
+            ToolInputError,
+            ReferenceInputError,
+            NoJoinPathError,
+            Neo4jError,
+        ) as exc:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.latency_s = round(time.perf_counter() - started, 4)
         if isinstance(result, Truncatable):
             meta.truncated = result.truncated
+            meta.rows_returned = result.rows
             result = result.result
         if isinstance(result, list):
             meta.rows_returned = len(result)
@@ -283,37 +324,35 @@ class NeoTools:
 
     # ------------------------------------------------------------ get_reference
 
-    def get_reference(self, args: Mapping[str, Any]) -> ToolResult:
-        return self._run(self._reference, args)
+    def get_reference(
+        self, args: Mapping[str, Any], ctx: Context | None = None
+    ) -> ToolResult:
+        """Contract P7 in D's envelope [revisions 3.8 and 3.9]. An imported set
+        reads only the graph. A warehouse set runs on the warehouse as the run's
+        principal, so it needs ``ctx``. A ``role`` input changes nothing."""
+        name = args.get("set_name") if isinstance(args, Mapping) else None
+        if not (isinstance(name, str) and name in _warehouse_sets()):
+            return self._run(self._imported_reference, args)
+        if ctx is None:
+            meta = ToolMeta(platform=Platform.DATABRICKS)
+            error = "get_reference: a warehouse set runs as the run's principal"
+            return ToolResult(result=None, meta=meta, error=error)
+        statement = partial(_reference_statement, args)
+        return self._on_warehouse("get_reference", statement, ctx, with_sql=False)
 
-    def _reference(self, args: Mapping[str, Any]) -> Truncatable | dict[str, Any]:
-        set_name = _text(args, "set_name")
-        assert set_name is not None
-        key = args.get("key")
-        key = None if key is None or key == "" else str(key)
-        sets = {r["name"]: r for r in self._read("reference_sets")}
-        if set_name not in sets:
-            known = ", ".join(sorted(sets))
-            raise ToolInputError(
-                f"unknown reference set {set_name}; known sets: {known}"
-            )
-        found = sets[set_name]
-        if found["kind"] == "warehouse":
-            # The graph holds no warehouse rows: the agent queries the table.
-            return {
-                "source": found["source"],
-                "key": found["key"],
-                "fields": dict(zip(found["fields"], found["columns"], strict=True)),
-                "join": found["join"],
-            }
-        # One row past the limit tells whether the result was cut.
-        rows = [
-            json.loads(r["data"])
-            for r in self._read(
-                "reference_imported", setName=set_name, key=key, limit=ROW_LIMIT + 1
-            )
-        ]
-        return Truncatable(*trim_rows(rows))
+    def _imported_reference(self, args: Mapping[str, Any]) -> Truncatable:
+        """D's rows of ``reference_rows``: the key parts joined by ``|``, D's
+        row_json text, D's order and key match, and the cut after the order."""
+        given = reference_input(args)
+        rows = sorted(
+            (given.set_name, "|".join(r["keyValues"]), r["data"])
+            for r in self._read("reference_imported", setName=given.set_name)
+        )
+        if given.key is not None:
+            rows = [r for r in rows if r[1].lower() == given.key.lower()]
+        cut, truncated = trim_rows(rows)
+        result = reference_envelope("get_reference", REFERENCE_COLUMNS, cut, truncated)
+        return Truncatable(result, truncated, len(cut))
 
     # ------------------------------------------------------------ check_policy
 
@@ -450,10 +489,16 @@ class NeoTools:
         return self._on_warehouse("query_metric", statement, ctx)
 
     def _on_warehouse(
-        self, name: str, statement: Callable[[], Statement], ctx: Context
+        self,
+        name: str,
+        statement: Callable[[], Statement],
+        ctx: Context,
+        *,
+        with_sql: bool = True,
     ) -> ToolResult:
         """Run the statement ``statement`` builds as the caller's principal and
-        return its rows after the result's leading keys."""
+        return its rows after the result's leading keys and, ``with_sql``, its
+        SQL. P7 leaves the SQL out, as D's envelope does [contract 3.9]."""
         started = time.perf_counter()
         meta = ToolMeta(platform=Platform.DATABRICKS)
         if self._warehouse is None:
@@ -461,6 +506,7 @@ class NeoTools:
             return ToolResult(result=None, meta=meta, error=error)
         errors: tuple[type[Exception], ...] = (
             ToolInputError,
+            ReferenceInputError,
             MetricInputError,
             Neo4jError,
             *self._warehouse.error_types,
@@ -472,8 +518,8 @@ class NeoTools:
             meta.latency_s = round(time.perf_counter() - started, 4)
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.latency_s = round(time.perf_counter() - started, 4)
+        head = head | ({"sql": sql} if with_sql else {})
         result = head | {
-            "sql": sql,
             "columns": out.columns,
             "rows": [dict(zip(out.columns, r, strict=True)) for r in out.rows],
             "row_count": len(out.rows),

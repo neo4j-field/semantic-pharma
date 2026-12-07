@@ -13,6 +13,7 @@ Nothing here touches Aura or any cloud resource.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
@@ -177,17 +178,17 @@ def test_load_statements_seek_the_key_index(
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
     tools = NeoTools(neo4j_graph)
     subs = tools.get_reference({"set_name": "approved_substitutes", "key": "LACRIVIA"})
-    assert subs.result == [
-        {
-            "brand": "LACRIVIA",
-            "substitute": "CYCLOSPORINE OS",
-            "condition": "unless constrained by the same supply issue",
-        }
-    ]
+    [row] = subs.result["rows"]
+    assert json.loads(row["row_json"]) == {
+        "brand": "LACRIVIA",
+        "substitute": "CYCLOSPORINE OS",
+        "condition": "unless constrained by the same supply issue",
+    }
     lead = tools.get_reference({"set_name": "lead_times", "key": "RM-221"})
-    assert [r.get("material_id") for r in lead.result] == ["RM-221"]
+    assert [r["key_value"] for r in lead.result["rows"]] == ["RM-221"]
+    # A warehouse set runs on the warehouse, which this graph-only tool lacks.
     market = tools.get_reference({"set_name": "market_definition", "key": "LACRIVIA"})
-    assert market.result["source"].endswith(".biz.mkt_def_driver")
+    assert market.error == "get_reference: a warehouse set runs as the run's principal"
     assert tools.get_reference({"set_name": "nope"}).error is not None
     lower = tools.get_reference({"set_name": "approved_substitutes", "key": "lacrivia"})
     assert lower.result == subs.result
