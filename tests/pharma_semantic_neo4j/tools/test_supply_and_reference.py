@@ -30,7 +30,7 @@ def test_get_reference_by_set_kind() -> None:
     graph = FakeGraph({"reference_imported": [_row("LACRIVIA", data=SUBSTITUTE)]})
     out = NeoTools(graph).get_reference({"set_name": "approved_substitutes"})
     assert ok(out) == {
-        "function": f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference",
+        "function": "get_reference",
         "columns": COLUMNS,
         "rows": [
             {
@@ -43,6 +43,7 @@ def test_get_reference_by_set_kind() -> None:
         "truncated": False,
     }
     assert out.meta.rows_returned == 1
+    assert DEFAULT_NAMES.semantic_catalog not in str(out.to_dict())
     assert graph.called("reference_imported") == [{"setName": "approved_substitutes"}]
 
     # A warehouse set runs on the warehouse as the run's principal.

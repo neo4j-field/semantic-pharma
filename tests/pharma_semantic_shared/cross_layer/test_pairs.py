@@ -22,6 +22,7 @@ from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.tool_contract import REFERENCE_SETS, to_n_terms
+from pharma_settings.resources import DEFAULT_NAMES
 
 from ...pharma_data.conftest import data_dir  # noqa: F401
 from .sides import (
@@ -168,6 +169,8 @@ def test_the_term_map_swaps_each_d_term_for_n_terms() -> None:
     expected = "describe_object reads a knowledge graph node, metrics and a "
     expected += "certified query, and certified queries read tables."
     assert to_n_terms(text) == expected
+    d_call = f"SELECT * FROM {DEFAULT_NAMES.semantic_catalog}.tools.get_reference(x)"
+    assert to_n_terms(d_call) == "SELECT * FROM get_reference(x)"
 
 
 @pytest.mark.parametrize(("question", "role", "focus"), CONTEXT_CALLS)

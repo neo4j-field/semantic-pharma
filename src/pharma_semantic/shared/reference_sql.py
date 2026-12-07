@@ -28,9 +28,6 @@ from pharma_settings.resources import DEFAULT_NAMES
 
 REFERENCE_COLUMNS = ("set_name", "key_value", "row_json")
 """The columns of every P7 result row, on both arms [contract 3.9]."""
-REFERENCE_FUNCTION = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
-"""P7's ``function`` on both arms: D's compiled function by its default name
-[contract 3.9, neo-layer-9 rule 26]."""
 N_SET_NAME = ":set_name"
 N_KEY = "CAST(:key AS STRING)"
 """N's set name and key expressions. The cast makes a ``None`` key a typed
@@ -392,7 +389,6 @@ __all__ = [
     "N_SET_NAME",
     "PRODUCT",
     "REFERENCE_COLUMNS",
-    "REFERENCE_FUNCTION",
     "JoinEdge",
     "ReferenceInput",
     "ReferenceInputError",

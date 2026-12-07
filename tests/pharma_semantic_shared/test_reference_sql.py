@@ -10,6 +10,7 @@ list and one envelope on both sides.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -33,7 +34,12 @@ from pharma_semantic.shared.reference_sql import (
     reference_input,
     row_json,
 )
-from pharma_semantic.shared.tool_contract import REFERENCE_SETS, ROW_LIMIT, ToolResult
+from pharma_semantic.shared.tool_contract import (
+    REFERENCE_SETS,
+    ROW_LIMIT,
+    ToolResult,
+    to_n_terms,
+)
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 from .cross_layer.sides import BranchExecutor
@@ -287,13 +293,29 @@ def test_both_sides_return_one_envelope(set_name: str) -> None:
     assert n_out["meta"].keys() == d_out["meta"].keys()
     assert n_out["result"].keys() == d_out["result"].keys() == ENVELOPE
     function = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
-    assert n_out["result"]["function"] == d_out["result"]["function"] == function
+    assert d_out["result"]["function"] == function
+    assert n_out["result"]["function"] == to_n_terms(function) == "get_reference"
     for out in (n_out, d_out):
         assert out["result"]["columns"] == COLUMNS
         assert out["result"]["rows"] == [
             {"set_name": set_name, "key_value": "RET", "row_json": text}
         ]
         assert out["meta"]["rows_returned"] == 1
+
+
+@pytest.mark.parametrize("key", [None, "RET"])
+@pytest.mark.parametrize("set_name", sorted(REFERENCE_SETS))
+def test_n_envelope_names_no_semantic_catalog(set_name: str, key: str | None) -> None:
+    """Rule 22 R1 [seq STOP on rule 26]: arm N is fenced from the semantic
+    catalog, so no ``pharma_semantic`` name reaches its envelope, ``meta.sql``
+    included. Its P7 ``function`` is D's after the term map."""
+    text = row_json({"code": "RET"})
+    graph = Graph([{"data": text, "keyValues": ["RET"], "ordinal": 1}])
+    runner = Runner(Rows(COLUMNS, [[set_name, "RET", text]]))
+    n_out = n_side({"set_name": set_name, "key": key}, runner, graph)
+    assert n_out.error is None, n_out.error
+    assert n_out.result["function"] == "get_reference"
+    assert DEFAULT_NAMES.semantic_catalog not in json.dumps(n_out.to_dict())
 
 
 def test_the_plan_holds_the_contract_sets(ctx: BuildContext) -> None:

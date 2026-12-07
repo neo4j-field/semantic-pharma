@@ -57,7 +57,6 @@ from pharma_semantic.shared.reference_sql import (
     N_KEY,
     N_SET_NAME,
     REFERENCE_COLUMNS,
-    REFERENCE_FUNCTION,
     JoinEdge,
     ReferenceInputError,
     join_edges,
@@ -124,7 +123,7 @@ def _reference_statement(args: Mapping[str, Any]) -> Statement:
     given = reference_input(args)
     ws = _warehouse_sets()[given.set_name]
     sql = reference_select([warehouse_set_sql(ws, _shared_edges(), N_SET_NAME, N_KEY)])
-    head = {"function": REFERENCE_FUNCTION}
+    head = {"function": "get_reference"}
     return head, ResourceNames.from_env().physical(sql), given.parameters()
 
 
@@ -352,9 +351,7 @@ class NeoTools:
         if given.key is not None:
             rows = [r for r in rows if r[1].lower() == given.key.lower()]
         cut, truncated = trim_rows(rows)
-        result = reference_envelope(
-            REFERENCE_FUNCTION, REFERENCE_COLUMNS, cut, truncated
-        )
+        result = reference_envelope("get_reference", REFERENCE_COLUMNS, cut, truncated)
         return Truncatable(result, truncated, len(cut))
 
     # ------------------------------------------------------------ check_policy
