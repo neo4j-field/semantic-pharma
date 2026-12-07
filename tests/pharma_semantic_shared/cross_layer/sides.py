@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -133,9 +133,11 @@ def warehouse_tables(sets: Sequence[WarehouseSet]) -> list[str]:
 @dataclass(frozen=True)
 class StoreRunner:
     """N's warehouse in the pair tests: N's statement on D's seeded store with
-    the parameters N bound, cut at the row limit as the warehouse cuts it."""
+    the parameters N bound, cut at the row limit as the warehouse cuts it.
+    ``ran`` keeps each statement in the order it ran [seq S1]."""
 
     store: duckdb.DuckDBPyConnection
+    ran: list[str] = field(default_factory=list)
 
     def execute(
         self,
@@ -146,6 +148,7 @@ class StoreRunner:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
+        self.ran.append(sql)
         return _run_cut(self.store, sql, parameters or {}, max_rows)
 
 
@@ -280,9 +283,10 @@ class DSide:
         return _function_body(self.compiled, name)
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The whole envelope of D's ``uc_get_reference`` handler, its call run
-        as the asked set's branch of the compiled function, in the function's
-        order. An imported set's branch reads ``reference_rows``. A warehouse
+        """The whole envelope of D's ``uc_get_reference`` handler as the model
+        sees it (review NIT 3), its call run as the asked set's branch of the
+        compiled function, in the function's order. An imported set's branch
+        reads ``reference_rows``. A warehouse
         set's branch reads the seeded warehouse tables [p7-seed rule 1]. Any
         other set, or a set whose branch is missing, raises (review R2-S1)."""
         body = _function_body(self.compiled, "get_reference")
@@ -298,7 +302,7 @@ class DSide:
         executor = BranchExecutor(self.store, sql, set_name, key)
         [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
         handler = tools.DatabricksTools(executor).mirrored(tool)
-        return handler({"set_name": set_name, "key": key}, Ctx()).to_dict()
+        return handler({"set_name": set_name, "key": key}, Ctx()).model_view()
 
 
 class PairGraph(PlanGraph):
@@ -471,3 +475,14 @@ class NSide:
         [neo-layer-9 rule 22 R2]."""
         args = {"set_name": set_name, "key": key}
         return self.tools.get_reference(args, Ctx()).model_view()
+
+    def reference_record(
+        self, set_name: str, key: str | None
+    ) -> tuple[Mapping[str, Any], list[str]]:
+        """N's ``get_reference`` audit record, ``to_dict``, with each statement
+        its warehouse ran, in order [seq S1]."""
+        assert self.store is not None, set_name
+        runner = StoreRunner(self.store)
+        neo = NeoTools(self.graph, warehouse=Warehouse(runner, (duckdb.Error,)))
+        args = {"set_name": set_name, "key": key}
+        return neo.get_reference(args, Ctx()).to_dict(), runner.ran
