@@ -1235,3 +1235,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Catalog check, option (c):** The path refuses unless `PHARMA_ENV_FILE` is the harness's `launch.LIVE_ENV_FILE`, and refuses the default catalog names.
   - **Grants:** The path runs only the semantic-catalog statements of `grants_pharma.sql`, plus today's Genie ref-table grants. No ref table gains direct read, because all arms share the role principals and D reaches those tables through owner-rights `tools` functions.
   - **Output:** The path captures each call's output and prints one status line per step.
+- **r5-inputs built, 2026-12-07:** op/b3-r5-inputs is at `8b93ecf1`, and CI run 47768071241 is green. Its diff is 479 lines, 79 over the 400 stop line. About 300 of those lines are tests. The driver accepts the overage unless the review finds padding.
+  - The values file `runs-local/r5-values.yaml` is git-ignored and byte-identical across two runs. Its sha256 is `83d8e63c…b6246`, recorded for pre-registration 3. The file holds 32 calls.
+  - Review is sent to the lane C reviewer. The review also checks Semgrep's f-string DuckDB identifiers in `scripts/b2/r5_calls.py`, and whether the manifest tie reaches the committed pin.
+  - **R5 item:** `trace_supply_exposure` with a NULL material returns 221 rows, over the 200-row limit. Its `example_path` and `via_material` also differ between two runs. The offline row-equality test covers only the generated P5 and P6 calls. R5's NULL-material check must compare row counts and the stable columns only, or set an order.
