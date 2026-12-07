@@ -1,39 +1,33 @@
 """Write the R5 equality calls, arms.md rule 10 [contract M2].
 
-Usage:
-  uv run python scripts/b2/r5_calls.py values runs-local/r5-values.yaml < /dev/null
-  uv run python scripts/b2/r5_calls.py calls runs-local/r5-values.yaml <out.yaml> \
-      < /dev/null
+Usage: uv run python scripts/b2/r5_calls.py values runs-local/r5-values.yaml
+       uv run python scripts/b2/r5_calls.py calls runs-local/r5-values.yaml OUT
 
-``values`` builds the seed-42 data set in a temporary folder, never data/, and
-picks each value by one fixed offline rule [r5-inputs rule 1, seq M1]. A P3
-filter's value is the first non-null value, in sort order, of its dimension
-over the metric's own source rows after its WHERE; a DATE_TRUNC month is its
-ISO date, the as-of date format. P5 is the first supplier_material pair, in
-sort order, whose certified query returns rows. P6 is the first non-FG
-material and FG material, in sort order, whose path query returns rows. The
-file records the data's manifest hash, which K's reference index pins [seq E1];
-the driver records the file's sha256 in pre-registration 3 [seq E2]. No arm
-reads the file.
-
-``calls`` reads the shared metric specs, the certified query inputs and the
-values file, and runs nothing live. For each ratified metric it writes one P3
-call with no dimension, one with the first declared dimension and one with one
-``=`` filter. The filter's column is the first dimension whose expression is
-not a raw column, such as a month, else the first dimension [seq, revision 3.4
+It reads the shared metric specs and the certified query inputs only, and runs
+nothing live. For each ratified metric it writes one P3 call with no
+dimension, one with the first declared dimension and one with one declared
+filter. The filter's column is the first dimension whose expression is not a
+raw column, such as a month, else the first dimension [seq, revision 3.4
 check]. It writes one call each for P5 and P6, with every certified input.
-R5 counts equal as the same rows or the same refusal on both sides [contract
-3.3]. P3's required ``role`` is left out: R5 runs each call under each
-principal and adds the principal's role. No call is written for G, which has
-genie_ask only, by the user's ruling of 2026-12-06.
+
+Each value comes from the values file [r5-inputs rule 1, seq M1], which
+``values`` writes from seed 42 generated in a temporary folder, never data/:
+a filter is ``=`` the first non-null value, sorted, of its column over the
+metric's rows after its WHERE, a DATE_TRUNC month as its ISO date; P5 and P6
+take the first sorted supplier_material pair and non-FG x FG material pair
+whose query returns rows. The file records the manifest hash K's reference
+index pins [seq E1]; no arm reads it. R5 counts equal as the same rows or the
+same refusal on both sides [contract 3.3]. P3's required
+``role`` is left out: R5 runs each call under each principal and adds the
+principal's role. No call is written for G, which has genie_ask only, by the
+user's ruling of 2026-12-06.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -51,14 +45,12 @@ from pharma_semantic.shared.manifest import load_manifest
 from pharma_semantic.shared.metric_specs import SharedMetricSpec, load_metric_specs
 from pharma_semantic.shared.tool_contract import TOOL_PAIRS
 
-SEED = 42
 CERTIFIED_PAIRS = ("P5", "P6")
 Value = str | int | float
 
 
 class R5Values(BaseModel):
-    """The values file: each P3 filter value by metric and column, and each
-    certified call's inputs by pair."""
+    """P3 filter values by metric and column; P5 and P6 inputs by pair."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     manifest_hash: str = Field(pattern="^[0-9a-f]{64}$")
@@ -105,7 +97,7 @@ def seeded(data_dir: Path) -> duckdb.DuckDBPyConnection:
     return con
 
 
-def _rows(con: duckdb.DuckDBPyConnection, sql: str, **params: object) -> list[Any]:
+def _rows(con: duckdb.DuckDBPyConnection, sql: str, **params: str) -> list[Any]:
     [duck] = sqlglot.transpile(sql, read="databricks", write="duckdb")
     return con.execute(duck, params).fetchall()
 
@@ -122,31 +114,26 @@ def _value(v: object) -> Value:
 
 
 def filter_value(con: duckdb.DuckDBPyConnection, spec: SharedMetricSpec) -> Value:
-    """The first non-null value of the filter column over the metric's rows."""
     expr = {d.name: d.expr for d in spec.dimensions}[filter_column(spec)]
     where = f" WHERE {spec.filter}" if spec.filter else ""
     sql = f"SELECT DISTINCT {expr} AS v FROM (\n{spec.source}\n) AS src{where}"
-    [duck] = sqlglot.transpile(sql, read="databricks", write="duckdb")
-    first = f"SELECT v FROM ({duck}) WHERE v IS NOT NULL ORDER BY v LIMIT 1"
-    [(v,)] = con.execute(first).fetchall()
-    return _value(v)
-
-
-def _first(con: duckdb.DuckDBPyConnection, sql: str) -> Iterator[str]:
-    yield from (r[0] for r in con.execute(f"{sql} ORDER BY 1").fetchall())
+    rows = _rows(con, f"SELECT v FROM ({sql}) WHERE v IS NOT NULL ORDER BY v")
+    return _value(rows[0][0])
 
 
 def certified_values(
     con: duckdb.DuckDBPyConnection, queries: Mapping[str, CertifiedQuery]
 ) -> dict[str, dict[str, str]]:
-    """P5 and P6 inputs whose certified query returns rows. None found raises."""
-    material = "SELECT material_id FROM supply_demo.dbo.material WHERE material_typ"
+    """The first sorted P5 and P6 inputs whose query returns rows."""
     links = "SELECT supplier_id, material_id FROM supply_demo.dbo.supplier_material"
-    p5 = con.execute(f"{links} ORDER BY 1, 2").fetchall()
-    fgs = list(_first(con, f"{material} = 'FG'"))
-    p6 = ((m, f) for m in _first(con, f"{material} <> 'FG'") for f in fgs)
+    typed = "SELECT material_id FROM supply_demo.dbo.material WHERE material_typ"
+    mats, fgs = (_rows(con, f"{typed} {op} 'FG' ORDER BY 1") for op in ("<>", "="))
+    tries = {
+        "P5": _rows(con, f"{links} ORDER BY 1, 2"),
+        "P6": ((m, f) for (m,) in mats for (f,) in fgs),
+    }
     out: dict[str, dict[str, str]] = {}
-    for pair, pairs in (("P5", iter(p5)), ("P6", p6)):
+    for pair, pairs in tries.items():
         query = queries[TOOL_PAIRS[pair].n_tool]
         given = (dict(zip(query.inputs, p, strict=True)) for p in pairs)
         out[pair] = next(g for g in given if _rows(con, query.text, **g))
@@ -154,20 +141,19 @@ def certified_values(
 
 
 def pick_values(data_dir: Path) -> R5Values:
-    """Rule 1 on one generated data set."""
     manifest = load_manifest(data_dir / "manifest.json")
     con = seeded(data_dir)
-    specs = load_metric_specs(manifest.as_of)
+    specs = load_metric_specs(manifest.as_of).values()
     filters = {
         s.name: {filter_column(s): filter_value(con, s)}
-        for s in specs.values()
+        for s in specs
         if s.status == "ratified" and s.dimensions
     }
     queries = {q.name: q for q in load_certified()}
-    raw = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
-    certified = certified_values(con, queries)
     return R5Values(
-        manifest_hash=raw["manifest_hash"], filters=filters, certified=certified
+        manifest_hash=manifest.manifest_hash,
+        filters=filters,
+        certified=certified_values(con, queries),
     )
 
 
@@ -221,24 +207,21 @@ def write(calls: Sequence[R5Call], out: Path) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = parser.add_subparsers(dest="step", required=True)
-    sub.add_parser("values").add_argument("out", type=Path)
-    calls_step = sub.add_parser("calls")
-    calls_step.add_argument("values", type=Path)
-    calls_step.add_argument("out", type=Path)
+    parser.add_argument("step", choices=("values", "calls"))
+    parser.add_argument("paths", type=Path, nargs="+", help="[VALUES] OUT")
     args = parser.parse_args(argv)
     if args.step == "values":
+        [values_out] = args.paths
         with tempfile.TemporaryDirectory() as tmp:
-            generate(SEED, Path(tmp))
-            write_values(pick_values(Path(tmp)), args.out)
-        print(f"R5 values written to {args.out}")
+            generate(42, Path(tmp))
+            write_values(pick_values(Path(tmp)), values_out)
         return 0
-    values = read_values(args.values)
+    values_file, out = args.paths
     # The calls read only names and dimensions, which no as-of date changes.
     specs = load_metric_specs(datetime.now(UTC).date().isoformat())
-    calls = r5_calls(specs, load_certified(), values)
-    write(calls, args.out)
-    print(f"{len(calls)} R5 calls written to {args.out}")
+    calls = r5_calls(specs, load_certified(), read_values(values_file))
+    write(calls, out)
+    print(f"{len(calls)} R5 calls written to {out}")
     return 0
 
 

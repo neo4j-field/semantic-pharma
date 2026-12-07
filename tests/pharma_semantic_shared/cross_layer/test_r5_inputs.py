@@ -1,6 +1,6 @@
 """r5-inputs rules 2 to 4: D's and N's handlers reach the same input on every
-generated R5 call [seq M3], P5 and P6 give the same rows over DuckDB [seq S1],
-and no arm reads the values file."""
+R5 call [seq M3], P5 and P6 give the same rows over DuckDB [seq S1], and no
+arm reads the values file."""
 
 from __future__ import annotations
 
@@ -34,10 +34,12 @@ Reached = dict[str, object] | tuple[str, list[str], list[Filter]]
 
 
 @dataclass
-class Recorder:
-    """D's executor and N's warehouse runner: keeps each statement and its
-    parameters, and returns no rows."""
+class Backend:
+    """A side's warehouse: keeps each statement and its parameters, and with a
+    store runs the statement, or D's compiled function ``body``, on it."""
 
+    store: duckdb.DuckDBPyConnection | None = None
+    body: str | None = None
     ran: list[tuple[str, dict[str, object]]] = field(default_factory=list)
 
     def execute(
@@ -50,20 +52,20 @@ class Recorder:
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
         self.ran.append((sql, dict(parameters or {})))
-        return Rows([], [])
+        if self.store is None:
+            return Rows([], [])
+        return _run_cut(self.store, self.body or sql, parameters or {}, max_rows)
 
 
 def _p3(sql: str, bound: Mapping[str, object], exprs: Mapping[str, str]) -> Reached:
-    """A P3 statement as its input: the metric, the dimensions and each filter's
-    dimension, op and bound value. A filter's expression maps back to the
-    dimension that declares it."""
+    """A P3 statement as its metric, dimensions and filters, each filter's
+    expression mapped back to the dimension that declares it."""
     tree = sqlglot.parse_one(sql, read="databricks")
     *dims, metric = (e.alias_or_name for e in tree.expressions)
     where = tree.args.get("where")
-    terms = list(where.find_all(*OPS)) if where else []
     filters: list[Filter] = [
         (exprs.get(t.this.sql(), t.this.name), OPS[type(t)], bound[p.name])
-        for t in terms
+        for t in (where.find_all(*OPS) if where else ())
         if isinstance(p := t.expression, exp.Placeholder)
     ]
     return metric, dims, filters
@@ -81,25 +83,14 @@ def _expected(call: Call) -> Reached:
     return given["metric"], given.get("dimensions", []), filters
 
 
-def _reached(call: Call, ran: Recorder, out: ToolResult) -> Reached:
-    """The normalised input one side's handler sent to its backend."""
+def _reached(call: Call, ran: Backend, out: ToolResult) -> Reached:
     assert out.error is None, (call.id, out.error)
     [(sql, bound)] = ran.ran
     if call.pair != "P3":
         return bound
-    spec = load_metric_specs("2000-01-01")[call.input["metric"]]
-    dims = spec.dimensions
+    dims = load_metric_specs("2000-01-01")[call.input["metric"]].dimensions
     exprs = {sqlglot.parse_one(d.expr, read="databricks").sql(): d.name for d in dims}
     return _p3(sql, bound, exprs)
-
-
-def _sides(call: Call, n_side: NSide) -> tuple[Reached, Reached]:
-    given = call.input | ({"role": ROLE} if call.pair == "P3" else {})
-    d_ran, n_ran = Recorder(), Recorder()
-    d_out = tools.DatabricksTools(d_ran).handlers()[call.d_tool](dict(given), Ctx())
-    neo = NeoTools(n_side.graph, warehouse=Warehouse(n_ran, ()))
-    n_out = neo.warehouse_registry()[call.n_tool](dict(given), Ctx())
-    return _reached(call, d_ran, d_out), _reached(call, n_ran, n_out)
 
 
 def _calls(picked: Values) -> list[Call]:
@@ -120,33 +111,18 @@ def test_d_and_n_reach_the_same_input_on_every_call(
     n_side: NSide,
 ) -> None:
     """seq M3: on recording fakes, each of the 32 calls reaches the same
-    normalised input on both sides, and it is the call's own input. An empty
-    and a missing optional P5 input are both a NULL on both sides."""
+    normalised input on both sides, the call's own. An empty and a missing
+    optional P5 input are both a NULL on both sides."""
     calls = _calls(values)
     assert len(calls) == 32 + 2
     for call in calls:
-        d, n = _sides(call, n_side)
-        assert d == n == _expected(call), call.id
-
-
-@dataclass(frozen=True)
-class Store:
-    """A side's warehouse on the store: N runs its statement, and D runs its
-    compiled function's ``body``, each with the parameters its handler bound."""
-
-    store: duckdb.DuckDBPyConnection
-    body: str | None = None
-
-    def execute(
-        self,
-        sql: str,
-        principal: object,
-        max_rows: int,
-        timeout_s: int,
-        *,
-        parameters: Mapping[str, object] | None = None,
-    ) -> Rows:
-        return _run_cut(self.store, self.body or sql, parameters or {}, max_rows)
+        given = call.input | ({"role": ROLE} if call.pair == "P3" else {})
+        d_ran, n_ran = Backend(), Backend()
+        d = tools.DatabricksTools(d_ran).handlers()[call.d_tool](dict(given), Ctx())
+        neo = NeoTools(n_side.graph, warehouse=Warehouse(n_ran, ()))
+        n = neo.warehouse_registry()[call.n_tool](dict(given), Ctx())
+        reached = _reached(call, d_ran, d), _reached(call, n_ran, n)
+        assert reached[0] == reached[1] == _expected(call), call.id
 
 
 def test_p5_p6_rows_are_equal_over_duckdb(
@@ -165,8 +141,8 @@ def test_p5_p6_rows_are_equal_over_duckdb(
     for call in generated:
         body = _function_body(compiled, call.n_tool)
         [tool] = [t for t in tools.MIRRORED if t.tool == call.d_tool]
-        d = tools.DatabricksTools(Store(store, body)).mirrored(tool)
-        neo = NeoTools(n_side.graph, warehouse=Warehouse(Store(store), ()))
+        d = tools.DatabricksTools(Backend(store, body)).mirrored(tool)
+        neo = NeoTools(n_side.graph, warehouse=Warehouse(Backend(store), ()))
         n = neo.warehouse_registry()[call.n_tool]
         d_out, n_out = d(dict(call.input), Ctx()), n(dict(call.input), Ctx())
         assert d_out.error is None, (call.id, d_out.error)
