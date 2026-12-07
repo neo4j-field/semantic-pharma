@@ -163,6 +163,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 **R5, smoke**
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
+- [ ] The short-name probe runs under one principal. Each arm's `run_sql`, on W, K, N and D, runs `SELECT * FROM tools.context_store()`, the bare `context_store()`, and the same two forms for `join_paths`. Each must return an error and no rows. Any rows count as a Decision 9 tool error, and the guard change lands before any scored run [seq, dbx-layer-9b stop].
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
 - [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
 - [ ] At least one P3 equality call filters on a dimension whose declared expression is not a raw column, such as a quarter [seq, revision 3.4 check].

@@ -963,3 +963,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Ruling, option (b):** The bare case is dropped. `sql_backends.py` pins every session's default catalog to `pharma_demo`, and the guard lets through only one SELECT or WITH ... SELECT, so no `USE CATALOG` can run. So a bare or two-part name resolves under `pharma_demo` and cannot reach the layer. Rule 4 is amended to the fully qualified and backticked cases.
   - **Later:** Teaching `sql_guard.py` to catch the bare and two-part tools names would be belt and braces. It is not needed for validity, given the pin.
   - **Arm T:** T's `run_sql` is not fenced, so T could call the function fully qualified. T leaves B3 in `arms-wire`, where `arms.yaml` defines only W, K, D, N and G. So no fix goes in here. Lane E's report confirms T is gone.
+- **seq on the dbx-layer-9b stop:** seq agreed that the pin is enough. It checked three things:
+  - every arm's `run_sql` shares one pinned backend;
+  - the data catalog has no `tools` schema;
+  - the fence's full-name match is case-insensitive and word-bounded.
+  seq added a live R5 probe: the short names of `context_store` and `join_paths` must return an error and no rows on W, K, N and D. That line is in the R5 checklist. The Later item for the `sql_guard.py` short-name check names this probe as the reason it can wait.
