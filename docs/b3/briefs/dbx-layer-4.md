@@ -9,6 +9,8 @@ These are the `dbx-layer-3` items that were not built.
 1. **P2 tags and constraints:** This is `dbx-layer-3` item 2. D's P2 takes its tags and constraints from `tags_and_constraints` with the exact knowledge name, and no longer reads them live from information_schema. `object` and each FK's `references` are D's UC names through `uc_table`, per "Lane C round 4 review" in `docs/b3/steps.md`. A UC object that is not a knowledge table or metric gets empty tags and constraints. The tool keeps the name `uc_describe`. Lane E renames it.
 2. **P2 names usable:** This is `dbx-layer-3` item 4.
 3. **Non-finite numbers:** This is `dbx-layer-3` item 5.
+4. **A second as_of date [dbx-layer-3 review NIT 2]:** A test shows the specs load at 2025-12-31, with that date in place and no `${AS_OF}` left.
+5. **Stale test name [dbx-layer-3 review NIT 3]:** Rename `test_the_loaded_measure_and_filter_are_d_s_compiled_ones` to say what it checks now, and add a test for the "metric has no shared spec" error.
 
 The table status key, `dbx-layer-3` item 3, is a P1 knowledge key. It moves to the branch that builds P1.
 

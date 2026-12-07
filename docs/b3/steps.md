@@ -850,3 +850,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **p1-decisions NIT 1, the prefix case:** All 11 knowledge prefixes are upper case today, so this has no effect yet. It goes on the Later list.
   - **p1-decisions NIT 2, the private `_words` import, and NIT 3, the lowercase-id test:** Both go on the Later list.
   - lane C builds `neo-layer-5` next. lane B's P1 branch calls `related_decisions` from b3.
+- **Lane B round 3 merged:** b3 `eae2178b` merges `op/b3-dbx-layer-3` at `cbc8e31d`. The review at `7a2dfd65…` says AGREE, with 3 NIT. D compiles only from the shared specs, the committed compile is unchanged, and tests come first. 357 related tests pass, and full mypy is clean on 399 files. Rulings:
+  - **NIT 1, stale ignores:** The ignores in `pyproject.toml` for D's `metric_specs.py` and `metric_views.py` go on the Later list.
+  - **NIT 2 and NIT 3:** Both go to `dbx-layer-4` as items 4 and 5.
+- **D's P3 description:** The addendum to the `dbx-layer-2` review is at `6e544c19…`. Its check:
+  - **N has no `query_metric` description:** N does not have one yet, so lane E writes the pair in `tool_contract.py` from the addendum's mapped text.
+  - **D1:** Lane E drops "from its metric view".
+  - **D2:** Lane E adds "Each value is a string or a number, and is passed as a string parameter."
+  - **D3:** Lane E adds that the metric is the last column and that a repeated dimension counts once.
+  - **Pass:** The term map and the banned words pass.
