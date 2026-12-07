@@ -8,6 +8,8 @@ Branch `op/b3-neo-layer-5`, built by lane C's builder from b3 once `op/b3-neo-la
 2. **Whole-plan name check [lane C round 4 review NIT 1]:** An offline test checks that every Table node name and every Metric node name in the plan is accepted by `tags_and_constraints`.
 3. **Non-finite numbers [lane B round 2 review N1]:** P3's filter value model rejects inf and NaN with `allow_inf_nan=False`. A test shows that each one runs no SQL.
 4. **Empty filter column [lane B round 2 review N2]:** P3's filter column has `min_length=1`, so the empty-column error text matches D's.
+5. **status_listed stays internal [neo-layer-4 recheck NIT 4]:** A test shows that no served table carries `status_listed`.
+6. **Docker case for the status column [neo-layer-4 recheck NIT 5]:** A Docker test in `test_integration_docker.py` loads the graph and checks that `table_status` keys come back for listed tables. It runs in CI only.
 
 ## Paths
 
