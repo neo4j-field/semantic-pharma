@@ -13,20 +13,25 @@ from pharma_eval.agent import arm_adapters
 from pharma_eval.agent.registry import ToolContext
 from pharma_semantic.shared.tool_contract import ToolResult
 
-BENCH = {"PHARMA_DBX_DATA_CATALOG": "b3_data", "PHARMA_DBX_FOREIGN_CATALOG": "b3_sd"}
+BENCH = {
+    "PHARMA_DBX_DATA_CATALOG": "b3_data",
+    "PHARMA_DBX_FOREIGN_CATALOG": "b3_sd",
+    "PHARMA_DBX_SEMANTIC_CATALOG": "b3_sem",  # review N2: P2 object
+}
+DEFAULTS = ("pharma_demo", "supply_demo", "pharma_semantic")
 CALLS: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
     "join_path": ({"from": "{d}.biz.claims", "to": "{f}.erp.supplier"}, ("from", "to")),
-    "describe_object": ({"object": "{d}.biz.claims"}, ("object",)),
+    "describe_object": ({"object": "{s}.metrics.claims"}, ("object",)),
     "check_policy": ({"tables": ["{d}.biz.claims"], "role": "R"}, ("tables",)),
 }
 
 
-def _fill(value: Any, d: str, f: str) -> Any:  # noqa: ANN401
+def _fill(value: Any, d: str, f: str, s: str) -> Any:  # noqa: ANN401
     if isinstance(value, dict):
-        return {k: _fill(v, d, f) for k, v in value.items()}
+        return {k: _fill(v, d, f, s) for k, v in value.items()}
     if isinstance(value, list):
-        return [_fill(v, d, f) for v in value]
-    return value.format(d=d, f=f) if isinstance(value, str) else value
+        return [_fill(v, d, f, s) for v in value]
+    return value.format(d=d, f=f, s=s) if isinstance(value, str) else value
 
 
 @pytest.mark.parametrize("bench", [True, False], ids=["bench", "defaults"])
@@ -47,7 +52,7 @@ def test_n_name_inputs_reach_the_graph_as_logical_names(
 
     monkeypatch.setattr(arm_adapters, "_neo_tools", {name: record})
     template, keys = CALLS[name]
-    physical = BENCH.values() if bench else ("pharma_demo", "supply_demo")
+    physical = BENCH.values() if bench else DEFAULTS
     arm_adapters.neo_tool(name)(_fill(template, *physical), ctx)
-    logical = _fill(template, "pharma_demo", "supply_demo")
+    logical = _fill(template, *DEFAULTS)
     assert [{k: seen[0][k] for k in keys}] == [{k: logical[k] for k in keys}]
