@@ -823,3 +823,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **NIT 5:** No action.
   - **NIT 6:** This is already queued in `neo-layer-4` as the Docker check.
 - **`ratified_by` agreed:** seq agreed. The next contract revision adds `ratified_by` to the field list of revision 3.5. The entry's field list is closed beyond that, so metric_links' `measures` stays out unless seq checks it first.
+- **Lane B round 2 stop:** `op/b3-dbx-layer-2` is pushed at `36146098`, with 400 changed lines. It builds P3, the first review's R1 and R2, and the p2-shared recheck NIT. CI passed all 5 test shards and failed only the two waived checks. Lane B built P3 before P2 because P2's JSON shape was not yet set, and it is set now. The rest is split into `dbx-layer-3`, which holds the shared specs switch, P2 in N's shape and the table status key, and `dbx-layer-4`, which holds P1 and the remaining items. The lane B reviewer is reviewing round 2.
+- **Lane B findings:** These go on the Later list.
+  - `ci_wait.py` exits 5 without waiting when a waived check leaves `.fast-checks.txt` NOT CLEAN. Lane B watched CI with `gh run watch --interval 60` instead.
+  - The guard refused a python3 heredoc edit and a piped `git merge-base` command. Neither was retried.
+  - One test file was edited with a python3 heredoc. The result is committed and correct.
+  - The unpushed local branch `op/b3-dbx-layer-2-r1-p2` holds old round 1 work, and it is deleted at stage end.
+  - The 5 `join_paths` parity failures seen in lane B's worktree do not occur on b3. The b3 tip passes all 7 cases.
