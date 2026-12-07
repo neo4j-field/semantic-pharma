@@ -1125,3 +1125,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The DuckDB seeding of the five warehouse P7 sets was never `arms-wire`'s. Cross-layer rule 13 gives it to its own follow-up branch, `p7-seed`, which starts now from b3 in parallel.
   - The builder edited `eval/grader/scrub.yaml` and `tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py`, outside its paths block. Both follow from the rule 11 rename, so they are accepted and the paths block gains them.
 
+- **`arms-wire` pushed at `f613cb89`:** 680 lines against b3. The lane E reviewer is reviewing it.
+- **`arms-wire-2` built at `84391518`:** 352 lines against `arms-wire`, in 5 files, all inside its paths block. It holds rules 1 to 5.
+  - The local scope fence fails on 15 files. They are all `arms-wire`'s, because the fence measures against b3, and `arms-wire` is not merged yet.
+  - Driver ruling: the builder pushes. CI's Checks job may show the same fence failure until `arms-wire` merges and b3 is merged into this branch.
+  - Open for R3: the R5 generator writes empty strings for P5 and P6 inputs and filter values. The brief gave it no data values, and real ids need a source. seq and the driver settle this at R3, before R5.
+  - Open for R3: no offline test runs N's handler and D's side on the same P3, P5 or P6 call. The equality is only shown through the shared spec and the stored SQL.
