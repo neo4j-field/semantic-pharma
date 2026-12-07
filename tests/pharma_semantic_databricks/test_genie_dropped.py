@@ -131,3 +131,14 @@ def test_the_committed_report_lists_what_the_committed_space_drops(
     assert len(listed) == len(genie.dropped_items(ctx.kb, build)) > 0
     markdown = (COMMITTED / "compile_report.md").read_text()
     assert f"{len(listed)} shared items are not in the space" in markdown
+
+
+def test_a_report_under_other_names_lists_what_the_logical_space_drops(
+    ctx: BuildContext, build: genie.GenieBuild, tmp_path: Path
+) -> None:
+    """The physical space would drop more under other names, because the item
+    keys keep the default catalog names [dbx-layer-10 review NIT 1]."""
+    _compile(ctx, tmp_path, BENCH)
+    report = json.loads((tmp_path / "compile_report.json").read_text())
+    assert len(report["genie"]["dropped_items"]) == 33
+    assert len(genie.dropped_items(ctx.kb, build)) == 33
