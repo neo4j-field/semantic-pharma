@@ -57,14 +57,20 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # that changes a layer updates its pin. ARM_N_LAYER: B3 lane C's P2, P4, P5 and
 # P6 statements in semantic/neo4j/tools.cypher, round 2's P2 facts and P3, then
 # round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
-# table status_listed (round 3 review NIT 2).
+# table status_listed (round 3 review NIT 2). Per docs/b3/briefs/n-pin-certified.md,
+# ARM_N_LAYER also covers the certified SQL that pharma-neo build loads, each file
+# framed as its repo path, a zero byte, its bytes and a zero byte.
 ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
-ARM_N_LAYER = "d70745e450cdc0d83a68353f9f1f474e533210186e89bb5d42efdd9f2f9ba612"
+ARM_N_LAYER = "3a57abbc0a700b77fc694edadfcd9647ec1044c9b344612921de28414e2ba1b4"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
     assert snapshot_dir(root / "semantic/databricks")["layer_snapshot"] == ARM_D_LAYER
     digest = hashlib.sha256()
-    for path in sorted((root / "semantic/neo4j").glob("*.cypher")):
-        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    paths = [*root.glob("semantic/neo4j/*.cypher")]
+    paths += root.glob("semantic/shared/certified/*.sql")
+    for rel in sorted(p.relative_to(root).as_posix() for p in paths):
+        data = (root / rel).read_bytes()
+        assert b"\0" not in data, rel
+        digest.update(rel.encode() + b"\0" + data + b"\0")
     assert digest.hexdigest() == ARM_N_LAYER
