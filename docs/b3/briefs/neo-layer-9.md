@@ -71,3 +71,18 @@ Stop and report if the diff passes 700 changed lines. Moved lines count, so repo
     - `BranchExecutor` runs the branch with the parameters it receives, not with its own copies.
 
     Change nothing else in `sides.py`.
+
+## Lane C review, 2026-12-06
+
+The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review file's sha256 is `b338a3b5…`. MUST 1, the arm N layer pin, is already fixed by rule 20 at `903f3121`.
+
+22. **No join in N's stamp [review MUST 2]:** For a warehouse reference set, N's `meta.sql` stamp shows D's call shape, `get_reference(...)`, not the warehouse SELECT. The model must never see the join, through `result` or through `meta`.
+    - The change is N's alone. Do not change `loop.py`, the shared contract, or the stamps that N's other tools make.
+    - A test runs a warehouse set, such as `ndc_crosswalk`, through N's handler. It asserts that the whole `to_dict()` content holds no `JOIN` and no table name of the set's source. It also asserts that the stamp's statement has the same form as D's stamp for the same call.
+    - The real statement is not recorded in the envelope. It can be rebuilt from the committed compile, the set name and the key.
+23. **Test gaps [review SHOULD 1, SHOULD 2, NIT 1]:**
+    - Rule 4: a test on N's imported sets that kills the reviewer's mutants N4 (cut before the key filter) and N10 (sort on `row_json` before the key).
+    - Rule 18: a test with a row that is not ASCII, which kills mutant R1, the old ASCII-escaping serializer.
+    - `reference_input`: tests for a key that is not a string and for an empty `set_name` (mutants S4 and S10).
+24. **Later [review NITs 2 to 4]:** The dead `reference_sets` Cypher statement is already on the Later list. Rule 9's commit order and the `sql_str` backslash test (S13, older than this branch) go to Later. The N graph needs a reload before any live step, because of `ensure_ascii=False`. That is an R3 item.
+

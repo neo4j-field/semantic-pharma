@@ -1060,3 +1060,14 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The caller-function list closes seq's C1, and the P2 output is agreed.
   - **MUST M1:** This is rule 14. Before R3, the pair case also checks N's column types against `tables.json` for all 43 tables, from the committed manifest, so both sides are pinned to one source.
   - arms-wire rule 11 now changes both the P2 name and the P2 text to contract 3.8, in one change.
+- **Lane E merged** into b3 as `1150d129`, from `e9e3c798`, which carries cross-layer rule 19.
+  - The merge is 6 files, +1039 and −9.
+  - CI run 47750176044 was green apart from the waived line budgets and test ratio.
+  - Locally: cross_layer plus test_tools.py, 70 passed and 13 xfailed. mypy is clean on 410 files.
+  - `dbx-layer-11` and `neo-layer-9` may now merge b3 and do rule 14 and rule 21.
+- **Lane C review of `neo-layer-9` at `20b08e3b`:** FINDINGS, with MUST 2, SHOULD 2 and NIT 4. The review file's sha256 is `b338a3b5…`.
+  - MUST 1 (the layer pin) was already fixed by rule 20.
+  - **MUST 2:** The warehouse SELECT reaches the model through `meta.sql`. The driver ruled for option (b), N only, as rule 22. It keeps every other arm's model content as it is, and matches rule 17's "N only" wording.
+  - SHOULD 1 and 2 and NIT 1 are rule 23. NITs 2 to 4 are rule 24.
+  - The builder's `CAST(:key AS STRING)` departure from rule 12's literal text is recorded, and it was already in rule 12's text.
+  - The reviewer covered `20b08e3b`. `9dda8c47`, `903f3121` and the fix round go to a recheck.
