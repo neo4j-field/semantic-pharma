@@ -47,15 +47,12 @@ B2_ARM_PINS = {
         "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
         "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
     ),
-    Arm.DATABRICKS: (
-        "3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb",
-        "3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437",
-    ),
-    Arm.NEO4J: (
-        "d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f",
-        "cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7",
-    ),
 }
+# Contract 3.9 drops D and N from the pins: B3 changes their served text. B2's
+# hashes were D (3d9e302e4d927badd0568d0320c960222bfe90ac8718a9914614337b743c37fb,
+# 3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437) and N
+# (d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f,
+# cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7).
 
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"

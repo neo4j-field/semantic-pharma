@@ -7,7 +7,6 @@ tests/pharma_semantic_databricks/test_purpose_agreement.py.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -259,11 +258,9 @@ def _fields(value: object, path: str = "") -> set[str]:
 
 
 def _strings(value: object) -> list[str]:
-    """Every string in ``value``, keys included, and those inside a JSON text."""
+    """Every string in ``value``, keys included. ``row_json`` stays text, never
+    decoded [cross-layer rule 15]."""
     if isinstance(value, str):
-        if value.startswith(("{", "[")):
-            with contextlib.suppress(json.JSONDecodeError):
-                return [value, *_strings(json.loads(value))]
         return [value]
     if isinstance(value, Mapping):
         return [s for k, v in value.items() for s in (str(k), *_strings(v))]
