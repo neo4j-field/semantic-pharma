@@ -85,3 +85,9 @@ def test_neo_graph_configures_n_inside_the_block_and_clears_it_after(
     after = get_context(args, ctx)
     assert graph.reads and UNWIRED[0] not in (inside.error or "")
     assert after.error == f"get_context: {UNWIRED[0]}"
+
+
+def test_the_dry_run_graph_refuses_a_write() -> None:
+    """Review N1: the dry run graph is read-only, as its docstring says."""
+    with pytest.raises(NotImplementedError, match="read-only"):
+        DryRunGraph().write("CREATE (:Probe)")
