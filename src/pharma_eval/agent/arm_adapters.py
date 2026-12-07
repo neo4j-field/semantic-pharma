@@ -205,8 +205,16 @@ def neo_graph(
             raise ConfigError(
                 f"could not connect to Neo4j at {settings.uri}: {exc}"
             ) from exc
-        configure_neo(graph, as_of, warehouse)
-        try:
-            yield graph
-        finally:
-            configure_neo(None)
+        yield stack.enter_context(neo_configured(graph, as_of, warehouse))
+
+
+@contextmanager
+def neo_configured(
+    graph: Graph, as_of: date | None, warehouse: Warehouse | None
+) -> Iterator[Graph]:
+    """Configure the arm N tools on graph until the block exits [dry-run-n rule 1]."""
+    configure_neo(graph, as_of, warehouse)
+    try:
+        yield graph
+    finally:
+        configure_neo(None)

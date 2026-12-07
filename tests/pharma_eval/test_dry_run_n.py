@@ -51,11 +51,11 @@ def test_dry_run_n_reaches_a_fake_graph_and_the_fake_warehouse(
     [record] = read_runs(tmp_path / "runs.jsonl")
     calls = json.loads((tmp_path / record.transcript_path).read_text())["tool_calls"]
     n_calls = [c for c in calls if c["name"] not in DryRunLLM.BASE]
-    errors = [c["envelope"]["error"] or "" for c in n_calls]
+    errors = [c["envelope"].get("error") or "" for c in n_calls]
     assert n_calls and [e for e in errors if any(u in e for u in UNWIRED)] == []
     [(graph, warehouse)] = configured
     assert warehouse is not None and graph.reads
     reference = [c for c in n_calls if c["input"].get("set_name") == WAREHOUSE_SET]
-    assert [c["envelope"]["error"] for c in reference] == [None]
+    assert [c["envelope"].get("error") for c in reference] == [None]
     [backend] = backends
     assert {"set_name": WAREHOUSE_SET, "key": None} in backend.parameters
