@@ -81,6 +81,7 @@ from pharma_semantic.shared.tool_contract import (
     INPUT_WHITESPACE,
     ROW_LIMIT,
     TIMEOUT_S,
+    TOOL_PAIRS,
     Platform,
     StatementStamp,
     ToolMeta,
@@ -192,13 +193,16 @@ _UC_GET_CONTEXT_PARAMS = (
 )
 """Contract P1 inputs, N's ``get_context`` inputs. The handler checks them, as
 tool_contract.py still holds the old schema (dbx-layer-9)."""
-TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED), UC_GET_CONTEXT)
 UC_JOIN_PATH = "uc_join_path"
-_UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
-"""Contract P4 inputs. Lane E puts the schema in tool_contract.py and arms.yaml,
-then the tool joins ``TOOL_NAMES`` and ``handlers``."""
+_UC_JOIN_PATH_PARAMS = _params(TOOL_PAIRS["P4"].d.input_schema)
 UC_QUERY_METRIC = "uc_query_metric"
-"""Contract P3. It joins ``TOOL_NAMES`` and ``handlers`` as ``uc_join_path`` does."""
+TOOL_NAMES = (
+    UC_DESCRIBE,
+    *(t.tool for t in MIRRORED),
+    UC_GET_CONTEXT,
+    UC_QUERY_METRIC,
+    UC_JOIN_PATH,
+)
 
 
 def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
@@ -1107,6 +1111,8 @@ class DatabricksTools:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
         out.update({t.tool: self.mirrored(t) for t in MIRRORED})
         out[UC_GET_CONTEXT] = self.uc_get_context
+        out[UC_QUERY_METRIC] = self.uc_query_metric
+        out[UC_JOIN_PATH] = self.uc_join_path
         return out
 
 

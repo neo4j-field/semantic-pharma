@@ -40,7 +40,7 @@ from pharma_semantic.shared.tool_contract import (
     ARM_N_TOOLS,
     ROW_LIMIT,
     TIMEOUT_S,
-    TUNED_D_TOOLS,
+    TOOL_PAIRS,
     Platform,
 )
 from pharma_settings.resources import DEFAULT_NAMES
@@ -222,10 +222,38 @@ def _arm_d_tools(arm: str = "D") -> dict[str, str | None]:
     return {t["name"]: t.get("mirrors") for t in arms if t["name"] != "genie_ask"}
 
 
+def test_tool_names_are_the_contract_pairs() -> None:
+    """arms-wire rule 6: every pair's D tool, P3 and P4 included, has a handler."""
+    pairs = [p.d_tool for p in TOOL_PAIRS.values()]
+    handlers = tools.DatabricksTools(FakeExecutor()).handlers()
+    assert sorted(tools.TOOL_NAMES) == sorted(handlers)
+    assert sorted(tools.TOOL_NAMES) == sorted(pairs)
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input", "error"),
+    [
+        ("uc_join_path", {"from": "a"}, "to is required"),
+        ("uc_join_path", {"from": "a", "to": "b", "x": 1}, "unknown input fields: x"),
+        ("uc_query_metric", {"metric": "m"}, "role"),
+    ],
+)
+def test_p3_and_p4_handlers_check_the_contract_inputs(
+    name: str, tool_input: dict[str, Any], error: str
+) -> None:
+    """arms-wire rule 6: tool_handler serves P3 and P4, and an input error runs
+    nothing."""
+    executor = FakeExecutor()
+    tools.configure(executor, (FakeError,))
+    try:
+        out = tools.tool_handler(name)(tool_input, Ctx())
+    finally:
+        tools._configured = None
+    assert error in str(out.error)
+    assert executor.calls == []
+
+
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
-    base = _arm_d_tools()
-    assert set(tools.TOOL_NAMES) == {*base, *TUNED_D_TOOLS}
-    assert list(_arm_d_tools("T")) == [*base, "uc_get_context"]
     for tool in tools.MIRRORED:
         mirrors = _arm_d_tools()[tool.tool]
         assert mirrors == (tool.function if tool.function in ARM_N_TOOLS else None)
