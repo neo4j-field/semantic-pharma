@@ -255,12 +255,15 @@ def certified_call_sql(tool: MirroredTool) -> str:
 
 
 class _MetricModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, allow_inf_nan=False
+    )
 
 
 class MetricFilter(_MetricModel):
     """Revision 3.3, "P3 filter ops": one filter on a declared dimension. A
-    boolean is not a number here, as in JSON."""
+    boolean is not a number here, as in JSON. Lane B round 2 review N1: inf
+    and NaN are no value."""
 
     column: str = Field(min_length=1)
     op: Literal["=", "!=", "<", "<=", ">", ">="]
