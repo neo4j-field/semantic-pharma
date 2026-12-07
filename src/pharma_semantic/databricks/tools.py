@@ -5,7 +5,8 @@ Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
 ``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
 ``SELECT`` for the layer's table docs. ``uc_get_context`` (contract P1) reads D's
-ref and memory tables in one ``SELECT`` and shapes them as N's ``get_context``.
+ref and memory tables through the compiled ``context_store`` function in one
+``SELECT`` and shapes them as N's ``get_context``.
 ``uc_join_path`` (contract P4) reads the approved join paths from the compiled
 ``join_paths`` function and applies the join path rule in Python.
 ``uc_query_metric`` (contract P3) runs ``MEASURE()`` over a ratified metric's
@@ -34,13 +35,12 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_semantic.databricks.common import (
+    CONTEXT_STORE,
+    CONTEXT_STORE_FUNCTION,
     JOIN_PATHS_FUNCTION,
-    MEMORY_SCHEMA,
     METRICS_SCHEMA,
-    REF_SCHEMA,
     TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
-    ident,
     sql_str,
     uc_table,
 )
@@ -446,34 +446,6 @@ def docs_sql(obj: str) -> str:
     )
 
 
-CONTEXT_STORE: dict[str, str] = {
-    f"{REF_SCHEMA}.catalog_tables": "table platform description comment "
-    "status_listed columns",
-    f"{REF_SCHEMA}.table_status": "source_table status replaced_by reason",
-    f"{REF_SCHEMA}.policies": "id name effect text source_agreement alternative "
-    "purposes applies_to_roles permits_roles tables columns table_status",
-    f"{REF_SCHEMA}.certified_queries": "name description inputs text tables",
-    f"{REF_SCHEMA}.platforms": "name namespace_prefix schemas description "
-    "federated_namespace",
-    f"{REF_SCHEMA}.semantic_models": "name instructions metrics",
-    f"{REF_SCHEMA}.metric_links": "name measures ratified_by status computed_from "
-    "variant_of",
-    f"{REF_SCHEMA}.business_rules": "id name owner concepts text",
-    f"{REF_SCHEMA}.standards": "key name uri",
-    f"{REF_SCHEMA}.concepts": "id name area definition aligned_with maps_to "
-    "synonyms id_prefixes",
-    f"{REF_SCHEMA}.concept_relationships": "source type target",
-    f"{REF_SCHEMA}.data_products": "id name owner status description tables realizes",
-    f"{REF_SCHEMA}.reports": "name owner description reads metrics",
-    f"{REF_SCHEMA}.teams": "name description",
-    f"{REF_SCHEMA}.roles": "role team description",
-    f"{REF_SCHEMA}.join_paths": "name from_concept to_concept platforms description "
-    "steps transform max_depth",
-    f"{MEMORY_SCHEMA}.prior_decisions": "id question answer role when artifacts_used "
-    "sql",
-}
-"""The store tables P1 reads, each with the columns it reads (dbx-layer-7 rule 2)."""
-
 Store = dict[str, list[dict[str, Any]]]
 """Each ``CONTEXT_STORE`` table's rows, by bare table name."""
 
@@ -483,18 +455,10 @@ class ContextStoreError(LookupError):
 
 
 def context_sql() -> str:
-    """One ``SELECT`` with one row per ``CONTEXT_STORE`` table: its name and its
-    rows as one JSON array, so the row limit cannot cut a table short."""
-    names = ResourceNames.from_env()
-    selects = []
-    for table, columns in CONTEXT_STORE.items():
-        fields = ", ".join(f"{sql_str(c)}, {ident(c)}" for c in columns.split())
-        selects.append(
-            f"SELECT {sql_str(table.rpartition('.')[2])} AS name, "
-            f"to_json(collect_list(named_struct({fields}))) AS body "
-            f"FROM {names.physical(table)}"
-        )
-    return "\nUNION ALL ".join(selects)
+    """P1's one ``SELECT``, over the compiled store function, which reads the
+    store with its owner's rights (dbx-layer-9 review MUST 3)."""
+    function = ResourceNames.from_env().physical(CONTEXT_STORE_FUNCTION)
+    return f"SELECT name, body FROM {function}()"
 
 
 def context_store(out: QueryRows) -> Store:
