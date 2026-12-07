@@ -1,11 +1,9 @@
-"""dry-run-n rules 1 to 3: the dry run wires arm N as open_runner does, with a
-fake graph and the run's warehouse over its fake SQL backend, and stays offline."""
+"""dry-run-n rules 1 to 4: the dry run wires arm N as open_runner does, offline."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -30,8 +28,7 @@ def _live(*args: object, **kwargs: object) -> NoReturn:
 def test_dry_run_n_reaches_a_fake_graph_and_the_fake_warehouse(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rule 2 [seq E1]: at least one N graph read and one N warehouse call, which
-    the fake SQL backend logs. Rule 3: no Neo4j driver, no Databricks backend."""
+    """Rules 2 [seq E1], 3: N reads the graph and the fake warehouse, all offline."""
     backends: list[FakeSqlBackend] = []
     configured: list[tuple[Any, Any]] = []
     real_configure = arm_adapters.configure_neo
@@ -68,26 +65,15 @@ def test_dry_run_n_reaches_a_fake_graph_and_the_fake_warehouse(
 def test_neo_graph_configures_n_inside_the_block_and_clears_it_after(
     ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review S1, rule 4: the real neo_graph, on an offline graph, configures N
-    through neo_configured and clears it when the block exits."""
+    """Review S1, N1: neo_graph wires N then clears it; DryRunGraph is read-only."""
     graph = DryRunGraph()
-
-    @contextmanager
-    def connect(settings: Neo4jSettings) -> Iterator[DryRunGraph]:
-        yield graph
-
-    monkeypatch.setattr(arm_adapters, "connect_graph", connect)
-    settings = Neo4jSettings("neo4j://offline", "user", "unused")
+    monkeypatch.setattr(arm_adapters, "connect_graph", lambda _: nullcontext(graph))
     get_context = arm_adapters.neo_tool("get_context")
     args = {"question": "dry-run", "role": "dry-run"}
-    with arm_adapters.neo_graph(settings):
+    with arm_adapters.neo_graph(Neo4jSettings("neo4j://offline", "user", "unused")):
         inside = get_context(args, ctx)
     after = get_context(args, ctx)
     assert graph.reads and UNWIRED[0] not in (inside.error or "")
     assert after.error == f"get_context: {UNWIRED[0]}"
-
-
-def test_the_dry_run_graph_refuses_a_write() -> None:
-    """Review N1: the dry run graph is read-only, as its docstring says."""
     with pytest.raises(NotImplementedError, match="read-only"):
-        DryRunGraph().write("CREATE (:Probe)")
+        graph.write("CREATE (:Probe)")
