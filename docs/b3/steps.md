@@ -1297,3 +1297,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **certified-tiebreak, 2026-12-07:** The local tip is 612fef50, at +104 -10, with 6 mutants killed. The driver read the SQL diff by hand, because the classifier was down.
   - **The pin:** The arm D layer snapshot moves from `7fa662bc` to `0dea18a4`. The ruling is option (a): the fence test is added to the brief's paths, and the builder updates `ARM_D_LAYER` only, under "Layer pins".
   - **Earlier mentions:** Where this file quotes `7fa662bc` higher up, those lines record history and stay as they are.
+- **r5-inputs re-review, 2026-12-07:** CLEAN at e2b7acea. The review is `reviews/r5-inputs-rereview.md`, sha256 52848952.
+  - **Mutants:** Six mutants were killed by the property test.
+  - **The early stop:** It holds, and NITs 1 and 2 are closed.
+  - **Lane C:** Its review items are done.
