@@ -24,6 +24,7 @@ from pharma_semantic.databricks import (
 from pharma_semantic.databricks.artifacts import SqlFile, write_sql_artifact, write_text
 from pharma_semantic.databricks.artifacts import dump_json as dump_json
 from pharma_semantic.databricks.common import (
+    CERTIFICATION_TAG,
     CERTIFIED,
     LAYER_CATALOG,
     ApiCall,
@@ -32,6 +33,7 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.snapshot import layer_snapshot
+from pharma_semantic.shared.tags_constraints import tags_and_constraints
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 METADATA_SECTIONS = (
@@ -51,14 +53,24 @@ governed tag must exist before a ``SET TAG`` uses its key."""
 GOVERNANCE_VARIANTS = {"governance_direct": "direct", "governance_abac": "abac"}
 
 
+def _view_certification(
+    ctx: BuildContext, views: list[metric_views.MetricView]
+) -> dict[str, str]:
+    """Each metric view's certification tag, from the shared rule."""
+    return {
+        v.fq_name: value
+        for v in views
+        if (value := tags_and_constraints(ctx.kb, v.name).tag(CERTIFICATION_TAG))
+    }
+
+
 def _certification(
     ctx: BuildContext, views: list[metric_views.MetricView]
 ) -> list[Statement]:
     out = uc_metadata.certification_statements(ctx)
     out.extend(
-        uc_metadata.tag_statement("VIEW", v.fq_name, CERTIFIED)
-        for v in views
-        if v.ratified
+        uc_metadata.tag_statement("VIEW", name, value)
+        for name, value in _view_certification(ctx, views).items()
     )
     return out
 
@@ -95,7 +107,7 @@ def _layer(
 
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     comments, docs = uc_metadata.comment_statements(ctx)
-    constraints, constraint_dump = uc_metadata.constraint_statements(ctx, edges)
+    constraints, constraint_dump = uc_metadata.constraint_statements(ctx)
     views = metric_views.compile_metric_views(ctx)
     certification = _certification(ctx, views)
     policy_tags = uc_metadata.policy_tag_statements(ctx)
@@ -168,7 +180,7 @@ def _layer(
         "constraints": constraint_dump,
         "certification": {
             **uc_metadata.certification(ctx),
-            **{v.fq_name: CERTIFIED for v in views if v.ratified},
+            **_view_certification(ctx, views),
         },
         "policy_tags": uc_metadata.policy_tags(ctx),
         "table_status": uc_metadata.table_status_dump(ctx),
