@@ -58,7 +58,7 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # P6 statements in semantic/neo4j/tools.cypher, round 2's P2 facts and P3, then
 # round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
 # table status_listed (round 3 review NIT 2).
-ARM_D_LAYER = "sha256:0dea18a41652b860c2a623b965a7085c80420314848ecb881c6726e8155a9d6e"
+ARM_D_LAYER = "sha256:bd3d92bd5a4b7f34764532e5f9e8dd0721cb568f9c0aec3b42ee63a7c2cb7c09"
 ARM_N_LAYER = "d70745e450cdc0d83a68353f9f1f474e533210186e89bb5d42efdd9f2f9ba612"
 
 

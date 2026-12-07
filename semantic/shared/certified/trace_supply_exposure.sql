@@ -109,4 +109,4 @@ SELECT * FROM (
   FROM expired AS e
 )
 ORDER BY row_type, material, finished_good, brand, former_parent, ndc11,
-  ndc_dashed, ended
+  ndc_dashed, ended, qualified
