@@ -899,3 +899,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Lane E:** The P1 schema change in `tool_contract.py` goes in its next brief.
   - **Option (B):** Serving only what Unity Catalog had was dropped, because key sets must be equal.
   - **The rest:** S5's snapshot, S4's wiring and the 49 Genie-era gaps move to `dbx-layer-8`.
+- **seq on D's P1 stop:** seq AGREED, with review sha256 `eb52fe21`. It found the shared shaping fair: the P1 pair is meant to be equal, so any difference then comes from the store, and that is what the checks look for. All four points are taken:
+  - **M1:** The `dbx-layer-6` DuckDB test reads literals with Databricks' backslash rules and includes a fixture value with an apostrophe, a backslash and a newline. This is brief rule 8.
+  - **M2:** R5 adds a live P1 equality pair per principal, compared value for value. This is in the R5 checklist.
+  - **S1:** `shared/context_shape.py` takes rows only, and a test checks its imports. This is `neo-layer-7` rule 5.
+  - **S2:** The report's D arm description names the reference tables. This is in the R8 checklist.

@@ -142,7 +142,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 **R2, build**
 - [x] Lane A: the 16 gap items reach D, N and K. New shared metrics and certified queries each cite their diagnosis item. Merged as `dd4a742c` after review and recheck.
 - [ ] Lane B: D has the metric tool, the join path tool, richer `uc_describe` and the certified query functions. D has no Genie.
-- [ ] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`.
+- [x] Lane C: N has the metric tool, the graph join path tool, richer `get_context`, and mirrors of `uc_trace_supply_exposure` and `uc_shortest_bom_path`. Merged in six rounds, the last as `3388a554`, after review. `neo-layer-7` moves N's P1 row shaping into `shared/` for D's P1. It serves lane B.
 - [x] Lane D: the Genie space compiles from the new knowledge within Genie's limits. The compile report lists any shared item that Genie's limits drop [S4]. The subset draw script is tested on fixtures. Merged as `0dc66b45`. The dropped-item list reaches the compile report in lane B round 2.
 - [ ] Lane E: `arms.yaml` and the agent wiring for every arm. The cross-layer tests pass on every mirrored pair.
 - [ ] Every lane: tests first, a reviewer pass, and its fixes merged.
@@ -166,6 +166,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
 - [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
 - [ ] At least one P3 equality call filters on a dimension whose declared expression is not a raw column, such as a quarter [seq, revision 3.4 check].
+- [ ] P1 equality runs live under each principal in `principals.yaml`: one D P1 call and one N P1 call per principal. Each pair compares the whole result value for value after `ResourceNames`, not only the key sets. A difference is a Decision 9 tool error. Only a live read finds a bad load or a role with no grant on the new reference tables. It costs warehouse time only [seq M2, "D's P1 stop"].
 - [ ] After R5, only fixes for logged tool errors land.
 
 **R6, pre-register**
@@ -184,6 +185,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 
 **R8, report and merge**
 - [ ] The report gives family A, then family G apart with its n, and the redesign beside every row.
+- [ ] The D arm description says P1's content sits in reference tables that B3 loads into Unity Catalog from the shared knowledge, not in native Unity Catalog features [seq S2].
 - [ ] The list of shared items that Genie's limits dropped sits beside G1 and G2.
 - [ ] Any sensitivity row from the leak check sits beside its family.
 - [ ] The report says that N's mirrors of the two certified query tools run warehouse SQL, not graph walks [N5].
