@@ -1264,3 +1264,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - infra tests would go from 11619 to 11695, and they were already over.
   - **Driver ruling:** Cut to fit the budgets. Raising the infra budgets is the user's call, and the overnight ruling raised only `semantic`. If cutting would drop a rule's test, the builder stops and the question goes to `future-operator-questions.md`.
   - **Merge order flips:** r4-fresh-genie merges first, then r4-dbx-only, then r4-genie-learning and certified-tiebreak. The patches go on after all of them.
+- **seq on the R4 order, 2026-12-07:** seq AGREEs the certified-tiebreak brief and the nine r4-dbx-only node ids. seq also raised a MUST on the merge order.
+  - **Ruling, option (ii), seq AGREE:** The merge order stays.
+  - **genie-learning moves:** `op/b3-r4-genie-learning` is cut from `b3` after both r4-fresh-genie and r4-dbx-only merge.
+  - **What genie-learning adds:** Besides the learning check, it removes `raising=False` from the fresh-genie tests. It also adds one test that runs `fresh_genie.main` with the real `guard.require_data` on a changed data file and expects a refusal before any write.
+  - **Between merges:** `b3` briefly holds a `fresh_genie.py` whose `require_data` call does not exist yet. That is acceptable only because no live step and no patch apply can happen until genie-learning merges.
+  - **Gate:** The tip that seq's R3 leak check covers, and that the user applies the patches on, has no `raising=False` on `require_data` in any live-script test. The driver and seq each check it by grep, and seq also checks the real-require_data test by node id.
+  - **Note:** `semantic/neo4j/snapshot/` is git-ignored. certified-tiebreak reports hashes for tracked compiled files only, and seq's M8 rerun checks N's export at the R4 reset.
+- **r4-fresh-genie green, 2026-12-07:** CI run 47770319309 is green at efabb874 after a rerun of the failed Checks job, now that the brief paths are fixed. The local fast check is CLEAN. The branch waits for the lane D review.
+  - **Driver's own read:** It added three review checks: whether `save_env` writes `launch.LIVE_ENV_FILE`, an empty space id after the create, and whether the hash of the sent body is enough.
