@@ -170,6 +170,15 @@ Lane B's review, `dbx-layer-review.md`, found one case where the two sides diffe
 - **P4 input spaces:** Both sides strip leading and trailing spaces from `from` and `to` before matching. A name that is empty after stripping gives the error "no approved join path". Today N strips and D does not, so `" Claim"` finds a path on N and none on D [lane B review S3].
 - **P4 input errors:** Every P4 input that matches nothing gives the one error text "no approved join path" on both sides, with no other wording.
 
+## Revision 3.3, lane C round 2
+
+Lane C's round 2 report found four points revision 3.2 leaves open. These rules settle them for both sides.
+
+- **P3 filter ops:** `op` is one of `=`, `!=`, `<`, `<=`, `>`, `>=`. There is no `IN` and no `LIKE`. A value is a string or a number and runs as a named parameter, never in the SQL text. A boolean value, an unknown op or an empty column is an error and runs no SQL.
+- **P3 role and dimensions:** `role` must be a known role, matched without regard to case, as `check_policy` matches it. It is otherwise unused. A dimension named twice counts once. Each side builds its own SQL: D runs `MEASURE()` over the metric view, and N builds plain SQL from the shared spec. The rows must be equal at R5 under the row rule; the SQL text need not be.
+- **P1 knowledge keys:** Each P1 item gives its key as `<field>:<key>`, the form item parity uses. `<field>` is the knowledge file's field, such as `concepts` or `join_paths`. `<key>` is the item's id, else its name, else its table. A relationship's key is `<source> <type> <target>`. The cross-layer key-set test compares these strings.
+- **Table comments in P2:** A table's warehouse comment reaches each side through P2's `warehouse_comment`. Item parity therefore reads P2 results for the `warehouse_metadata` items on both sides, as well as P1 and reference results.
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
