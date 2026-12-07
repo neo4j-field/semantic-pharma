@@ -1386,3 +1386,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The CI fix:** CI 47780661294 had failed on cold-cache .pyc temp writes. The fix is `-B` plus a `__pycache__` filter, and the driver checked the diff by hand.
   - **Merge gates:** The touched tests pass, 104 of them. mypy, ruff and format are clean.
   - **Next:** arm-runtime-inputs is cut.
+- **r4-genie-learning review at ec704c21, 2026-12-07:** The review found 1 MUST, 2 SHOULD and 5 NIT. CI 47781827233 is green. The review is reviews/r4-genie-learning-review.md, sha256 6287ea2c….
+  - **MUST-1, the learning check missed system groups:** A `users` group with edit rights could pass. Driver ruling: a group entry with CAN_EDIT, CAN_MANAGE or IS_OWNER fails, unless it is `admins`, which passes only after the admin check. An unnamed entry with edit rights also fails. A parent path under /Workspace/Shared is refused before the create.
+  - **SHOULD-1:** User entries print as `a user`, never an email.
+  - **SHOULD-2:** A test covers a service principal found twice.
+  - **Size:** The stop line for the fix round is 450 lines in all, by driver ruling.
