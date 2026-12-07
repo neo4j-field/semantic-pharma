@@ -24,7 +24,9 @@ from .sides import DSide, JoinAnswer, MetricFilter, NSide, SharedMetric, d_name
 # Contract 3.8: remove each mark once its branch merges into b3.
 STOP_P2 = pytest.mark.xfail(strict=True, reason="dbx-layer-11 rebuilds D's P2")
 STOP_P7 = pytest.mark.xfail(
-    strict=True, reason="neo-layer-9 returns warehouse rows on N"
+    strict=True,
+    reason="D's stand-in has no warehouse tables until the DuckDB seeding branch "
+    "after neo-layer-9 (contract 3.9, cross-layer rule 13)",
 )
 # Rule 11: D's envelope gives the function's rows (set_name, key_value and
 # row_json text) under function, columns, row_count and truncated; N's gives
@@ -228,23 +230,23 @@ def test_p5_p6_both_sides_hold_the_shared_sql(
     assert _one_line(n_side.certified_sql(name)) == shared
 
 
-def _row_order(value: object) -> object:
-    """``value`` with each list of rows in a fixed order. The row order itself
-    is neo-layer-9 rule 4's check."""
-    if isinstance(value, Mapping):
-        return {k: _row_order(v) for k, v in value.items()}
-    if isinstance(value, list) and value and all(isinstance(v, Mapping) for v in value):
-        rows = [_row_order(v) for v in value]
-        return sorted(rows, key=lambda r: json.dumps(r, sort_keys=True))
-    return value
-
-
-def _envelope(out: Mapping[str, Any]) -> object:
+def _envelope(out: Mapping[str, Any]) -> dict[str, object]:
     """A P7 envelope in N's terms, less the meta fields each platform fills its
     own way: D names its platform and stamps the call it ran, and N's graph read
-    has neither. Each side times itself."""
+    has neither. Each side times itself. The rows keep their text and their
+    returned order: contract 3.9 seq M1 makes the row text byte-equal, and
+    3.8 seq S1 fixes the order."""
     meta = {k: v for k, v in out["meta"].items() if k not in PLATFORM_META}
-    return _row_order(_n_terms({**out, "meta": meta}))
+    result = out["result"]
+    if isinstance(result, Mapping):
+        result = {
+            str(_n_terms(k)): v if k == "rows" else _n_terms(v)
+            for k, v in result.items()
+        }
+    elif not isinstance(result, list):
+        result = _n_terms(result)
+    rest = {k: _n_terms(v) for k, v in out.items() if k not in ("result", "meta")}
+    return {**rest, "meta": _n_terms(meta), "result": result}
 
 
 def _fields(value: object, path: str = "") -> set[str]:

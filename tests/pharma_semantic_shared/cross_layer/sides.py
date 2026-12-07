@@ -117,13 +117,14 @@ def _function_body(compiled: Path, name: str) -> str:
 
 @dataclass(frozen=True)
 class BranchExecutor:
-    """The warehouse for D's ``uc_get_reference`` call: any statement runs the
-    imported-set branch of the compiled function on the store, cut at the row
-    limit as the warehouse cuts it."""
+    """The warehouse for D's ``uc_get_reference`` call: it checks the call the
+    handler sends, then runs the asked set's branch of the compiled function on
+    the store, cut at the row limit as the warehouse cuts it."""
 
     store: duckdb.DuckDBPyConnection
     sql: str
-    parameters: Mapping[str, str | None]
+    set_name: str
+    key: str | None
 
     def execute(
         self,
@@ -134,10 +135,21 @@ class BranchExecutor:
         *,
         parameters: Mapping[str, object] | None = None,
     ) -> Rows:
-        cur = self.store.execute(self.sql, dict(self.parameters))
+        self._check_call(sql, parameters)
+        cur = self.store.execute(self.sql, {"set_name": self.set_name, "key": self.key})
         columns = [c[0] for c in cur.description]
         rows = [list(r) for r in cur.fetchall()]
         return Rows(columns, rows[:max_rows], len(rows) > max_rows)
+
+    def _check_call(self, sql: str, parameters: Mapping[str, object] | None) -> None:
+        """The call names D's function with the asked set and key, so a wrong
+        binding fails. D's handler writes them as literals into the call and
+        binds no parameters, and no key is ``NULL`` in the function's STRING
+        argument."""
+        function = ResourceNames.from_env().physical(f"{TOOLS_SCHEMA}.get_reference")
+        key = "NULL" if self.key is None else f"'{self.key}'"
+        call = f"SELECT * FROM {function}('{self.set_name}', {key})"  # noqa: S608
+        assert (sql, parameters) == (call, None), (sql, parameters)
 
 
 def d_name(name: str) -> str:
@@ -220,11 +232,17 @@ class DSide:
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
         """The whole envelope of D's ``uc_get_reference`` handler, its call run
-        as the imported-set branch of the compiled function on the store."""
+        as the asked set's branch of the compiled function, in the function's
+        order. An imported set's branch reads ``reference_rows``. A warehouse
+        set's branch needs warehouse tables the store does not hold yet."""
         body = _function_body(self.compiled, "get_reference")
-        branch = body.split("SELECT * FROM (\n  ", 1)[1].split("\n  UNION ALL\n  ")[0]
-        sql = branch.replace(":set_name", "$set_name").replace(":key", "$key")
-        executor = BranchExecutor(self.store, sql, {"set_name": set_name, "key": key})
+        inner, order = body.split("SELECT * FROM (\n  ", 1)[1].rsplit("\n)\n", 1)
+        branches = inner.split("\n  UNION ALL\n  ")
+        own = [b for b in branches if f"'{set_name}' AS set_name" in b]
+        [branch] = own or [b for b in branches if "' AS set_name" not in b]
+        sql = f"SELECT * FROM (\n  {branch}\n)\n{order}"  # noqa: S608
+        sql = sql.replace(":set_name", "$set_name").replace(":key", "$key")
+        executor = BranchExecutor(self.store, sql, set_name, key)
         [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
         handler = tools.DatabricksTools(executor).mirrored(tool)
         return handler({"set_name": set_name, "key": key}, Ctx()).to_dict()
