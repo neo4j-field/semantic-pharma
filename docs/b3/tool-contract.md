@@ -194,6 +194,16 @@ Lane C's round 2 review found three points where D and N could differ. These rul
 
 - **Unratified metric entry in P1:** The P1 entry for an unratified metric, such as `paid_rate_rep_v1`, holds its name, its unratified status, `variant_of`, the `metric_guidance` text, its knowledge `description` and its key. The description is the same prose G's instructions give under "Metrics you must not report", and it tells the agent why the metric is not reported. The entry still holds no expression, measure, source table, filter or SQL. It is equal value for value on both sides. This replaces the field list in revision 3's "Unratified metrics" rule, and the rest of that rule stands.
 
+## Revision 3.6, R2 round 4 and 5 rulings
+
+This revision is a draft until seq checks it. It changes no tool name or input.
+
+- **`ratified_by` in the unratified entry:** Revision 3.5's field list for an unratified metric also holds `ratified_by`. The list is closed beyond that.
+- **P2 names:** Each side gives `object` and each FK's `references` in its own names: D's UC names, and N's plan names. Equality compares them after the ResourceNames mapping.
+- **P2 names usable:** Every `object` and `references` name a side's P2 gives is accepted by that side's P2, by its P4 where the knowledge has an approved join path for that table, and by its `run_sql` where `run_sql` reads that table. A test on each side checks it.
+- **P3 values:** A filter value that is `inf`, `-inf` or `NaN` is an error that runs nothing, on both sides. An empty filter column is an error that runs nothing. Both sides give the same error text for it.
+- **P3 description:** The P3 pair starts from D's text in the lane B round 2 review addendum, with three changes. It drops "from its metric view". It says each value is a string or a number, passed as a string parameter. It says the metric is the last column and a repeated dimension counts once. Lane E writes both sides in `tool_contract.py`.
+
 ## seq's answers and findings, revision 2
 
 seq answered the four questions. A shared matcher is right. G without base tools is right, with M3 and S2. The four term rows are right. The P3 check needed M2.
