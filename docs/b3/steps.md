@@ -1077,3 +1077,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - On the merged tip: the shared, Databricks and Neo4j tests passed 1233, with 12 xfailed. Docker (`-m docker`) passed 12 of 12, with `docker ps` empty before and after. Full mypy is clean on 410 files.
 - **`neo-layer-9` rule 25:** The P7 graph fake in `sides.py` follows the rule 4 Cypher.
 - **`neo-layer-9` rule 26:** N's P7 `function` takes D's full default name. The reason: rule 22 already gives N's stamp that name, and lane E's pair test compares `function` whole. Rule 17's short name is replaced.
+- **seq STOP on `neo-layer-9` rules 22 and 26:** Both would put a `pharma_semantic` name in N's `meta.sql`. `calls_from_transcript` reads every call's `meta.sql`, and N is fenced from `pharma_semantic`, so every N warehouse P7 call would raise an auditor fence flag.
+  - seq accepted rule 13, both rule 14 tests and rule 25.
+  - The driver checked seq's points and they hold. `loop._call` sends one `to_dict()` both to the model and to the log, so no field is hidden from the model today.
+  - The builder holds rules 22 and 26, and goes on with the b3 merge and rules 21, 23 and 25.
+  - **The driver's proposal, sent to seq for AGREE before any build:**
+    - N maps the function name to `get_reference` through a new term-map row.
+    - A new optional `shown` on the SQL stamp, and a `ToolResult.model_view()` that shows `shown` in place of `sql`.
+    - `neo-layer-9` builds the contract part, the N stamp and seq's auditor test (M3).
+    - `arms-wire` switches `loop._call` to `model_view()` alongside rule 12.
