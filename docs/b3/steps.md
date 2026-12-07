@@ -1114,3 +1114,14 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - The bench-name case for `test_the_auditor_passes_a_warehouse_p7_call` (seq nit).
     - Rule 33: a failed warehouse statement's error text reaches the model, and it is an R3 item.
     - Rule 24's items.
+- **User dialog, 2026-12-06, before the user left for the night:**
+  - Overnight scope: R2 and R3, stopping before live. The driver writes the three R4 guard patches for the morning. No live calls, no spend.
+  - Line budget: raise it to fit, plus about 5%, through a builder branch.
+  - G gets `genie_ask` only (item 17).
+  - Factory Q7: starting `task.py` is the go for its own branch push and PR.
+- **arms-wire stop line:** The builder stopped at 683 lines, over the 650 line, with rules 1, 2, 4, 6, 7, 8, 10, 11, 12 and 13 committed locally at `b71faf83`.
+  - Driver ruling: the stop line for `arms-wire` is waived to 700, and it pushes as it stands.
+  - Rules 3 and 5 move to a new branch, `arms-wire-2`, which starts from the `arms-wire` tip.
+  - The DuckDB seeding of the five warehouse P7 sets was never `arms-wire`'s. Cross-layer rule 13 gives it to its own follow-up branch, `p7-seed`, which starts now from b3 in parallel.
+  - The builder edited `eval/grader/scrub.yaml` and `tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py`, outside its paths block. Both follow from the rule 11 rename, so they are accepted and the paths block gains them.
+

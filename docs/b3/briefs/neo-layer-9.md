@@ -114,6 +114,7 @@ The lane C reviewer gave FINDINGS, with MUST 0, SHOULD 1 and NIT 2. The review f
     - Show that W10 fails it.
 32. **`test_shared_helpers.py` [NIT R2-1, driver ruling]:** The file is added to the paths block. It tests the shared `SqlStatement` helper, so it belongs there.
 33. **Error text on the failure path [NIT R2-2]:** A failed warehouse statement's error text reaches `model_view()` unchanged, and it can name a source table. It goes on the Later list as an R3 item, to be settled before any live run. The fix belongs to whichever branch owns the error envelope. This branch does not change it.
+    - When it is settled, seq requires three things. N's error text never names the semantic catalog, under default and bench names. For the same warehouse failure, D and N show the same error class after the term map, or the difference is disclosed. The fix goes through `model_view()`, so the log keeps the raw text. A source-table name is not a fence breach, because N may read the data catalog. It is a parity question.
 
 34. **Rule 31 done at `d387b921` [driver ruling]:** The test is `test_query_metric.py::test_a_non_p7_call_stamps_no_shown_text`. It compares `model_view()` with `to_dict()` less the `shown` key, because `model_view()` always drops that key. This is accepted. The test asserts `shown` is None, so it kills the reviewer's W10 form (`shown or 'x'`) as well as the builder's two forms.
 

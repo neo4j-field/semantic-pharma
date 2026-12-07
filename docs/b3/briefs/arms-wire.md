@@ -46,13 +46,17 @@ src/pharma_eval/scoring/context.py
 src/pharma_eval/scoring/route.py
 src/pharma_eval/scoring/auditor.py
 tests/pharma_eval/
+src/pharma_eval/agent/loop.py
+eval/grader/scrub.yaml
+tests/pharma_semantic_databricks/knowledge_parity/test_item_parity.py
+tests/pharma_semantic_shared/cross_layer/
 ```
 
 ## Stop line
 
-Stop and report if the diff passes 650 changed lines.
+Stop and report if the diff passes 650 changed lines. Driver ruling, 2026-12-06: waived to 700. Rules 3 and 5 move to `arms-wire-2`.
 13. **The model sees `model_view()` [neo-layer-9 rule 22 R3, seq C1 to C3]:** In the same commit as rule 12, `loop._call` sends `ToolResult.model_view()` to the model and logs `to_dict()` in `ToolCallLog.envelope`.
     - One test asserts that for N's P7 call on a warehouse set, the logged envelope holds both `sql` and `shown`, and the model content holds only the `shown` text.
-    - A second test runs over every tool of every arm's real registry, built through `cli._registries`, not a hand-picked list. It asserts that `model_view()` equals `to_dict()` less the `shown` key for each tool, except N's `get_reference` on a warehouse set. `model_view()` always drops `shown` [neo-layer-9 rule 31].
+    - A second test runs over every tool of every arm's real registry, built through `cli._registries`, not a hand-picked list. It asserts that `model_view()` equals `to_dict()` less the `shown` key for each tool, except N's `get_reference` on a warehouse set. `model_view()` always drops `shown` [neo-layer-9 rule 31]. It also asserts that `to_dict()["shown"]` is None for every tool except that one, which catches a stray `shown` equal to `sql` [seq C2].
     - Any future resume or replay that rebuilds model messages from a logged envelope must use `model_view()`. Today no path does.
 
