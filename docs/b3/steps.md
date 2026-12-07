@@ -1229,3 +1229,91 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Note:** The 5.1 batch patch no longer applies after the R4 patches. It is rebuilt on top of them.
 - **Ruling on `r4-fresh-genie` rule 3, option (a):** The compiled Genie space already lists four `tools` functions: the certified queries and `get_reference`. They are part of G's design. The refusal covers D's store functions only, `table_docs`, `join_paths` and `context_store`, which matches the plan's wording "no `tools` function of D's store". The builder's defaults for title, same-title refusal, helper name and learning check are accepted.
 - **R4 order:** r4-dbx-only merges, then r4-fresh-genie takes `b3` and merges. The user applies `r4-dbx`, `r4-genie` and `r4-aura` in that order. Then the three live steps run in that order, each after its own go: redeploy, fresh Genie space, Aura reset. Each runs from the tip that R3's leak check covered, or that seq's M8 rerun covers.
+- **dry-run-n merged as 3e3e9034:** op/b3-dry-run-n at 96ba122c. The reviewer's FINDINGS were S1 and N1. Both are fixed in the test `tests/pharma_eval/test_dry_run_n.py::test_neo_graph_configures_n_inside_the_block_and_clears_it_after`, which kills mutants M3, M10 and the N1 write mutant. CI was green at the tip. The driver checked the fix diff by hand, since the safety classifier was down for that run. It is tests only. Touched tests, mypy and ruff are clean after the merge. Review: semantic-pharma-b3-wp/reviews/dry-run-n-review.md, sha256 42b61cb4…214c. Later: N2, the `_wire_neo` parameter name; N3, a DryRunGraph built when N is absent; E2, an offline graph with fixture rows; D never configured in the dry run; and the older M6 as_of gap.
+- **R4 patches rebuilt for seq's M1:** `LAYER_INPUTS` is now `contracts`, `semantic`, `src` and `scripts/live`. `data` is gone, since git cannot see it. Each `approval.md` paragraph now says the script itself refuses data whose hashes do not combine to the manifest hash committed in `contracts/tables.json`. The test tuples changed to match. The new sha256 values are `b3-approval-r4-dbx.patch` `cdc43dc7…0f9413e`, `b3-approval-r4-genie.patch` `77eaa6ac…96b36` and `b3-approval-r4-aura.patch` `5719cccb…f0e770`. The guard hashes after each patch are `7262a4d9…`, `21c13b81…` and `ff9bda35…`. All three apply in order on `origin/b3` at `12975a78`. The guard tests, `test_b3_bootstrap.py` and `test_b2_guard.py`, pass on the final state: 806 passed. `operator-followups.sh` pins the new prefixes. The old patches and the old script are in scratch `r4-old-1207/`. The superseded hashes `35367eb4…`, `7b821428…` and `95698143…` in the earlier entry no longer apply.
+- **r4-dbx-only rulings, 2026-12-07:**
+  - **Catalog check, option (c):** The path refuses unless `PHARMA_ENV_FILE` is the harness's `launch.LIVE_ENV_FILE`, and refuses the default catalog names.
+  - **Grants:** The path runs only the semantic-catalog statements of `grants_pharma.sql`, plus today's Genie ref-table grants. No ref table gains direct read, because all arms share the role principals and D reaches those tables through owner-rights `tools` functions.
+  - **Output:** The path captures each call's output and prints one status line per step.
+- **r5-inputs built, 2026-12-07:** op/b3-r5-inputs is at `8b93ecf1`, and CI run 47768071241 is green. Its diff is 479 lines, 79 over the 400 stop line. About 300 of those lines are tests. The driver accepts the overage unless the review finds padding.
+  - The values file `runs-local/r5-values.yaml` is git-ignored and byte-identical across two runs. Its sha256 is `83d8e63c…b6246`, recorded for pre-registration 3. The file holds 32 calls.
+  - Review is sent to the lane C reviewer. The review also checks Semgrep's f-string DuckDB identifiers in `scripts/b2/r5_calls.py`, and whether the manifest tie reaches the committed pin.
+  - **R5 item:** `trace_supply_exposure` with a NULL material returns 221 rows, over the 200-row limit. Its `example_path` and `via_material` also differ between two runs. The offline row-equality test covers only the generated P5 and P6 calls. R5's NULL-material check must compare row counts and the stable columns only, or set an order.
+- **r4-fresh-genie split, 2026-12-07:** The builder stopped at 633 changed lines against the 400 stop line, before pushing. All 6 mutants were killed. Driver ruling: split it, keeping every learning-check path.
+  - **Branch 1, `op/b3-r4-fresh-genie`:** Rules 1 to 6, 8, 10, 11, 13 and 14.
+  - **Branch 2, `op/b3-r4-genie-learning`:** Rules 7 and 12, the learning check. It is cut from `b3` after branch 1 merges.
+  - **Fast check:** Each branch keeps the fast check's test ratio.
+  - **R4 order, now:** r4-dbx-only, then r4-fresh-genie, then r4-genie-learning merge. Only after that does the user apply the three patches. seq's condition is that the patches go on only after `require_data` and the learning check are on `b3`.
+- **Lane C reviews, 2026-12-07:**
+  - **p7-seed fix check at b38d9205:** FINDINGS, MUST 1. The differing-row test lost its `_p7_equal` call, and mutant E1 survives. It is sent back to the builder.
+  - **r5-inputs at 8b93ecf1:** FINDINGS, SHOULD 1 and NIT 2.
+    - **Five driver checks:** All five hold. Semgrep's SQL names come from committed code only. The values file ties to the committed pin. The rule 4 audit holds. The review found no padding.
+    - **Fixes:** SHOULD 1 adds a property test for first-in-sort-order picks, not pinned values. NIT 1 removes a dead branch.
+  - **Fast check gap:** The test ratio rule counts only `src/` as source. The lane D builder fixes `scripts/b2/fast_checks.py` on `op/b3-r4-fresh-genie`, so Python under `scripts/` counts. Driver ruling 2026-12-07.
+  - **Open layer item, not yet ruled:** `trace_supply_exposure` and `shortest_bom_path` tie on `MIN_BY(..., depth)` in the committed certified SQL. With ties, D and N can return different rows for the same agent call.
+    - **The candidate fix:** A total tie-break in both queries. It changes the layer, so it must land before the R4 deploy or wait for B4.
+    - **Who rules:** seq is asked first.
+- **Tie-break ruling, 2026-12-07:** seq chose option (a). The brief is `docs/b3/briefs/certified-tiebreak.md`, rules M1 to M4 and S1.
+  - **The bug:** `via_material` could come from a different tied row than `example_path`. That is a wrong-answer bug, not only noise.
+  - **Order:** It merges before seq's R3 leak check and before the user applies the R4 patches. If R3 has run by then, seq reruns its M8 on the new tip.
+  - **R5:** P5 and P6 compare full rows after the merge. The stable-column compare is kept only as a fallback, stated in pre-registration 3.
+- **R4 branches, 2026-12-07:**
+  - **r4-fresh-genie, branch 1:** Pushed at efabb874, 382 changed lines. Mutants 1 to 5 were killed. The fast-check kit fix is on this branch. The only failure is the scope fence, because the kit files were not in the brief. The brief paths are now updated.
+  - **r4-dbx-only:** Local tip 68a472a2, 622 changed lines. All 8 mutants were killed, including seq's three. It fails the line budgets:
+    - infra src would go from 7788 to 7866 against a budget of 7800;
+    - infra tests would go from 11619 to 11695, and they were already over.
+  - **Driver ruling:** Cut to fit the budgets. Raising the infra budgets is the user's call, and the overnight ruling raised only `semantic`. If cutting would drop a rule's test, the builder stops and the question goes to `future-operator-questions.md`.
+  - **Merge order flips:** r4-fresh-genie merges first, then r4-dbx-only, then r4-genie-learning and certified-tiebreak. The patches go on after all of them.
+- **seq on the R4 order, 2026-12-07:** seq AGREEs the certified-tiebreak brief and the nine r4-dbx-only node ids. seq also raised a MUST on the merge order.
+  - **Ruling, option (ii), seq AGREE:** The merge order stays.
+  - **genie-learning moves:** `op/b3-r4-genie-learning` is cut from `b3` after both r4-fresh-genie and r4-dbx-only merge.
+  - **What genie-learning adds:** Besides the learning check, it removes `raising=False` from the fresh-genie tests. It also adds one test that runs `fresh_genie.main` with the real `guard.require_data` on a changed data file and expects a refusal before any write.
+  - **Between merges:** `b3` briefly holds a `fresh_genie.py` whose `require_data` call does not exist yet. That is acceptable only because no live step and no patch apply can happen until genie-learning merges.
+  - **Gate:** The tip that seq's R3 leak check covers, and that the user applies the patches on, has no `raising=False` on `require_data` in any live-script test. The driver and seq each check it by grep, and seq also checks the real-require_data test by node id.
+  - **Note:** `semantic/neo4j/snapshot/` is git-ignored. certified-tiebreak reports hashes for tracked compiled files only, and seq's M8 rerun checks N's export at the R4 reset.
+- **r4-fresh-genie green, 2026-12-07:** CI run 47770319309 is green at efabb874 after a rerun of the failed Checks job, now that the brief paths are fixed. The local fast check is CLEAN. The branch waits for the lane D review.
+  - **Driver's own read:** It added three review checks: whether `save_env` writes `launch.LIVE_ENV_FILE`, an empty space id after the create, and whether the hash of the sent body is enough.
+- **r4-fresh-genie review, 2026-12-07:** FINDINGS at efabb874, with 2 MUST, 2 SHOULD and 6 NIT.
+  - **Fixes on branch 1:**
+    - MUST 1: pin the env file to `launch.LIVE_ENV_FILE`. Without the pin, arm G could keep running on B2's space with no error.
+    - SHOULD 1: stop after the create if the space id is empty.
+    - NITs 1, 4 and 6.
+  - **Handled elsewhere:**
+    - MUST 2 (`require_data` missing) is covered by option (ii).
+    - SHOULD 2 goes to branch 2. A read-back "live space sha256" baseline is printed right after the create, and R5 and the batch close compare against it. The sent-body hash stays as the provenance check, and both go in pre-registration 3.
+  - **Skipped:** NITs 2, 3 and 5.
+- **r4-genie-learning brief, 2026-12-07:** `docs/b3/briefs/r4-genie-learning.md`.
+  - **Contents:** The learning check, the admin check, the `raising=False` removal with a real-require_data test, and seq's stable read-back baseline.
+  - **The baseline:** A canonical hash is taken from two reads after the create, and must be equal on both, or the script refuses. seq AGREEd the S3 change and added S1, the stability rule.
+  - **R5 and the batch close:** They use the same canonical function, and a mismatch stops G's block.
+- **seq on r4-genie-learning, 2026-12-07:** seq AGREEs, with two SHOULDs added to the brief.
+  - **S1:** `serialized_space` is canonicalized as JSON too, and the drop list applies at both levels.
+  - **S2:** A recovery is named. If no baseline prints, the G step stops and goes to the user. The fix is a follow-up with a read-only baseline step that has its own guard line and go. It is never a second create, and nothing is trashed.
+- **Merge op/b3-r5-inputs e2b7acea, 2026-12-07:** The fixes cover SHOULD 1 (a property test, with the `ORDER BY v DESC` mutant and a reversed P5 order mutant killed) and NITs 1 and 2. NIT 2 is partial: Backend stays because StoreRunner records no parameters.
+  - **Checks:** The driver read the code diff by hand, because the classifier was down during the build. 11 tests pass. mypy, ruff and format are clean. CI run 47771104564 is green.
+  - **Values file:** Its sha is unchanged, at 83d8e63c.
+  - **Size:** The diff is 517 lines against the 400 stop line. Most of it is tests, which the driver accepts.
+- **op/b3-p7-seed MUST 1:** It was already fixed in d598fe32 and merged in 866c5dc6. The builder reran mutant E1, and it is killed in all 5 cases.
+- **certified-tiebreak, 2026-12-07:** The local tip is 612fef50, at +104 -10, with 6 mutants killed. The driver read the SQL diff by hand, because the classifier was down.
+  - **The pin:** The arm D layer snapshot moves from `7fa662bc` to `0dea18a4`. The ruling is option (a): the fence test is added to the brief's paths, and the builder updates `ARM_D_LAYER` only, under "Layer pins".
+  - **Earlier mentions:** Where this file quotes `7fa662bc` higher up, those lines record history and stay as they are.
+- **r5-inputs re-review, 2026-12-07:** CLEAN at e2b7acea. The review is `reviews/r5-inputs-rereview.md`, sha256 52848952.
+  - **Mutants:** Six mutants were killed by the property test.
+  - **The early stop:** It holds, and NITs 1 and 2 are closed.
+  - **Lane C:** Its review items are done.
+- **R4 branch state, 2026-12-07:**
+  - **fresh-genie:** The fix commit 72fe8c72 has the env-file pin, the empty-id stop and NITs 1 and 4. CI run 47771960838 is green. The driver read the diff by hand. It is +418 -12, which is accepted. The lane D reviewer is re-reviewing it.
+  - **dbx-only:** The local tip 8d57f7e6 fits the infra budgets: src goes to 7797 against 7800, and tests stay at 11619.
+    - **How it fits:** The semantic grants are folded into `grants.run(semantic_only=True)`, and the tests are folded with no assertion dropped.
+    - **What blocks the push:** The fast check fails only on the test ratio. That clears once fresh-genie's kit fix merges.
+    - **Review:** The lane B reviewer is reviewing it now. The review checks the string filter on the object a statement grants on, against backticks and objects not named by catalog.
+  - **certified-tiebreak:** It is at ca7b32c6 and CI run 47772045377 is green. The lane E reviewer is reviewing it.
+- **Merge op/b3-r4-fresh-genie 72fe8c72, 2026-12-07:** The re-review is CLEAN: `reviews/r4-fresh-genie-rereview.md`, sha256 b3a9d7ab.
+  - **Checks:** Mutants E, E2, N and N2 are killed. 122 touched tests pass, and mypy, ruff and format are clean.
+  - **Size:** The size overage is accepted.
+  - **Optional NITs:** They are parked for genie-learning or later:
+    - E3: no test uses a `~` or symlinked env path.
+    - A repo-root `.env` that sets `PHARMA_ENV_FILE`. dbx-only has the same shape.
+    - The RERUN wording.
+    - One import spelling for launch across fresh_genie and deploy_layers.
+  - **Live use:** It waits for dbx-only's `require_data` and for genie-learning.

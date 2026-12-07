@@ -335,7 +335,7 @@ def run(
             "check. Set it to the id pharma-dbx deploy prints, then re-run."
         )
         return 0
-    _genie_can_run(ctx, space_id)
+    genie_can_run(ctx, space_id)
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
 
 
@@ -368,7 +368,7 @@ def _verify_genie_target(ctx: Context, space_id: str) -> None:
         )
 
 
-def _genie_can_run(ctx: Context, space_id: str) -> None:
+def genie_can_run(ctx: Context, space_id: str) -> None:
     """Add CAN_RUN on the Genie space for every role group.
 
     pharma-dbx deploy creates the space with no grants, and Genie refuses a
@@ -380,7 +380,7 @@ def _genie_can_run(ctx: Context, space_id: str) -> None:
         for role in ctx.resources.role_groups
     ]
     ctx.change(
-        f"update permissions on genie space {space_id}: CAN_RUN for "
+        "update permissions on the genie space: CAN_RUN for "
         + ", ".join(ctx.resources.role_groups),
         lambda: ctx.workspace().permissions.update(
             "genie", space_id, access_control_list=acl

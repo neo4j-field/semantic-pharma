@@ -38,7 +38,11 @@ scripts/live/fresh_genie.py
 tests/scripts/test_live_fresh_genie.py
 src/pharma_infra/databricks/grants.py
 tests/pharma_infra/test_dbx_grants.py
+scripts/b2/fast_checks.py
+tests/scripts/test_b2_fast_checks.py
 ```
+
+The two kit files were added by the driver's ruling of 2026-12-07. The test ratio counted only `src/` as source, so a branch whose code is under `scripts/` failed it. The fix counts Python under `scripts/` as source. The learning check, rules 7 and 12 with mutant 6, moves to `op/b3-r4-genie-learning`, cut from `b3` after this branch merges.
 
 ## Stop line
 

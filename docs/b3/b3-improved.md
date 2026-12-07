@@ -157,6 +157,8 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 
 **R4, live**
 Each live step has its own guard patch, which the user applies, and its own go [N2].
+- [ ] Each live step runs from the tip that R3's leak check covered, or that seq's M8 rerun covers. Each R4 script first refuses data whose hashes do not combine to the manifest hash committed in `contracts/tables.json` [seq R4 review M1].
+- [ ] No Aura reset runs before the `r4-aura` patch is applied and the user gives the go [seq R4 review M2].
 - [ ] The Databricks layer redeploys to the bench catalog only. Its guard patch and go.
 - [ ] A fresh Genie space deploys. Its id goes in the env file and the manifest only. G's principals get CAN_RUN only, and the Genie learning check runs. The space lists no `tools` function of D's store, such as P1's store function [seq M1]. Its guard patch and go.
 - [ ] `reset_aura.py` rebuilds N, and the export hash is recorded. Its guard patch and go.
@@ -165,6 +167,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 **R5, smoke**
 - [ ] One dev pass on a few dev questions per arm, under the $15 cap shared with R4. Every tool is called at least once with no error.
 - [ ] The pass records tool errors only. No scores are computed, and builders never see its answers.
+- [ ] G's space content sha256, printed by `fresh_genie.py` at create, is compared again here and at the batch close [seq R4 review S3].
 - [ ] The short-name probe runs under one principal. Each arm's `run_sql`, on W, K, N and D, runs `SELECT * FROM tools.context_store()`, the bare `context_store()`, and the same two forms for `join_paths`. Each must return an error and no rows. Any rows count as a Decision 9 tool error, and the guard change lands before any scored run [seq, dbx-layer-9b stop].
 - [ ] N's trace supply exposure tool runs once with `material_id` missing, to check that the warehouse takes the untyped NULL parameter. If it refuses, the fix adds a CAST to the shared certified text and recompiles D.
 - [ ] The equality calls run each generated P3, P5 and P6 call under each of the four principals. Equal means the same rows or the same refusal on both sides [contract 3.3, seq M1].
