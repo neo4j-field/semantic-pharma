@@ -21,6 +21,7 @@ from typing import Any
 
 from pharma_eval.agent.prompts import system_prompt
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.tool_contract import ARM_N_TOOLS as CONTRACT_TOOLS
 
 ARM_N_WORDS = re.compile(r"\barm N\b|neo4j|mirrors the", re.IGNORECASE)
@@ -32,6 +33,9 @@ SHARED_KNOWLEDGE = (
     # A certified query's file name is arm D's function name. Both arms read it.
     "the certified query `trace_supply_exposure`",
 )
+CERTIFIED_ROWS = tuple(f"'{q.name}'" for q in load_certified())
+"""Each certified query's name as a whole SQL literal: its row in
+ref.certified_queries, whose rows equal what P1 serves (dbx-layer-8 rule 1)."""
 SQL_TEXT = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*")
 
 
@@ -67,6 +71,8 @@ def _arm_d_text(compiled: Path) -> dict[str, list[str]]:
 
 
 def _findings(text: str) -> list[str]:
+    if text in CERTIFIED_ROWS:
+        return []
     for allowed in SHARED_KNOWLEDGE:
         text = text.replace(allowed, "")
     return [
