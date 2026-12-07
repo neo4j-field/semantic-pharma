@@ -18,6 +18,7 @@ D's P2 returns the shape that contract revisions 3, 3.1 and 3.6 fix, so lane E's
 8. **Fixture:** The `uc` fixture in `tests/pharma_semantic_databricks/test_tools.py` models a `routines` row for each certified query, so a certified query is found offline.
 9. **Name unchanged:** Keep the tool name `uc_describe`. Branch `arms-wire` renames it to `uc_describe_object`.
 10. **Least code:** Where N's `tool_describe.py` already builds a part of the shape from the shared knowledge, move that part to a shared module and call it from both sides, rather than writing it twice. Add `src/pharma_semantic/shared/` and `src/pharma_semantic/neo4j/tool_describe.py` changes only for that move.
+12. **9b review follow-ups, test only:** The `dbx-layer-9b` review's SHOULD 1: the rule 1 test in `test_store_function.py` allows only the ArrayAgg, JSONFormat and Struct function types in the store function's body, and it forbids Where, Having, Qualify, Join and Limit nodes. It must catch `HAVING user() IS NOT NULL` and a JOIN filter. NIT 1: the rule 3 grant test matches the grantee, ``TO `{role}` ``.
 11. **Tests first, visibly:** Commit each test before its code. Each commit cites its contract revision line.
 
 ## Paths
