@@ -35,7 +35,7 @@ Each layer change cites its source in the commit message: a `b2-diagnosis.md` it
 ## Checks
 
 - **While you build:** Run only the tests you changed, by node id: `timeout 600 uv run pytest tests/x.py::test_name < /dev/null`. Never run a whole slow file to check one test, and never run the whole suite.
-- **No Docker:** Do not run Docker tests. N's live graph tests run in CI only.
+- **No Docker:** Do not run Docker tests. CI leaves them out too, so the driver runs them locally before it merges a branch that changes them.
 - **Before you push:** `uv run ruff check`, `uv run ruff format --check` and `timeout 900 uv run mypy < /dev/null` on the files you changed. Then the fast check, `timeout 1200 uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again.
 - **Push and CI:** Push only your branch, with `git push origin op/b3-<name>`. Then run `uv run python scripts/b2/ci_wait.py op/b3-<name> <full tip SHA> --worktree <your worktree> < /dev/null` in the background, and report its result.
 - **Rebase:** When the driver tells you lane A has merged, rebase with `git rebase b3`, using the local ref, because `git fetch` is denied. Rebuild any compiled output and run your tests again.
