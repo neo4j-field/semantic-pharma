@@ -1424,3 +1424,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - The earlier rebuild note for genie_baseline.py is withdrawn. approval.md pins no scripts/live file, and the clean-tree tie on `scripts/live` already covers it.
     - The patch sha256 values are r4-dbx cdc43dc7…, r4-genie 77eaa6ac… and r4-aura 5719cccb….
   - **Next:** R4 waits for the user to apply the patches and give each live step its own go. The order is the Databricks redeploy, then the fresh Genie space, then the Aura reset, under the $15 cap shared with R5.
+- **User dialog, 2026-12-07:**
+  - **R4:** After the user applies and commits the three patches, the driver runs all three live steps in order: the Databricks redeploy, the fresh Genie space, then the Aura reset. It stops at the first failure, or if the printed D snapshot is not 571d233f.
+  - **R5:** The same go covers the R5 smoke pass straight after R4, within the $15 cap shared by R4 and R5.
+  - **Batch cap:** It is set at the go after the dry run, as planned.
+  - **Branches:** The user asked the driver to delete the 46 op/b3-* branches merged into b3, plus op/b3-knowledge-gaps, whose commits are all in b3 by patch id. Their commit ids are saved in scratch b3-deleted-branches-1207.txt. The driver's delete command was refused by the permission check, so the user runs it.
