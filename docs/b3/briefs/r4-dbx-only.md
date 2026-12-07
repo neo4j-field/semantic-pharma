@@ -15,8 +15,8 @@ Branch `op/b3-r4-dbx-only`. Track: phase R4 of `docs/b3/b3-improved.md`, the ite
 ## Acceptance rules
 
 1. **The flag:** `--databricks-only` runs the build phase, the metadata phase and the domains, in that order, with the same absolute input paths as the no-argument path. It never runs the Genie section and never runs the key check. Passing it with `--key-check-only` exits 2 before any call.
-2. **Refusals before any write:** After `guard.require_ready()`, the path refuses the shared warehouse `1ad956697a680c71` as the configured warehouse. It also refuses when the catalogs it would deploy to differ from the catalogs the harness reads for arm D at run time. Both refusals exit nonzero before the first deploy call. Name the catalog rule in the docstring.
-3. **Grants:** After the three deploy calls, each role group in `principals.yaml` holds read on every reference table and `EXECUTE` on every `tools` function that D's handlers use. Use the existing grant code in `pharma_infra.databricks.grants` or its SQL files. Do not add another grant path. Change no Genie permission. An offline test checks that the grant set covers every reference table and `tools` function in D's compiled layer, so a new object without a grant fails CI.
+2. **Refusals before any write:** After `guard.require_ready()`, the path refuses the shared warehouse `1ad956697a680c71` as the configured warehouse. It also refuses unless `PHARMA_ENV_FILE` names the same file the harness loads, `launch.LIVE_ENV_FILE`, and refuses the default catalog names in `DEFAULT_NAMES`. The deploy and arm D then read one env file, so their catalogs match by construction. Both refusals exit nonzero before the first deploy call. Name the catalog rule in the docstring.
+3. **Grants:** After the three deploy calls, the path runs only the semantic-catalog statements of `grants_pharma.sql`, rendered through `pharma_infra.databricks.grants`, plus the Genie ref-table grants `run()` makes today, for each role group in `principals.yaml`. It adds no direct `SELECT` on any other ref table. D reaches the ref and store tables only through owner-rights `tools` functions, so `EXECUTE` on the `tools` schema is enough. Do not add another grant path or SQL file. Change no Genie space permission. An offline test checks that every `tools` function D's handlers call is covered by the `EXECUTE` grant, and that every table D's compiled layer reads is reached through a `tools` function or a metric view. A new object without a grant then fails CI.
 4. **Output:** One line per step. No SQL text, key, question text or Genie space id. A failed call exits nonzero before any later call or the grants.
 5. **The no-argument path is unchanged:** Its existing tests pass as they are.
 6. **Tests first, with fakes:** Tests cover the call order, that the Genie section and the key check never run, both refusals happening before any call, the flag clash and the grant coverage. Show each of these mutants fails a test, then revert it:
@@ -30,7 +30,7 @@ Branch `op/b3-r4-dbx-only`. Track: phase R4 of `docs/b3/b3-improved.md`, the ite
 8. **Grants stay in the semantic catalog [seq M3]:** Every grant this path adds names an object in the semantic catalog only, never the data catalog or the foreign catalog. Every arm's direct rights on those are the reference under contract 3.8. An offline test checks this.
 9. **No tracked file [seq S1]:** The path writes no tracked file, so the next R4 step's clean-inputs check still passes. A test checks it on the fakes.
 
-Rules 7 to 9 were added after seq's review of 2026-12-07.
+Rules 7 to 9 were added after seq's review of 2026-12-07. Rules 2 and 3 were narrowed by the driver's ruling on the builder's questions the same day. Option (c) sets the catalog check. No ref table gains direct read, because all arms share the role principals. Output capture on this path only is accepted for rule 4.
 
 ## Paths
 
