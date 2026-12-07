@@ -1239,3 +1239,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The values file `runs-local/r5-values.yaml` is git-ignored and byte-identical across two runs. Its sha256 is `83d8e63c…b6246`, recorded for pre-registration 3. The file holds 32 calls.
   - Review is sent to the lane C reviewer. The review also checks Semgrep's f-string DuckDB identifiers in `scripts/b2/r5_calls.py`, and whether the manifest tie reaches the committed pin.
   - **R5 item:** `trace_supply_exposure` with a NULL material returns 221 rows, over the 200-row limit. Its `example_path` and `via_material` also differ between two runs. The offline row-equality test covers only the generated P5 and P6 calls. R5's NULL-material check must compare row counts and the stable columns only, or set an order.
+- **r4-fresh-genie split, 2026-12-07:** The builder stopped at 633 changed lines against the 400 stop line, before pushing. All 6 mutants were killed. Driver ruling: split it, keeping every learning-check path.
+  - **Branch 1, `op/b3-r4-fresh-genie`:** Rules 1 to 6, 8, 10, 11, 13 and 14.
+  - **Branch 2, `op/b3-r4-genie-learning`:** Rules 7 and 12, the learning check. It is cut from `b3` after branch 1 merges.
+  - **Fast check:** Each branch keeps the fast check's test ratio.
+  - **R4 order, now:** r4-dbx-only, then r4-fresh-genie, then r4-genie-learning merge. Only after that does the user apply the three patches. seq's condition is that the patches go on only after `require_data` and the learning check are on `b3`.
