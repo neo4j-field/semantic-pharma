@@ -80,11 +80,54 @@ def arm_n_files(root: Path) -> list[str]:
     return sorted(paths)
 
 
-def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
-    assert snapshot_dir(root / "semantic/databricks")["layer_snapshot"] == ARM_D_LAYER
+# Per docs/b3/briefs/arm-runtime-inputs.md, RUNTIME_LAYER pins every repo file
+# an arm's setup, system prompt or tool handlers read outside data/, by folder
+# glob [seq M1], framed as ARM_N_LAYER is. test_arm_runtime_inputs.py traces each
+# arm. RUNTIME_INPUTS holds each arm's globs and the digest covers their union.
+# D's tools read the knowledge and contracts/tables.json at run time, which
+# ARM_D_LAYER does not cover (n-pin-inputs review MUST-1). arms.yaml is read too,
+# but test_tools.py's B3_ARM_PINS pins it, so ALREADY_PINNED keeps it out of this
+# digest. data/ stays out: guard.require_data() covers it.
+ALREADY_PINNED = frozenset({"eval/config/arms.yaml"})
+SETUP_AND_KNOWLEDGE = (
+    "contracts/tables.json",
+    "eval/config/*.yaml",
+    "semantic/shared/knowledge/*.yaml",
+    "semantic/shared/knowledge/reference/*.json",
+)
+CERTIFIED = "semantic/shared/certified/*.sql"
+RUNTIME_INPUTS = {
+    Arm.WAREHOUSE: SETUP_AND_KNOWLEDGE,
+    Arm.KNOWLEDGE: SETUP_AND_KNOWLEDGE,
+    Arm.GENIE: SETUP_AND_KNOWLEDGE,
+    Arm.DATABRICKS: (*SETUP_AND_KNOWLEDGE, CERTIFIED),
+    Arm.NEO4J: (*SETUP_AND_KNOWLEDGE, CERTIFIED, "semantic/neo4j/*.cypher"),
+}
+RUNTIME_LAYER = "d07bc5a9248f24a4b7e107490e1355bf4d280f8e45af6cf8360a8a9cd7a57dc4"
+
+
+def runtime_files(root: Path, globs: tuple[str, ...]) -> list[str]:
+    """The sorted repo paths the globs match, less ALREADY_PINNED."""
+    paths = (p.relative_to(root).as_posix() for g in globs for p in root.glob(g))
+    return sorted(set(paths) - ALREADY_PINNED)
+
+
+def _digest(root: Path, files: list[str]) -> str:
+    """Each file as its repo path, a zero byte, its bytes and a zero byte."""
     digest = hashlib.sha256()
-    for rel in arm_n_files(root):
+    for rel in files:
         data = (root / rel).read_bytes()
         assert b"\0" not in data, rel
         digest.update(rel.encode() + b"\0" + data + b"\0")
-    assert digest.hexdigest() == ARM_N_LAYER
+    return digest.hexdigest()
+
+
+def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
+    assert snapshot_dir(root / "semantic/databricks")["layer_snapshot"] == ARM_D_LAYER
+    assert _digest(root, arm_n_files(root)) == ARM_N_LAYER
+
+
+def test_the_arm_runtime_inputs_are_pinned(root: Path) -> None:
+    """arm-runtime-inputs rule 2: one digest over every arm's runtime globs."""
+    globs = tuple(g for arm_globs in RUNTIME_INPUTS.values() for g in arm_globs)
+    assert _digest(root, runtime_files(root, globs)) == RUNTIME_LAYER
