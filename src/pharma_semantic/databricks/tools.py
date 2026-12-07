@@ -8,6 +8,8 @@ the Databricks SQL backend as the context's principal, and returns a C3
 objects in one ``SELECT``, with their joins and the metric views of their domains.
 ``uc_join_path`` (contract P4) reads the approved join paths from the compiled
 ``join_paths`` function and applies the join path rule in Python.
+``uc_query_metric`` (contract P3) runs ``MEASURE()`` over a ratified metric's
+view, grouped and filtered by the dimensions lane A's shared spec declares.
 A UC function tool takes the input of the arm N tool of the same name, or its own
 arm D schema when there is none, and returns the function's result rows. The two
 certified query tools (P5 and P6) pass their inputs as native named parameters,
@@ -22,16 +24,19 @@ The harness owns the SQL backend. This module sees it only through the
 from __future__ import annotations
 
 import functools
+import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise, permutations, product
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from databricks.sdk.service.catalog import TableType
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_semantic.databricks.common import (
     JOIN_PATHS_FUNCTION,
+    METRICS_SCHEMA,
     TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
     sql_str,
@@ -42,10 +47,16 @@ from pharma_semantic.shared.certified import (
     CertifiedQueryError,
     load_certified,
 )
-from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_semantic.shared.knowledge import (
+    load_knowledge,
+    role_names,
+    unknown_role_error,
+)
+from pharma_semantic.shared.metric_specs import load_metric_specs
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
+    INPUT_WHITESPACE,
     MAX_CONTEXT_OBJECTS,
     ROW_LIMIT,
     TIMEOUT_S,
@@ -153,6 +164,8 @@ UC_JOIN_PATH = "uc_join_path"
 _UC_JOIN_PATH_PARAMS = (Param("from", "string", True), Param("to", "string", True))
 """Contract P4 inputs. Lane E puts the schema in tool_contract.py and arms.yaml,
 then the tool joins ``TOOL_NAMES`` and ``handlers``."""
+UC_QUERY_METRIC = "uc_query_metric"
+"""Contract P3. It joins ``TOOL_NAMES`` and ``handlers`` as ``uc_join_path`` does."""
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -239,6 +252,107 @@ def certified_call_sql(tool: MirroredTool) -> str:
     )
     function = ResourceNames.from_env().physical(tool.fq_function)
     return f"SELECT * FROM {function}({args})"
+
+
+class _MetricModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class MetricFilter(_MetricModel):
+    """Revision 3.3, "P3 filter ops": one filter on a declared dimension. A
+    boolean is not a number here, as in JSON."""
+
+    column: str = Field(min_length=1)
+    op: Literal["=", "!=", "<", "<=", ">", ">="]
+    value: str | int | float = Field(union_mode="left_to_right")
+
+
+class MetricInput(_MetricModel):
+    """The P3 input object."""
+
+    metric: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    dimensions: list[str] | None = None
+    filters: list[MetricFilter] | None = None
+
+
+def metric_input(tool_input: Mapping[str, Any]) -> MetricInput:
+    """The validated P3 input, or a ``ToolInputError`` naming each bad field."""
+    try:
+        return MetricInput.model_validate(tool_input)
+    except ValidationError as exc:
+        raise ToolInputError(
+            "; ".join(
+                f"input {'.'.join(map(str, e['loc']))!r}: {e['msg']}"
+                for e in exc.errors()
+            )
+        ) from None
+
+
+_SPEC_DATE = "2000-01-01"
+"""The as-of date fills only a spec's source and text, never its name, status or
+dimensions, so any valid date gives the dimensions P3 reads."""
+
+
+@functools.cache
+def ratified_dimensions() -> dict[str, tuple[str, ...]]:
+    """Each ratified metric's declared dimensions, from lane A's shared specs,
+    which D's metric views compile from. Read once per process."""
+    specs = load_metric_specs(_SPEC_DATE)
+    return {n: s.filter_columns for n, s in specs.items() if s.status == "ratified"}
+
+
+@functools.cache
+def _roles() -> tuple[str, ...]:
+    return tuple(role_names(load_knowledge()))
+
+
+def known_role(requested: str) -> str:
+    """Revision 3.3: the org.yaml role ``requested`` names, trimmed and matched
+    without case as ``check_policy`` matches it, else the unknown-role error."""
+    wanted = requested.strip(INPUT_WHITESPACE).upper()
+    for role in _roles():
+        if role.upper() == wanted:
+            return role
+    raise ToolInputError(unknown_role_error(requested, _roles()))
+
+
+def _quoted(name: str) -> str:
+    return f"`{name}`"
+
+
+def metric_sql(given: MetricInput) -> tuple[str, dict[str, str]]:
+    """Contract P3 on D: ``MEASURE()`` over the metric view, with the named
+    parameters ``f0``, ``f1`` and so on, one per filter in input order.
+
+    Revision 3.4: names match with case, and each value is STRING text, a
+    number's as ``json.dumps`` gives it. Revision 3.3 [seq S2]: the columns are
+    the dimensions in the order given, repeats dropped, then the metric.
+    """
+    if (declared := ratified_dimensions().get(given.metric)) is None:
+        raise ToolInputError(f"{given.metric} is not a ratified metric")
+    asked = list(dict.fromkeys(given.dimensions or ()))
+    filters = given.filters or []
+    if bad := [n for n in [*asked, *(f.column for f in filters)] if n not in declared]:
+        raise ToolInputError(
+            f"{given.metric} does not declare {', '.join(dict.fromkeys(bad))}; "
+            f"its dimensions are: {', '.join(declared)}"
+        )
+    measure = _quoted(given.metric)
+    view = ResourceNames.from_env().physical(f"{METRICS_SCHEMA}.{given.metric}")
+    select = [*map(_quoted, asked), f"MEASURE({measure}) AS {measure}"]
+    lines = ["SELECT " + ", ".join(select), f"FROM {view}"]
+    if filters:
+        where = [f"{_quoted(f.column)} {f.op} :f{i}" for i, f in enumerate(filters)]
+        lines.append("WHERE " + " AND ".join(where))
+    if asked:
+        lines.append("GROUP BY " + ", ".join(map(_quoted, asked)))
+        lines.append("ORDER BY " + ", ".join(map(_quoted, asked)))
+    parameters = {
+        f"f{i}": f.value if isinstance(f.value, str) else json.dumps(f.value)
+        for i, f in enumerate(filters)
+    }
+    return "\n".join(lines), parameters
 
 
 def _name_parts(obj: str) -> list[str]:
@@ -581,10 +695,11 @@ class DatabricksTools:
         """A certified query returns contract P5 and P6's shape, naming the query
         and giving its certified text, and runs with its inputs as named
         parameters. Any other mirrored tool names its function. A certified
-        tool whose query is missing raises when called and runs no SQL."""
+        tool whose query is missing raises here, when the handler is built, so
+        ``configure`` fails before any paid turn [lane B recheck R2]."""
+        query = certified_query(tool.function) if tool.certified else None
 
         def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
-            query = certified_query(tool.function) if tool.certified else None
             parameters: dict[str, str | None] | None = None
             try:
                 if query is None:
@@ -682,6 +797,27 @@ class DatabricksTools:
         context = UcContext(tuple(described), joins, views, meta.truncated)
         return ToolResult(result=asdict(context), meta=meta)
 
+    def uc_query_metric(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Contract P3 as the run's principal [revision 3.3, seq S1]: the
+        ``role`` argument must be a known role and is otherwise unused."""
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        try:
+            given = metric_input(tool_input)
+            known_role(given.role)
+            sql, parameters = metric_sql(given)
+            out = self._execute(sql, ctx, meta, parameters)
+        except (ToolInputError,) + self.error_types as exc:  # noqa: RUF005 - mypy rejects the unpack
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        result = {
+            "metric": given.metric,
+            "sql": sql,
+            "columns": out.columns,
+            "rows": [dict(zip(out.columns, r, strict=True)) for r in out.rows],
+            "row_count": len(out.rows),
+            "truncated": out.truncated,
+        }
+        return ToolResult(result=result, meta=meta)
+
     def uc_join_path(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
         """Contract P4 over the approved join paths of the compiled layer only."""
         meta = ToolMeta(platform=Platform.DATABRICKS)
@@ -721,7 +857,9 @@ def configure(
     global _configured
     names = ResourceNames.from_env()
     tags = frozenset(domain_tag(p, names) for p in load_knowledge().data_products)
-    _configured = DatabricksTools(executor, error_types, tags)
+    built = DatabricksTools(executor, error_types, tags)
+    built.handlers()  # a missing certified query raises before any paid turn
+    _configured = built
     return _configured
 
 
@@ -751,9 +889,12 @@ __all__ = [
     "MIRRORED",
     "TOOL_NAMES",
     "UC_JOIN_PATH",
+    "UC_QUERY_METRIC",
     "ApprovedPath",
     "Context",
     "DatabricksTools",
+    "MetricFilter",
+    "MetricInput",
     "MirroredTool",
     "NoJoinPathError",
     "SqlExecutor",
@@ -765,5 +906,9 @@ __all__ = [
     "describe_result",
     "is_foreign_object",
     "join_paths_sql",
+    "known_role",
+    "metric_input",
+    "metric_sql",
+    "ratified_dimensions",
     "tool_handler",
 ]
