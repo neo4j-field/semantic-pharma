@@ -273,6 +273,33 @@ def test_the_ratio_counts_a_scripts_file_as_source(tmp_path: Path) -> None:
     assert fc.ratio_failures(*fc.added_lines(tmp_path, "HEAD~3")) == []
 
 
+def test_the_ratio_counts_gross_source_and_net_test_lines(tmp_path: Path) -> None:
+    """Kit ruling, b3 bba4f7b2, with seq's review: a +75 -75 test refold adds no
+    test lines, and a +20 -20 source refold still sets a cap."""
+    _git(tmp_path, "init", "-q", "-b", "b3")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    _commit_file(tmp_path, "tests/scripts/test_x.py", 75, "base")
+    _commit_file(tmp_path, "src/pharma_infra/b.py", 20, "base source")
+    (tmp_path / "tests/scripts/test_x.py").write_text("y = 2\n" * 75)
+    _git(tmp_path, "add", "tests")
+    _commit_file(tmp_path, "src/pharma_infra/a.py", 10, "test refold")
+    assert fc.added_lines(tmp_path, "HEAD~1") == (10, 0)
+    _commit_file(tmp_path, "tests/scripts/test_y.py", 13, "13 net test lines")
+    assert fc.ratio_failures(*fc.added_lines(tmp_path, "HEAD~2")) != []
+    (tmp_path / "src/pharma_infra/b.py").write_text("y = 2\n" * 20)
+    _git(tmp_path, "add", "src")
+    _commit_file(tmp_path, "tests/scripts/test_z.py", 10, "source refold")
+    assert fc.added_lines(tmp_path, "HEAD~1") == (20, 10)
+    _git(tmp_path, "rm", "-q", "tests/scripts/test_x.py")
+    (tmp_path / "src/pharma_infra/c.py").write_text("x = 1\n" * 10)
+    _git(tmp_path, "add", "src")
+    _commit_file(tmp_path, "tests/scripts/test_w.py", 13, "test swap")
+    swap = fc.added_lines(tmp_path, "HEAD~1")
+    assert swap == (10, 13) and fc.ratio_failures(*swap) != []
+
+
 def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-q", "-b", "b3")
     _git(tmp_path, "config", "user.email", "t@example.com")

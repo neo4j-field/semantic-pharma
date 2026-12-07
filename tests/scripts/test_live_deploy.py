@@ -4,14 +4,14 @@ import importlib.util
 import json
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
 
-from pharma_infra.core.context import Context
+from pharma_infra.core.context import Context, InfraError
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
@@ -305,3 +305,103 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
         "no table",
     ):
         assert secret not in text
+
+
+BENCH_ENV = _ENV | {"PHARMA_DBX_SEMANTIC_CATALOG": "pharma_semantic_b2"}
+READY, LINES = ["guard", "data"], ["checks passed", "deploy build: ok"]
+DEPLOYED = [*READY, "settings", *["deploy"] * 3]
+DONE = [*LINES, "deploy metadata: ok", "deploy domains: ok"]
+
+
+class DbxOnly:
+    """Fakes for one case. The deploy and grants log SQL and ids like the real calls."""
+
+    def __init__(self, case: str) -> None:
+        self.case = case
+        self.calls: list[str] = []
+        self.argv: list[list[str]] = []
+        env = _ENV if case == "default catalog" else BENCH_ENV
+        shared = {"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}
+        self.env = env | (shared if case == "shared warehouse" else {})
+
+    def data(self) -> None:
+        self.calls.append("data")
+        if self.case == "data differs":
+            sys.exit("live script refused: data/x.parquet does not match")
+
+    def sign_in(self, env: object) -> SimpleNamespace:
+        self.calls.append("sign in")
+        return _space("wh-bench")
+
+    def create(self, **kw: object) -> Context:
+        self.calls.append("settings")
+        return Context(env=dict(self.env), make_workspace=self.sign_in)
+
+    def deploy(self, args: list[str]) -> int:
+        self.calls.append("deploy")
+        self.argv.append(args)
+        sys.stdout.write("deploy host=adb-1 space-1\n")
+        sys.stderr.write("step 1 [schemas] CREATE SCHEMA x\n")
+        return 2 if self.case == "deploy fails" and len(self.argv) == 2 else 0
+
+    def grant(self, ctx: Context, *, semantic_only: bool) -> int:
+        self.calls.append("grants" if semantic_only else "all grants")
+        sys.stderr.write("+ SQL on warehouse wh-bench: GRANT SELECT\n")
+        if self.case == "grants fail":
+            raise InfraError("GRANT SELECT failed")
+        return 0
+
+
+EXPECTED = {  # Each case's calls and printed lines.
+    "pass": ([*DEPLOYED, "grants"], [*DONE, "grants: ok"]),
+    "flag clash": ([], []),
+    "data differs": (READY, []),
+    "no env file": (READY, []),
+    "other env file": (READY, []),
+    "default catalog": ([*READY, "settings"], []),
+    "shared warehouse": ([*READY, "settings"], []),
+    "deploy fails": (DEPLOYED[:-1], [*LINES, "deploy metadata: exit 2"]),
+    "grants fail": ([*DEPLOYED, "grants"], [*DONE, "grants: failed"]),
+}
+
+
+@pytest.mark.parametrize("case", EXPECTED)
+def test_databricks_only_deploys_three_sections_then_grants(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    """r4-dbx-only rules 1, 2, 4, 7 and 9: the flag clash exits 2, a refusal comes
+    before any call, then build, metadata and domains with the no-argument paths
+    and the grants. No Genie or key check, one line per step, no tracked file."""
+    steps, lines = EXPECTED[case]
+    monkeypatch.setattr(script.launch, "LIVE_ENV_FILE", tmp_path / "live.env")
+    monkeypatch.delenv("PHARMA_ENV_FILE", raising=False)
+    if case != "no env file":
+        named = tmp_path / ("other.env" if "other" in case else "live.env")
+        monkeypatch.setenv("PHARMA_ENV_FILE", str(named))
+    fake = DbxOnly(case)
+    calls = fake.calls
+    monkeypatch.setattr(script.guard, "require_ready", lambda: calls.append("guard"))
+    monkeypatch.setattr(script.guard, "require_data", fake.data)
+    monkeypatch.setattr(script.Context, "create", fake.create)
+    monkeypatch.setattr(script.cli, "main", fake.deploy)
+    monkeypatch.setattr(script.grants, "run", fake.grant)
+    monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check"))
+    before = script.guard.git("status", "--porcelain")
+    clash = ["--key-check-only"] if case == "flag clash" else []
+    with pytest.raises(SystemExit) if case != "pass" else nullcontext() as stop:
+        script.main(["--databricks-only", *clash])
+    out = capsys.readouterr()
+    if stop:
+        assert stop.value.code not in (0, None)
+        assert (stop.value.code == 2) == bool(clash)
+    assert calls == steps
+    assert fake.argv == script.deploy_argv()[: len(fake.argv)]
+    assert [args[-2:] for args in fake.argv] == SELECTIONS[: len(fake.argv)]
+    assert out.out.splitlines() == lines
+    for secret in ("CREATE", "GRANT", "space-1", "host="):
+        assert secret not in out.out + out.err + str(stop and stop.value.code)
+    assert script.guard.git("status", "--porcelain") == before
