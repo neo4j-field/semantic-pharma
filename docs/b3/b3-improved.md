@@ -156,7 +156,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 **R4, live**
 Each live step has its own guard patch, which the user applies, and its own go [N2].
 - [ ] The Databricks layer redeploys to the bench catalog only. Its guard patch and go.
-- [ ] A fresh Genie space deploys. Its id goes in the env file and the manifest only. G's principals get CAN_RUN only, and the Genie learning check runs. Its guard patch and go.
+- [ ] A fresh Genie space deploys. Its id goes in the env file and the manifest only. G's principals get CAN_RUN only, and the Genie learning check runs. The space lists no `tools` function of D's store, such as P1's store function [seq M1]. Its guard patch and go.
 - [ ] `reset_aura.py` rebuilds N, and the export hash is recorded. Its guard patch and go.
 - [ ] The snapshot freeze records D's snapshot, N's export hash, G's space content hash and K's text hash.
 

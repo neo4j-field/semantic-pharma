@@ -8,10 +8,10 @@ D's P1 reads its store through one compiled `tools` SQL function that runs with 
 
 ## Acceptance rules
 
-1. **The function:** Compile one table function in D's `tools` schema. It returns the store's rows: one row per store table, holding that table's rows as one JSON array, as P1's statement does today. Build it next to `join_paths_function` in `functions.py`. Its comment says only what it returns.
+1. **The function:** Compile one table function in D's `tools` schema. It returns the store's rows: one row per store table, holding that table's rows as one JSON array, as P1's statement does today. Build it next to `join_paths_function` in `functions.py`. Its comment says only what it returns. It takes no argument and filters nothing by caller: no `current_user()` and no `is_account_group_member()`. Role shaping stays in the shared helpers, as on N. A test on the compiled body checks this [seq C1].
 2. **P1 calls it:** P1 runs one `SELECT` over that function and nothing else. The DuckDB equality and decisions tests run through the same SQL, so they still prove equality with N.
 3. **No grant change:** `grants_pharma.sql` and the infra grants are unchanged. A test checks that every role that can call `uc_join_path`'s function can call the new one, from the compiled grants.
-4. **run_sql refuses it:** D's `run_sql` must refuse a statement that names the new function, as it refuses the rest of the semantic layer. Show this with a test of the existing refusal. If that test needs a path outside this brief, stop and report.
+4. **Every arm's run_sql refuses it [seq M1]:** An owner's-rights function hands any caller D's whole store. So the existing refusal must hold for W, K, N and D on a statement that names the function bare, fully qualified, and backticked. For W, N and K that is `auditor_flags` through `fence.arms` in `cli.py`. For D it is `RUN_SQL_FENCED_ARMS`. Give the test's node id and result in the report. If that test needs a path outside this brief, stop and report.
 5. **Recompile:** Recompile and report the snapshot id and the compile report's count changes.
 6. **Tests first, visibly:** Commit each test before its code. Each commit cites the `dbx-layer-9` review MUST 3.
 
