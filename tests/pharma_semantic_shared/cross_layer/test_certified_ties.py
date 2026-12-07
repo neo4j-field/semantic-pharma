@@ -19,6 +19,8 @@ SMALLEST = ["RM-A", "IN-X", "FG-1"]
 """Three paths reach FG-1 at depth 2. This one is the smallest."""
 SHORTEST = ["RM-A", "IN-Z", "FG-2"]
 """FG-2's depth-2 path sorts after its depth-3 path RM-A, IN-P, IN-Q, FG-2."""
+ENDED = [2023, 2025, 2021, 2024, 2022]
+"""Years old IN-X to FG-OLD edges ended. Only ended orders their rows."""
 TABLES: dict[str, list[tuple[object, ...]]] = {
     "supply_demo.dbo.material": [
         ("RM-A", "ROH", "a"), ("RM-B", "ROH", "b"), ("IN-X", "HALB", "x"),
@@ -31,8 +33,7 @@ TABLES: dict[str, list[tuple[object, ...]]] = {
         ("RM-B", "IN-X", date(2020, 1, 1), None),
         ("IN-X", "FG-1", date(2020, 1, 1), None),
         ("IN-Y", "FG-1", date(2020, 1, 1), None),
-        ("IN-X", "FG-OLD", date(2020, 1, 1), date(2024, 1, 1)),
-        ("IN-X", "FG-OLD", date(2020, 1, 1), date(2025, 1, 1)),
+        *[("IN-X", "FG-OLD", date(2020, 1, 1), date(y, 1, 1)) for y in ENDED],
         ("RM-A", "IN-P", date(2020, 1, 1), None),
         ("IN-P", "IN-Q", date(2020, 1, 1), None),
         ("IN-Q", "FG-2", date(2020, 1, 1), None),
@@ -47,7 +48,7 @@ TABLES: dict[str, list[tuple[object, ...]]] = {
     ],
     "pharma_demo.core.product": [],
 }  # fmt: skip
-"""Tied rows for every pick and every order column: two old FG-OLD edges, NDCs
+"""Tied rows for every pick and every order column: old FG-OLD edges, NDCs
 where ndc11 and ndc_dashed sort apart and two share an ndc11, and RM-A listed
 twice for SUP-1 with different qualified flags."""
 COLUMNS = {
@@ -95,7 +96,7 @@ def test_trace_supply_exposure_is_the_same_in_both_load_orders() -> None:
     pairs = [(r["material"], r["qualified"]) for r in starts]
     assert pairs == [("RM-A", "N"), ("RM-A", "Y"), ("RM-B", "Y")]
     ended = [r["ended"] for r in forward if r["row_type"] == "expired_edge"]
-    assert ended == [date(2024, 1, 1), date(2025, 1, 1)]
+    assert ended == [date(y, 1, 1) for y in sorted(ENDED)]
 
 
 @pytest.mark.parametrize("reverse", [False, True], ids=["forward", "reverse"])
