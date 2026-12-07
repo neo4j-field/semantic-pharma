@@ -1244,3 +1244,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Branch 2, `op/b3-r4-genie-learning`:** Rules 7 and 12, the learning check. It is cut from `b3` after branch 1 merges.
   - **Fast check:** Each branch keeps the fast check's test ratio.
   - **R4 order, now:** r4-dbx-only, then r4-fresh-genie, then r4-genie-learning merge. Only after that does the user apply the three patches. seq's condition is that the patches go on only after `require_data` and the learning check are on `b3`.
+- **Lane C reviews, 2026-12-07:**
+  - **p7-seed fix check at b38d9205:** FINDINGS, MUST 1. The differing-row test lost its `_p7_equal` call, and mutant E1 survives. It is sent back to the builder.
+  - **r5-inputs at 8b93ecf1:** FINDINGS, SHOULD 1 and NIT 2.
+    - **Five driver checks:** All five hold. Semgrep's SQL names come from committed code only. The values file ties to the committed pin. The rule 4 audit holds. The review found no padding.
+    - **Fixes:** SHOULD 1 adds a property test for first-in-sort-order picks, not pinned values. NIT 1 removes a dead branch.
+  - **Fast check gap:** The test ratio rule counts only `src/` as source. The lane D builder fixes `scripts/b2/fast_checks.py` on `op/b3-r4-fresh-genie`, so Python under `scripts/` counts. Driver ruling 2026-12-07.
+  - **Open layer item, not yet ruled:** `trace_supply_exposure` and `shortest_bom_path` tie on `MIN_BY(..., depth)` in the committed certified SQL. With ties, D and N can return different rows for the same agent call.
+    - **The candidate fix:** A total tie-break in both queries. It changes the layer, so it must land before the R4 deploy or wait for B4.
+    - **Who rules:** seq is asked first.
