@@ -9,6 +9,7 @@ Arm N runs the certified SQL text that `pharma-neo build` writes into CertifiedQ
 ## Acceptance rules
 
 1. **The wider hash:** In `tests/pharma_eval/test_supply_demo_fence.py`, the arm N digest covers `semantic/neo4j/*.cypher` and `semantic/shared/certified/*.sql`. Files go in sorted order by repo-relative path. Each file feeds the digest as its repo-relative path, a zero byte, its bytes and a zero byte. Use the repo path, not the bare name, so two files with the same name in different folders cannot collide.
+   The same test asserts that no hashed file holds a zero byte, so no file's bytes can be read as a separator [seq NIT, 2026-12-07].
 2. **The new pin:** `ARM_N_LAYER` is set to the value a fresh run gives on this branch. The comment above it names this brief.
 3. **Tests that fail without it:** Show that each of these mutants fails the fence test, then revert it:
    - one byte changed in a certified SQL file;
