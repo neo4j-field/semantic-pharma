@@ -56,9 +56,10 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # B3 changes both layers on purpose. Per docs/b3/steps.md "Layer pins", the lane
 # that changes a layer updates its pin. ARM_N_LAYER: B3 lane C's P2, P4, P5 and
 # P6 statements in semantic/neo4j/tools.cypher, round 2's P2 facts and P3, then
-# round 3's P1 platforms, organization and aligned_with.
+# round 3's P1 platforms, organization and aligned_with, then neo-layer-4's
+# table status_listed (round 3 review NIT 2).
 ARM_D_LAYER = "sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2"
-ARM_N_LAYER = "1748be7fcd9e46b333f892e3365158ea3b6bf88745d0d91731f4b5722ebc0c47"
+ARM_N_LAYER = "c3e56db7f3564127e0a84aa10e7d9c812d89df507fb4f4e5502c259e836c1aef"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:

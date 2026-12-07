@@ -243,12 +243,15 @@ def platform_entry(row: Row) -> dict[str, Any]:
 
 def context_table(row: Row) -> dict[str, Any]:
     """The described table with its keys: ``table_descriptions`` when it has
-    a curated description, ``table_status`` when its status is not ratified."""
+    a curated description, ``table_status`` when the status knowledge has an
+    entry for it, whatever the status says (round 3 review NIT 2)."""
     table = row["table"]
     keys = [f"table_descriptions:{table}"] if row.get("description") else []
-    if row.get("status") not in (None, RATIFIED):
+    if row.get("status_listed"):
         keys.append(f"table_status:{table}")
-    return described(row) | {"keys": keys}
+    out = described(row)
+    out.pop("status_listed", None)
+    return out | {"keys": keys}
 
 
 def knowledge_keys(result: dict[str, Any]) -> list[str]:
