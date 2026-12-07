@@ -15,6 +15,8 @@ Every R5 call has real input values, chosen offline by a fixed rule from the see
    - P6's `material_id` and `finished_good` come from a pair that has a BOM path.
    - A filter value is a value of that column as the dimension renders it. DATE_TRUNC dimensions use the shared date format.
    - The values go in a file under `runs-local/`, which git ignores. The file is never committed. Running the rule twice gives byte-identical files, and a test shows that.
+   - [seq E2] For a P3 filter, take the value from the metric's own source rows, after the metric's own WHERE if it has one. A filter on that value is then non-empty by construction, and the metric view need not run offline. P5 and P6 run over the query's own join on the fixture data.
+   - [seq E1, must] A test asserts that the fixture's manifest hash equals the manifest hash that the R5 plan pins, the one `check_manifest` checks live.
    - `r5_calls.py` reads the values file and writes the values into the calls. It no longer writes empty strings or `!= ''` filters.
 2. **[seq M3] The handlers reach the same input:** For each of the 32 generated calls, with the rule 1 values, run D's handler and N's handler against recording fake backends. Assert that they reach the same normalised input:
    - **P3:** the same metric, dimensions and filters, as parsed from the shared spec. A filter value on a DATE_TRUNC dimension is the same string on both sides.
@@ -31,6 +33,7 @@ Every R5 call has real input values, chosen offline by a fixed rule from the see
   - A call that is empty on both sides passes only as weak, and the count of weak passes is disclosed.
   - If a seed value returns no rows live, R5 stops that call and reports it.
   - R5 never picks a new value at run time.
+  - [seq E1] Before any call, R5 checks that the values file's sha256 equals pre-registration 3's, and stops if not.
 - The values file's sha256 is recorded in pre-registration 3 by the driver, not by this branch.
 
 ## Paths
