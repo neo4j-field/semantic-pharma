@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,10 +23,20 @@ from pharma_semantic.databricks.common import (
     JOIN_PATHS_FUNCTION,
 )
 from pharma_semantic.databricks.tools import MIRRORED
-from pharma_settings.resources import DEFAULT_NAMES
 
 ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
 ENV = {"DATABRICKS_WAREHOUSE_ID": "wh-1"}
+BENCH = {
+    **ENV,
+    "PHARMA_DBX_DATA_CATALOG": "bench_data",
+    "PHARMA_DBX_SEMANTIC_CATALOG": "bench_layer",
+    "PHARMA_DBX_FOREIGN_CATALOG": "bench_foreign",
+    "PHARMA_DBX_FIELD_SALES_GROUP": "bench-sales",
+    "PHARMA_GENIE_SPACE_ID": "bench-genie",
+}
+RENAMED = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
+PLAN = Path(__file__).resolve().parents[2] / "semantic/databricks/deploy_plan.json"
+READER = re.compile(r"CREATE (?:OR REPLACE )?(FUNCTION|VIEW) ([\w.]+)")
 LAYER = "pharma_semantic.ref.dc_service_regions"
 SPACE_TABLES = [
     "pharma_demo.core.account",
@@ -105,74 +116,51 @@ def space_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return compiled, committed
 
 
-def test_grants_every_role(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
-    dbx.existing = {"supply_demo", LAYER}
-    assert grants.run(make_ctx(ENV, workspace=dbx.client())) == 0
-    for role in ROLES:
-        assert dbx.grants_to(role) == [
-            f"GRANT USE CATALOG, USE SCHEMA, SELECT ON CATALOG pharma_demo TO `{role}`",
-            f"GRANT USE CATALOG, BROWSE ON CATALOG pharma_semantic TO `{role}`",
-            f"GRANT USE SCHEMA, SELECT ON SCHEMA pharma_semantic.metrics TO `{role}`",
-            f"GRANT USE SCHEMA, EXECUTE ON SCHEMA pharma_semantic.tools TO `{role}`",
-            f"GRANT USE SCHEMA ON SCHEMA pharma_semantic.ref TO `{role}`",
-            f"GRANT SELECT ON TABLE {LAYER} TO `{role}`",
-            f"GRANT USE CATALOG, USE SCHEMA, SELECT ON CATALOG supply_demo TO `{role}`",
-        ]
-    assert [(a.group_name, a.permission_level) for a in dbx.acl] == [
-        (role, WarehousePermissionLevel.CAN_USE) for role in ROLES
+@pytest.mark.parametrize(
+    ("env", "semantic_only"), [(ENV, False), (BENCH, False), (BENCH, True)]
+)
+def test_grants_every_role(make_ctx, dbx, space_files, env, semantic_only) -> None:  # type: ignore[no-untyped-def]
+    """Each role group gets its grants in the configured catalogs. semantic_only
+    [r4-dbx-only rules 3, 8; seq M3] keeps only the semantic catalog's grants."""
+    ctx = make_ctx(env, workspace=dbx.client(), assume_yes=not semantic_only)
+    layer, foreign = ctx.resources.semantic_catalog, ctx.resources.foreign_catalog
+    dbx.existing = {foreign, f"{layer}.ref.dc_service_regions"}
+    assert grants.run(ctx, semantic_only=semantic_only) == 0
+    want = [
+        f"USE CATALOG, USE SCHEMA, SELECT ON CATALOG {ctx.resources.data_catalog}",
+        f"USE CATALOG, BROWSE ON CATALOG {layer}",
+        f"USE SCHEMA, SELECT ON SCHEMA {layer}.metrics",
+        f"USE SCHEMA, EXECUTE ON SCHEMA {layer}.tools",
+        f"USE SCHEMA ON SCHEMA {layer}.ref",
+        f"SELECT ON TABLE {layer}.ref.dc_service_regions",
+        f"USE CATALOG, USE SCHEMA, SELECT ON CATALOG {foreign}",
     ]
-
-
-def test_grants_use_configured_resources_and_role_group(  # type: ignore[no-untyped-def]
-    make_ctx, dbx, space_files
-) -> None:
-    layer = "benchmark_layer.ref.dc_service_regions"
-    group = "benchmark-sales"
-    env = {
-        **ENV,
-        "PHARMA_DBX_DATA_CATALOG": "benchmark_data",
-        "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer",
-        "PHARMA_DBX_FOREIGN_CATALOG": "benchmark_foreign",
-        "PHARMA_DBX_FIELD_SALES_GROUP": group,
-        "PHARMA_GENIE_SPACE_ID": "benchmark-genie",
-    }
-    dbx.existing = {"benchmark_foreign", layer}
-    assert grants.run(make_ctx(env, workspace=dbx.client())) == 0
-    assert f"GRANT SELECT ON TABLE {layer} TO `{group}`" in dbx.statements
-    assert f"GRANT USE CATALOG, BROWSE ON CATALOG benchmark_layer TO `{group}`" in (
-        dbx.statements
+    want = want[1:6] if semantic_only else want
+    groups = ctx.resources.role_groups
+    for group in groups:
+        assert dbx.grants_to(group) == [f"GRANT {w} TO `{group}`" for w in want]
+    # Plus SHOW GRANTS for the legacy check.
+    assert len(dbx.statements) == len(want) * len(groups) + (not semantic_only)
+    use = (
+        [] if semantic_only else [(g, WarehousePermissionLevel.CAN_USE) for g in groups]
     )
-    assert dbx.acl[0].group_name == group
-    assert dbx.space_acl[0][1] == "benchmark-genie"
-    assert dbx.space_acl[0][2].group_name == group
-    assert not any(
-        "pharma_semantic." in s or "TO `FIELD_SALES`" in s for s in dbx.statements
-    )
+    assert [(a.group_name, a.permission_level) for a in dbx.acl] == use
+    run = [] if semantic_only or env is ENV else [("bench-genie", g) for g in groups]
+    assert [(i, a.group_name) for _, i, a in dbx.space_acl] == run
 
 
-def test_renamed_grants_reject_a_compiled_space_from_another_target(  # type: ignore[no-untyped-def]
-    make_ctx, dbx, space_files
+@pytest.mark.parametrize(
+    ("env", "tables"), [(RENAMED, SPACE_TABLES), (ENV, ["benchmark_layer.ref.t"])]
+)
+def test_grants_reject_a_compiled_space_from_another_target(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, env, tables
 ) -> None:
     compiled, _ = space_files
     compiled.parent.mkdir()
-    compiled.write_text(_space(SPACE_TABLES))
-    env = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
+    compiled.write_text(_space(tables))
     with pytest.raises(InfraError, match="references unexpected catalogs"):
         grants.run(make_ctx(env, workspace=dbx.client()))
-    assert not dbx.statements
-    assert not dbx.acl
-
-
-def test_default_grants_reject_a_compiled_space_from_a_renamed_target(  # type: ignore[no-untyped-def]
-    make_ctx, dbx, space_files
-) -> None:
-    compiled, _ = space_files
-    compiled.parent.mkdir()
-    compiled.write_text(_space(["benchmark_layer.ref.dc_service_regions"]))
-    with pytest.raises(InfraError, match="references unexpected catalogs"):
-        grants.run(make_ctx(ENV, workspace=dbx.client()))
-    assert not dbx.statements
-    assert not dbx.acl
+    assert dbx.statements == dbx.acl == []
 
 
 def test_grants_skip_what_does_not_exist_yet(  # type: ignore[no-untyped-def]
@@ -271,10 +259,12 @@ def test_grants_need_the_warehouse_id(make_ctx, dbx, space_files) -> None:  # ty
 
 def test_grants_stop_when_the_user_says_no(make_ctx, dbx, space_files, asker) -> None:  # type: ignore[no-untyped-def]
     asker.answer = "no"
+    env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
     with pytest.raises(InfraError, match="Stopped by user"):
-        grants.run(make_ctx(ENV, workspace=dbx.client(), assume_yes=False))
+        grants.run(make_ctx(env, workspace=dbx.client(), assume_yes=False))
     assert dbx.statements == []
     assert "starts the warehouse" in asker.prompts[0]
+    assert f"CAN_RUN on Genie space {SPACE_ID}" in asker.prompts[0]
 
 
 @pytest.mark.parametrize("revoke", [False, True])
@@ -288,13 +278,6 @@ def test_dry_run_calls_nothing(make_ctx, space_files, capsys, revoke) -> None:  
     assert "SHOW GRANTS ON CATALOG pharma_semantic" in err
     assert f"Would {'revoke' if revoke else 'list'} the legacy grants" in err
     assert "+ update permissions on warehouse wh-1: CAN_USE for FIELD_SALES" in err
-
-
-def test_dry_run_lists_the_grants_it_cannot_check(  # type: ignore[no-untyped-def]
-    make_ctx, space_files, capsys
-) -> None:
-    assert grants.run(make_ctx(ENV, dry_run=True)) == 0
-    err = capsys.readouterr().err
     assert "not found yet" not in err
     assert "Catalog supply_demo: existence not checked in a dry run" in err
     assert f"Table {LAYER}: existence not checked in a dry run" in err
@@ -458,14 +441,6 @@ def test_a_network_error_fails_that_role_and_checks_the_rest(  # type: ignore[no
     assert out.count("RESULT PASS") == len(ROLES) - 1
 
 
-def test_the_prompt_names_the_genie_space(make_ctx, dbx, space_files, asker) -> None:  # type: ignore[no-untyped-def]
-    asker.answer = "no"
-    env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
-    with pytest.raises(InfraError, match="Stopped by user"):
-        grants.run(make_ctx(env, workspace=dbx.client(), assume_yes=False))
-    assert f"CAN_RUN on Genie space {SPACE_ID}" in asker.prompts[0]
-
-
 def test_a_role_without_credentials_is_skipped(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
 ) -> None:
@@ -506,71 +481,20 @@ def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  
     assert f"+ genie get-space {SPACE_ID} as " in err
 
 
-BENCH = {
-    **ENV,
-    "PHARMA_DBX_DATA_CATALOG": "bench_data",
-    "PHARMA_DBX_SEMANTIC_CATALOG": "bench_layer",
-    "PHARMA_DBX_FOREIGN_CATALOG": "bench_foreign",
-    "PHARMA_GENIE_SPACE_ID": "space-1",
-}
-PLAN = Path(__file__).resolve().parents[2] / "semantic/databricks/deploy_plan.json"
-
-
-def test_semantic_grants_name_the_semantic_catalog_only(  # type: ignore[no-untyped-def]
+def test_every_object_d_reads_through_is_covered_by_a_schema_grant(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files
 ) -> None:
-    """r4-dbx-only rules 3 and 8 [seq M3]: per role, the semantic statements of
-    grants_pharma.sql and run()'s Genie layer-table grant, with no prompt, no
-    warehouse or Genie permission and nothing on the data or foreign catalog."""
-    layer = "bench_layer.ref.dc_service_regions"
-    dbx.existing = {"bench_foreign", layer}
-    ctx = make_ctx(BENCH, workspace=dbx.client(), assume_yes=False, interactive=False)
-    grants.grant_semantic(ctx)
-    for role in ROLES:
-        assert dbx.grants_to(role) == [
-            f"GRANT USE CATALOG, BROWSE ON CATALOG bench_layer TO `{role}`",
-            f"GRANT USE SCHEMA, SELECT ON SCHEMA bench_layer.metrics TO `{role}`",
-            f"GRANT USE SCHEMA, EXECUTE ON SCHEMA bench_layer.tools TO `{role}`",
-            f"GRANT USE SCHEMA ON SCHEMA bench_layer.ref TO `{role}`",
-            f"GRANT SELECT ON TABLE {layer} TO `{role}`",
-        ]
-    assert len(dbx.statements) == 5 * len(ROLES)
-    assert {grants.parse_grant(s).catalog for s in dbx.statements} == {"bench_layer"}
-    assert dbx.acl == dbx.space_acl == []
-
-
-def test_semantic_grants_refuse_an_object_outside_the_semantic_catalog() -> None:
-    """Rule 8: a layer table in the data catalog fails before any statement."""
-    with pytest.raises(InfraError, match="outside pharma_semantic"):
-        grants.semantic_statements(DEFAULT_NAMES, "R", ["pharma_demo.core.account"])
-
-
-def _created(sql: str) -> tuple[str, str] | None:
-    """The kind and name of a CREATE ... FUNCTION or VIEW statement."""
-    words = sql.split()
-    kinds = [w for w in words[1:4] if w in {"FUNCTION", "VIEW"}]
-    if words[:1] != ["CREATE"] or not kinds:
-        return None
-    return kinds[0], words[words.index(kinds[0]) + 1].split("(")[0]
-
-
-def test_every_object_d_reads_through_is_covered_by_a_schema_grant() -> None:
-    """Rule 3: every object of D's compiled layer that reads a table is a tools
-    function under the EXECUTE grant or a metric view under the SELECT grant,
-    so each table it reads is reached with owner rights. Every tools function
-    D's handlers call is one of them."""
+    """Rule 3: each function or view of D's compiled layer, and each function D
+    calls, reads its tables with owner rights under an EXECUTE or SELECT grant."""
     steps = json.loads(PLAN.read_text(encoding="utf-8"))["steps"]
-    readers = {r for s in steps if s["kind"] == "sql" and (r := _created(s["sql"]))}
-    statements = grants.semantic_statements(DEFAULT_NAMES, "R", [])
-    on_schema = {
-        g.name: g.privileges
-        for g in map(grants.parse_grant, statements)
-        if g.kind == "SCHEMA"
-    }
+    readers = {m.groups() for s in steps if (m := READER.match(s.get("sql", "")))}
+    grants.run(make_ctx(ENV, workspace=dbx.client()), semantic_only=True)
+    on_schema = [s.partition(" ON SCHEMA ") for s in dbx.grants_to("FIELD_SALES")]
     need = {"FUNCTION": "EXECUTE", "VIEW": "SELECT"}
     assert len(readers) > 10
     for kind, name in sorted(readers):
-        assert need[kind] in on_schema.get(name.rpartition(".")[0], set()), name
+        schema = f"{name.rpartition('.')[0]} TO `FIELD_SALES`"
+        assert [need[kind] in p for p, _, s in on_schema if s == schema] == [True]
     called = {tool.fq_function for tool in MIRRORED}
     called |= {CONTEXT_STORE_FUNCTION, JOIN_PATHS_FUNCTION}
     assert called <= {name for kind, name in readers if kind == "FUNCTION"}

@@ -348,11 +348,12 @@ class DbxOnly:
         sys.stderr.write("step 1 [schemas] CREATE SCHEMA x\n")
         return 2 if self.case == "deploy fails" and len(self.argv) == 2 else 0
 
-    def grant(self, ctx: Context) -> None:
-        self.calls.append("grants")
+    def grant(self, ctx: Context, *, semantic_only: bool) -> int:
+        self.calls.append("grants" if semantic_only else "all grants")
         sys.stderr.write("+ SQL on warehouse wh-bench: GRANT SELECT\n")
         if self.case == "grants fail":
             raise InfraError("GRANT SELECT failed")
+        return 0
 
     def key_check(self, ctx: Context) -> int:
         self.calls.append("key check")
@@ -400,7 +401,7 @@ def test_databricks_only_deploys_three_sections_then_grants(  # noqa: PLR0913, P
     monkeypatch.setattr(script.guard, "require_data", fake.data)
     monkeypatch.setattr(script.Context, "create", fake.create)
     monkeypatch.setattr(script.cli, "main", fake.deploy)
-    monkeypatch.setattr(script, "grant_semantic", fake.grant)
+    monkeypatch.setattr(script.grants, "run", fake.grant)
     monkeypatch.setattr(script, "key_check", fake.key_check)
     before = script.guard.git("status", "--porcelain")
     with pytest.raises(SystemExit) if case != "pass" else nullcontext() as stop:

@@ -73,7 +73,7 @@ from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.core.sql import databricks_sql, fabric_sql
-from pharma_infra.databricks.grants import grant_semantic
+from pharma_infra.databricks import grants
 from pharma_infra.databricks.warehouse import (
     SHARED_WAREHOUSE_ID,
     verify_named_warehouse,
@@ -298,7 +298,7 @@ def databricks_only() -> None:
     print("checks passed")
     for call in deploy_argv(DATABRICKS_ONLY):
         _step(f"deploy {call[-1]}", partial(cli.main, call))
-    _step("grants", lambda: grant_semantic(ctx))
+    _step("grants", partial(grants.run, ctx, semantic_only=True))
 
 
 def main(argv: list[str] | None = None) -> None:
