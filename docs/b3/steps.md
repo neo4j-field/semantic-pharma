@@ -1317,3 +1317,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
     - The RERUN wording.
     - One import spelling for launch across fresh_genie and deploy_layers.
   - **Live use:** It waits for dbx-only's `require_data` and for genie-learning.
+- **dbx-only after the b3 merge (4341a206), 2026-12-07:** The fast check still fails on the test ratio: 307 test lines against 186 source lines, cap 223. The ratio counts gross added lines, so the +75 -75 infra fold counts too.
+  - **Ruling (b):** Trim the scripts tests toward 223. Every rule keeps a test, and all the mutants stay killed. If 223 can't be reached, the builder stops and the driver rules on the kit.
+  - **Also on the branch:** `.expanduser()` is added so the env-file check matches fresh_genie.
+- **certified-tiebreak review, 2026-12-07:** FINDINGS, 0 MUST, 2 SHOULD and 2 NIT: `reviews/certified-tiebreak-review.md`, sha256 a120c870. The Databricks struct key is confirmed from the Spark source.
+  - **Fixes on the branch:**
+    - SHOULD-1: a shorter path that sorts later. It kills the `STRUCT(path, depth)` and `MIN_BY(path, path)` mutants.
+    - NIT-1: `qualified` is added to the ORDER BY, the layer is recompiled, and the ARM_D_LAYER pin is updated.
+  - **SHOULD-2, the driver's part:** N stores the certified SQL in CertifiedQuery nodes at build time, and ARM_N_LAYER can't see it. Before any scored run, the R4 Aura reset and the D redeploy run after this merge, and both go in the run log. A later branch adds the certified SQL to the N pin. The question of timing has gone to seq.
+  - **NIT-2:** The collation risk can only be checked live. It is noted, and nothing is done.
