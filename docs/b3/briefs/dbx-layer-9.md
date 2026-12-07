@@ -23,4 +23,4 @@ Add `"-- Mirrors 'trace_supply_exposure'."` to the flagged cases in `test_arm_ne
 
 ## Paths and stop line
 
-The paths are those of `dbx-layer-8.md`. Stop and report if the diff passes 400 changed lines, or if any knowledge item P1 must serve has no row in D's store.
+The paths are those of `dbx-layer-8.md`. Stop and report if the diff passes 600 changed lines (raised from 400 by the driver's ruling in `docs/b3/steps.md`, "dbx-layer-9 stop"), or if any knowledge item P1 must serve has no row in D's store.
