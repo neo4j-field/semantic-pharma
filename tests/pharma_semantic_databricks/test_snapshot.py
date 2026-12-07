@@ -7,6 +7,7 @@ snapshot a run records, as a change to the metadata or the metric views does.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -15,13 +16,15 @@ from typing import Any
 import pytest
 
 from pharma_semantic.databricks import functions
+from pharma_semantic.databricks.common import MEMORY_SCHEMA, REF_SCHEMA
 from pharma_semantic.databricks.compile import compile_all
-from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.databricks.context import BuildContext, load_context
 from pharma_semantic.databricks.function_definition import UcFunction
 from pharma_semantic.databricks.snapshot import SQL_PARTS, snapshot_dir
 from pharma_semantic.shared.errors import ConfigError
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
-from .conftest import COMMITTED, DEV_QUESTIONS
+from .conftest import COMMITTED, DEV_QUESTIONS, FIXTURES
 
 
 def _snapshot(path: Path) -> dict[str, Any]:
@@ -64,6 +67,58 @@ def test_a_changed_tools_function_body_moves_the_snapshot(
     monkeypatch.setattr(functions, "join_paths_function", changed)
     compile_all(ctx, tmp_path, DEV_QUESTIONS)
     assert _moved(_snapshot(compiled), _snapshot(tmp_path)) == {"functions"}
+
+
+def test_a_one_byte_change_in_the_context_store_body_moves_the_snapshot(
+    ctx: BuildContext,
+    compiled: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dbx-layer-10 review MUST 1: the store function 9b added is hashed too."""
+    built = functions.context_store_function
+
+    def changed() -> UcFunction:
+        fn = built()
+        return dataclasses.replace(fn, body=fn.body + " ")
+
+    monkeypatch.setattr(functions, "context_store_function", changed)
+    compile_all(ctx, tmp_path, DEV_QUESTIONS)
+    assert _moved(_snapshot(compiled), _snapshot(tmp_path)) == {"functions"}
+
+
+def test_a_one_byte_change_in_a_reference_load_file_moves_the_snapshot(
+    compiled: Path, tmp_path: Path
+) -> None:
+    """dbx-layer-10 review MUST 1: a knowledge file, read through load_context."""
+    knowledge = shutil.copytree(DEFAULT_KNOWLEDGE_DIR, tmp_path / "knowledge")
+    rules = knowledge / "business_rules.yaml"
+    text = rules.read_text()
+    assert text.count("Accounts are served") == 1
+    rules.write_text(text.replace("Accounts are served", "accounts are served"))
+    changed = load_context(FIXTURES / "manifest.json", knowledge, FIXTURES)
+    compile_all(changed, tmp_path / "out", DEV_QUESTIONS)
+    assert "reference_load" in _moved(_snapshot(compiled), _snapshot(tmp_path / "out"))
+
+
+def test_each_sql_part_hashes_every_statement_of_its_plan_section(
+    compiled: Path, plan: dict[str, Any]
+) -> None:
+    """Hashed here without sql_parts, so a part that leaves a statement out
+    fails (dbx-layer-10 review MUST 1)."""
+    found = {
+        part: [s["sql"] for s in plan["steps"] if s.get("section") == part]
+        for part in SQL_PARTS
+    }
+    loads = "\n".join(found["reference_load"])
+    assert "CREATE OR REPLACE TABLE" in loads
+    assert f"{REF_SCHEMA}.certified_queries" in loads
+    assert f"{MEMORY_SCHEMA}." in loads
+    assert "context_store" in "\n".join(found["functions"])
+    parts = _snapshot(compiled)["parts"]
+    for part, sql in found.items():
+        text = json.dumps(sql, separators=(",", ":"), ensure_ascii=False)
+        assert parts[part] == hashlib.sha256(text.encode()).hexdigest(), part
 
 
 def test_snapshot_dir_hashes_the_sql_parts_from_the_plan(
