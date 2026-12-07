@@ -34,6 +34,7 @@ from neo4j.exceptions import Neo4jError
 
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.graph import Graph, Row
+from pharma_semantic.shared.concept_match import match_concepts
 from pharma_semantic.shared.knowledge import (
     RATIFIED,
     unknown_role_error,
@@ -50,9 +51,13 @@ from pharma_settings.resources import ResourceNames
 
 from .tool_context import (
     concept_entry,
+    concept_terms_of,
     context_policies,
+    context_table,
     described,
-    rank_concepts,
+    keyed,
+    knowledge_keys,
+    platform_entry,
     rank_decisions,
 )
 from .tool_describe import TYPES, object_description
@@ -188,31 +193,40 @@ class NeoTools:
         question = _text(args, "question")
         role = _text(args, "role")
         assert question is not None and role is not None
-        text = f"{question} {' '.join(_focus(args))}"
+        focus = _focus(args)
+        text = f"{question} {' '.join(focus)}"
         terms = self._read("context_terms")
-        names = rank_concepts(text, terms)
+        # Rule 1: lane A's shared matcher picks the concepts, sorted by name.
+        names = list(match_concepts(concept_terms_of(terms), question, role, focus))
+        # Rule 6: every result lists the platforms and the organization.
+        result: dict[str, Any] = {
+            "platforms": list(map(platform_entry, self._read("context_platforms"))),
+            "organization": {
+                "teams": [keyed(t, "teams") for t in self._read("context_teams")],
+                "roles": [keyed(r, "roles") for r in self._read("context_roles")],
+            },
+        }
         if not names:
             # A policy that restricts no table holds for every question.
-            return {
-                "concepts": [],
-                "data_products": [],
-                "tables": [],
-                "policies": context_policies(self._read("policy_rules"), [], role),
-                "prior_decisions": [],
-                "certified_queries": [],
-            }
+            empty = ("concepts", "data_products", "tables", "prior_decisions")
+            result |= {key: [] for key in (*empty, "certified_queries")}
+            result["policies"] = context_policies(self._read("policy_rules"), [], role)
+            return result | {"knowledge_keys": knowledge_keys(result)}
         rank = {name: i for i, name in enumerate(names)}
         concepts = sorted(
             map(concept_entry, self._read("context_concepts", names=names)),
             key=lambda c: rank[c["name"]],
         )
-        products = self._read("context_products", names=names)
+        products = [
+            keyed(p, "data_products", "id")
+            for p in self._read("context_products", names=names)
+        ]
         table_names = sorted(
             {m["table"] for c in concepts for m in c["maps_to"]}
             | {t for p in products for t in p["tables"]}
         )
         tables = [
-            described(row)
+            context_table(row)
             for row in self._read(
                 "context_tables", tables=table_names, ratified=RATIFIED
             )
@@ -224,7 +238,8 @@ class NeoTools:
             | {p["name"] for p in products}
             | {m["name"] for c in concepts for m in c["metrics"]}
         )
-        return {
+        certified = self._read("context_certified", tables=[t["table"] for t in tables])
+        result |= {
             "concepts": concepts,
             "data_products": products,
             "tables": tables,
@@ -232,10 +247,9 @@ class NeoTools:
             "prior_decisions": rank_decisions(
                 text, prefixes, artifacts, self._read("context_decisions")
             ),
-            "certified_queries": self._read(
-                "context_certified", tables=[t["table"] for t in tables]
-            ),
+            "certified_queries": [keyed(q, "certified_queries") for q in certified],
         }
+        return result | {"knowledge_keys": knowledge_keys(result)}
 
     def table_descriptions(self) -> dict[str, str | None]:
         """Each table's text for arm N's list_tables and describe_table.
@@ -465,5 +479,4 @@ __all__ = [
     "evaluate_policies",
     "normalize_table_name",
     "purpose_categories",
-    "rank_concepts",
 ]

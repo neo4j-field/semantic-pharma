@@ -25,7 +25,8 @@ ORDER BY concept
 // The concept's synonyms and id prefixes, the words a question may use for it.
 // Every metric of the concept, ratified or not, with its status, its semantic
 // model and that model's instructions. The join paths that start or end at the
-// concept, and its domain.yaml relationships as [source, TYPE, target].
+// concept, its domain.yaml relationships as [source, TYPE, target], and the
+// standard terms it aligns with.
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
@@ -86,7 +87,34 @@ RETURN c.id AS id,
          MATCH (c)-[r]-(:Concept)
          WITH DISTINCT r
          RETURN [startNode(r).name, type(r), endNode(r).name]
-       } AS relationships
+       } AS relationships,
+       COLLECT {
+         MATCH (c)-[:ALIGNED_WITH]->(st:StandardTerm)-[:IN_STANDARD]->(s:Standard)
+         WITH s, st ORDER BY s.key, st.term
+         RETURN {standard: s.key, name: s.name, uri: s.uri, term: st.term}
+       } AS aligned_with
+
+// name: context_platforms
+// Each platform get_context lists: its description and its physical names.
+CYPHER 25
+MATCH (d:Database)
+WHERE d.description IS NOT NULL
+RETURN d.platform AS name,
+       d.description AS description,
+       d.physicalNames AS physical_names
+ORDER BY name
+
+// name: context_teams
+CYPHER 25
+MATCH (t:Team)
+RETURN t.name AS name, t.description AS description
+ORDER BY name
+
+// name: context_roles
+CYPHER 25
+MATCH (r:Role)
+RETURN r.name AS name, r.team AS team, r.description AS description
+ORDER BY name
 
 // name: context_products
 CYPHER 25

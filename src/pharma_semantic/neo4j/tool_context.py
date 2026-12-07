@@ -6,10 +6,13 @@ import re
 from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
+from pharma_semantic.shared.concept_match import ConceptTerms
 from pharma_semantic.shared.knowledge import (
+    RATIFIED,
     metric_guidance,
     restricts_table,
 )
+from pharma_settings.resources import ResourceNames
 
 CONTEXT_LIMIT = 8
 DECISION_LIMIT = 3
@@ -189,21 +192,69 @@ def rank_concepts(text: str, terms: list[Row]) -> list[str]:
     return [name for _, name in sorted(scored)[:CONTEXT_LIMIT]]
 
 
+def concept_terms_of(rows: list[Row]) -> list[ConceptTerms]:
+    """The shared matcher's input from the graph's ``context_terms`` rows."""
+    fields = ("synonyms", "id_prefixes", "metrics", "tables", "products", "reports")
+    return [ConceptTerms(r["concept"], *(tuple(r[f]) for f in fields)) for r in rows]
+
+
+def keyed(item: Row, field: str, name: str = "name") -> dict[str, Any]:
+    """The item with its ``<field>:<key>`` knowledge key (steps.md "P1 key
+    list"), the key being the item's ``name`` value."""
+    return {**item, "key": f"{field}:{item[name]}"}
+
+
 def guided(metric: Row) -> dict[str, Any]:
     """The metric row with its guidance: None when it is ratified, else the
     instruction to refuse it and use the metric it is a variant of."""
     variant_of = ", ".join(metric["variant_of"]) or None
-    return {**metric, "guidance": metric_guidance(metric["status"], variant_of)}
+    guidance = metric_guidance(metric["status"], variant_of)
+    return keyed({**metric, "guidance": guidance}, "metrics")
 
 
 def concept_entry(concept: Row) -> dict[str, Any]:
-    """The concept row with guided metrics and each relationship as one sorted
-    ``"<source> <TYPE> <target>"`` string."""
+    """The concept row with guided metrics, each relationship as one sorted
+    ``"<source> <TYPE> <target>"`` string, and the knowledge keys."""
     return {
-        **concept,
+        **keyed(concept, "concepts", "id"),
         "metrics": [guided(m) for m in concept["metrics"]],
+        "business_rules": [
+            keyed(r, "business_rules", "id") for r in concept["business_rules"]
+        ],
+        "join_paths": [keyed(j, "join_paths") for j in concept["join_paths"]],
+        "aligned_with": [keyed(a, "standards") for a in concept["aligned_with"]],
         "relationships": sorted(map(" ".join, concept["relationships"])),
     }
+
+
+def platform_entry(row: Row) -> dict[str, Any]:
+    """The platform row with the catalog names in its description and its
+    physical names mapped to the run's catalogs [seq S2]."""
+    return keyed(ResourceNames.from_env().physical_value(row), "platforms")
+
+
+def context_table(row: Row) -> dict[str, Any]:
+    """The described table with its keys: ``table_descriptions`` when it has
+    a curated description, ``table_status`` when its status is not ratified."""
+    table = row["table"]
+    keys = [f"table_descriptions:{table}"] if row.get("description") else []
+    if row.get("status") not in (None, RATIFIED):
+        keys.append(f"table_status:{table}")
+    return described(row) | {"keys": keys}
+
+
+def knowledge_keys(result: dict[str, Any]) -> list[str]:
+    """Every knowledge key a get_context result serves, sorted."""
+    keys = {t for row in result["tables"] for t in row["keys"]}
+    nested = ("metrics", "business_rules", "join_paths", "aligned_with")
+    for c in result["concepts"]:
+        keys |= {f"concept_relationships:{r}" for r in c["relationships"]}
+        keys |= {item["key"] for field in nested for item in c[field]}
+    org = result["organization"]
+    fields = ("concepts", "data_products", "policies", "prior_decisions")
+    flat = [*fields, "certified_queries", "platforms"]
+    items = [*(i for f in flat for i in result[f]), *org["teams"], *org["roles"]]
+    return sorted(keys | {item["key"] for item in items})
 
 
 def context_policies(
@@ -240,6 +291,7 @@ def context_policies(
             continue
         out.append(
             {
+                "key": f"policies:{p['policy']}",
                 "policy": p["policy"],
                 "name": p["name"],
                 "effect": p["effect"],
@@ -292,6 +344,7 @@ def rank_decisions(
                 -score,
                 d["id"],
                 {
+                    "key": f"prior_decisions:{d['id']}",
                     "id": d["id"],
                     "question": d["question"],
                     "answer": d["answer"],

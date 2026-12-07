@@ -68,6 +68,7 @@ def join_id(model: str, name: str) -> str:
 
 
 def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    _platforms(plan, kb)
     _org(plan, kb)
     _domain(plan, kb)
     _models(plan, kb)
@@ -104,6 +105,16 @@ def _certified(plan: LoadPlan) -> None:
         plan.node("CertifiedQuery", q.name, props)
         for table in q.tables:
             plan.rel("READS", "CertifiedQuery", q.name, "Table", fq.get(table, table))
+
+
+def _platforms(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    """Each platform on its Database node, for P1's platforms list (rule 6):
+    its description and its schemas' and federated namespace's names."""
+    for p in kb.platforms:
+        names = [f"{p.namespace_prefix}.{s}" for s in p.schemas]
+        federated = [p.federated_namespace] if p.federated_namespace else []
+        props = {"description": p.description, "physicalNames": names + federated}
+        plan.node("Database", p.namespace_prefix, {"platform": p.name} | props)
 
 
 def _org(plan: LoadPlan, kb: KnowledgeBase) -> None:
