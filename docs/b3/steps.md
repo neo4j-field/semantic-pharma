@@ -1364,3 +1364,10 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **The kit fix e4e03a1f:** The driver read it by hand while the classifier was down. It matches seq S1, and both mutants fail its test. Every review and brief mutant is still killed.
   - **ci_wait:** Its return check exits 5 on b3 merges the lead asked for, unless it gets `--checked` or `--reviewed`. The builder watched CI with gh at 60 s instead. Later item: say this in the lane brief template.
   - **Next:** The re-review is asked.
+- **dbx-only merged as 303ef268, 2026-12-07:** The tip is 22938f9a, and CI 47778880449 is green.
+  - **Re-review:** It is FINDINGS with one SHOULD. All of the first round's items are fixed, and all 28 mutants are killed. The review is reviews/r4-dbx-only-rereview.md, sha256 852ed3e3….
+  - **SHOULD-1:** The floor in `added_lines` was untested. A test-file swap case now kills K3. The driver checked the 6-line diff by hand.
+  - **Merge gates:** The touched tests pass, 164 of them. mypy, ruff and format are clean.
+  - **Counts:** 199 gross source lines, 192 net test lines, a cap of 238. The infra tests are net 0.
+  - **Still open:** SHOULD-2 stays open. Before any scored run, the R4 Aura reset and D's `--databricks-only` redeploy run after these merges, and both go in the run log.
+  - **Next:** genie-learning gets its go.
