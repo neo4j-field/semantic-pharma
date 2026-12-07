@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -33,11 +33,14 @@ class _Model(BaseModel):
 
 
 class MetricFilter(_Model):
-    """One filter on a declared dimension."""
+    """One filter on a declared dimension. Its column is never empty and its
+    value is never inf or NaN, as on D (lane B round 2 review N1 and N2)."""
 
-    column: str
+    column: str = Field(min_length=1)
     op: Literal["=", "!=", "<", "<=", ">", ">="]
-    value: str | int | float = Field(union_mode="left_to_right")
+    value: str | int | Annotated[float, Field(allow_inf_nan=False)] = Field(
+        union_mode="left_to_right"
+    )
 
 
 class MetricArgs(_Model):
