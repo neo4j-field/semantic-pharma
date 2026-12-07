@@ -29,12 +29,6 @@ STOP_P7 = pytest.mark.xfail(
     reason="D's stand-in has no warehouse tables until the DuckDB seeding branch "
     "after neo-layer-9 (contract 3.9, cross-layer rule 13)",
 )
-# Rule 11: D's envelope gives the function's rows (set_name, key_value and
-# row_json text) under function, columns, row_count and truncated; N's gives
-# the decoded rows as a list.
-STOP_P7_ENVELOPE = pytest.mark.xfail(
-    strict=True, reason="neo-layer-9 rule 17 gives N D's P7 envelope"
-)
 WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
 WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
 PLATFORM_META = frozenset({"platform", "latency_s", "sql"})
@@ -275,7 +269,7 @@ def _strings(value: object) -> list[str]:
 @pytest.mark.parametrize(
     "set_name",
     [
-        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else STOP_P7_ENVELOPE)
+        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else ())
         for s in REFERENCE_SETS
     ],
 )
