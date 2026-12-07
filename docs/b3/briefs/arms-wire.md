@@ -51,3 +51,8 @@ tests/pharma_eval/
 ## Stop line
 
 Stop and report if the diff passes 650 changed lines.
+13. **The model sees `model_view()` [neo-layer-9 rule 22 R3, seq C1 to C3]:** In the same commit as rule 12, `loop._call` sends `ToolResult.model_view()` to the model and logs `to_dict()` in `ToolCallLog.envelope`.
+    - One test asserts that for N's P7 call on a warehouse set, the logged envelope holds both `sql` and `shown`, and the model content holds only the `shown` text.
+    - A second test runs over every tool of every arm's real registry, built through `cli._registries`, not a hand-picked list. It asserts `model_view() == to_dict()` for each tool, except N's `get_reference` on a warehouse set.
+    - Any future resume or replay that rebuilds model messages from a logged envelope must use `model_view()`. Today no path does.
+
