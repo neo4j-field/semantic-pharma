@@ -46,14 +46,15 @@ def opened_repo_files(root: Path, snippet: str, *args: str) -> set[str]:
     or import from this process can hide a read [seq M2 ruling on SHOULD-1]."""
     code = HOOK + snippet + "print(json.dumps(_opened))\n"
     run = subprocess.run(  # noqa: S603
-        [sys.executable, "-I", "-c", code, *args],
+        [sys.executable, "-I", "-B", "-c", code, *args],
         cwd=root,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=120,
         stdin=subprocess.DEVNULL,
     )
+    assert run.returncode == 0, run.stderr
     paths = {Path(p) for p in json.loads(run.stdout.splitlines()[-1])}
     return {p.relative_to(root).as_posix() for p in paths if p.is_relative_to(root)}
 
@@ -76,6 +77,7 @@ def test_the_build_reads_no_repo_file_outside_the_arm_n_digest(root: Path) -> No
         for p in opened_repo_files(root, N_BUILD, str(root / data))
         if not p.startswith((f"{data}/", "data/", ".venv/"))
         and not p.endswith((".py", ".pyc"))
+        and "__pycache__" not in p.split("/")
     }
     assert "semantic/shared/knowledge/metric_specs.yaml" in inputs
     assert sorted(inputs - set(_arm_n_files(root)(root))) == []
