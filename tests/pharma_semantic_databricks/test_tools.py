@@ -59,6 +59,29 @@ B2_ARM_PINS = {
 # 3bf39611b45025ee8a818cc89a20227c5d597879016be2aa3d700d6317dc5437) and N
 # (d72e1a71c02cbd5bf8f6461d2547c4b35db70b51f487db271ed9fad33744131f,
 # cfc173b3bbbd9e78bec51e384e44ea31467f0f96204a7820ff66edf90fd125a7).
+# B3's arms, taken at b3 ba63b9bf per docs/b3/briefs/arm-pins.md.
+B3_ARM_PINS = {
+    Arm.WAREHOUSE: (
+        "2bd16ce315b7831784a05ef1b9115cfdf5fda5faad6b3adb9fe9921c8684ab61",
+        "13e0c9806492431478c648d0a468c2e581e800376ea6ad609786ac394291cf5c",
+    ),
+    Arm.KNOWLEDGE: (
+        "a4f3e06fdc76ed17e4358c137b02978c1b8a91253727bee7813aaace46fde879",
+        "649759f15a446eb55a64a5545a6c552d25d303001d09cc263d6e32d43b1e22bf",
+    ),
+    Arm.DATABRICKS: (
+        "e9cc53ecc91401bfc48dfe6f0510aefe35d8c59485beeea0fa8b093de2f241f9",
+        "31b1ac3573de65fb7288350b4a2af128d587d58ac5cb17d318ca2801ebe179de",
+    ),
+    Arm.NEO4J: (
+        "86c544e9b1238f6433396773d91b05c995de19ac7e937bc8b313d8dd08831c3a",
+        "aeb2c626671bda694883fe75a703611d4861c90ec22f1e804c3d06834835a96b",
+    ),
+    Arm.GENIE: (
+        "c3b5a3610fdd65df017e262a7e4dbc28c9b311a37f1c2fbb93f1cf026ef7b335",
+        "4596b3746ac10d37dab98ab71a361670f10216aaaac68069e917c175391f4c6b",
+    ),
+}
 
 ACCOUNT = "pharma_demo.core.account"
 PRESCRIBER = "pharma_demo.core.prescriber"
@@ -704,3 +727,16 @@ def test_the_b2_arms_are_pinned() -> None:
         for arm in B2_ARM_PINS
     }
     assert pins == B2_ARM_PINS
+
+
+def test_the_b3_arms_are_pinned() -> None:
+    arms, entries = load_arms_config(ARMS), yaml.safe_load(ARMS.read_text())["arms"]
+    pins = {
+        arm: (
+            _sha256(system_prompt(arms[arm].prompt)),
+            _sha256(json.dumps(entries[arm], sort_keys=True)),
+        )
+        for arm in B3_ARM_PINS
+    }
+    assert pins == B3_ARM_PINS
+    assert set(B3_ARM_PINS) == set(entries) == set(arms)
