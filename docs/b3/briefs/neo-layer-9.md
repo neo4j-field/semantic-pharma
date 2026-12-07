@@ -86,4 +86,8 @@ The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review fil
     - `reference_input`: tests for a key that is not a string and for an empty `set_name` (mutants S4 and S10).
 24. **Later [review NITs 2 to 4]:** The dead `reference_sets` Cypher statement is already on the Later list. Rule 9's commit order and the `sql_str` backslash test (S13, older than this branch) go to Later. The N graph needs a reload before any live step, because of `ensure_ascii=False`. That is an R3 item.
 25. **The P7 graph fake follows rule 4 [builder report after the b3 merge]:** `PairGraph._reference_imported` in `sides.py` still follows the old Cypher, with `key` and `limit` parameters and an `ordinal` column. Update it to the rule 4 shape. It takes exactly `{"setName": ...}` and fails on a missing or extra parameter. It returns `keyValues` and `data` for that set's rows only, in stored order. It does no key match, sort or cut, so that the order and cut in `tools.py` are what the pair test checks. Change nothing else in `sides.py` beyond this rule and rule 21.
+26. **P7 `function` value [builder question after rules 21 and 25]:** N's P7 `function` is D's full default name, `pharma_semantic.tools.get_reference`. Take it from the existing default names, not from a new literal. It then matches the name in N's `meta.sql` stamp under rule 22, and lane E's pair test stays as it is.
+    - Update the pin at `test_reference_sql.py` and N's unit test to match.
+    - Rule 17's "get_reference" is replaced by this rule.
+    - If the shared default names cannot be imported without changing a file outside this brief's paths, stop and report.
 

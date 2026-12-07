@@ -1071,3 +1071,9 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - SHOULD 1 and 2 and NIT 1 are rule 23. NITs 2 to 4 are rule 24.
   - The builder's `CAST(:key AS STRING)` departure from rule 12's literal text is recorded, and it was already in rule 12's text.
   - The reviewer covered `20b08e3b`. `9dda8c47`, `903f3121` and the fix round go to a recheck.
+- **`dbx-layer-11` merged** into b3 as `2ea2d0c1`, from `6a12db04`.
+  - The branch is 9 files, +541 and −658. It holds rule 13 (`test_tools.py::test_p2_serves_a_column_s_lane_a_facts`) and rule 14 (`test_pairs.py::test_p2_describe_object_is_equal_after_the_term_map` and `::test_p2_n_column_types_are_tables_json_s`, with N's side from a fresh seed-42 manifest). The `STOP_P2` mark is removed.
+  - The driver checked the diff: no pyproject, uv.lock, .claude or data changes.
+  - On the merged tip: the shared, Databricks and Neo4j tests passed 1233, with 12 xfailed. Docker (`-m docker`) passed 12 of 12, with `docker ps` empty before and after. Full mypy is clean on 410 files.
+- **`neo-layer-9` rule 25:** The P7 graph fake in `sides.py` follows the rule 4 Cypher.
+- **`neo-layer-9` rule 26:** N's P7 `function` takes D's full default name. The reason: rule 22 already gives N's stamp that name, and lane E's pair test compares `function` whole. Rule 17's short name is replaced.
