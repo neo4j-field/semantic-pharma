@@ -15,6 +15,8 @@ The branch starts from the tip of `op/b3-arms-wire`. When `arms-wire` merges int
     - (b) N's tool names equal the contract's N column, P1 to P8, and D's equal its D column;
     - (c) G's list is exactly `genie_ask`.
     Show it fails on a registry with one handler removed.
+    - (d) [seq M1, second] The real run's wiring is tested. One test drives `open_runner` with `neo_graph` and `databricks_backend` monkeypatched, or through the seams the existing `open_runner` tests use. It asserts that `neo_graph` receives a warehouse that is not None, and that runs on the same `dbx` backend. It dispatches N's warehouse `get_reference` through `runner.registries` and checks that the call reaches that backend as the principal. A mutant that drops the warehouse argument in `open_runner` must fail it.
+    - (e) Check whether `cmd_dry_run` calls N's warehouse tools. If it does, it needs the same wiring and a test. Say which in the report.
 5. **Name the P3, P5 and P6 offline equality tests [seq S1]:** In the report, name the existing offline tests that show N's newly reachable `query_metric`, `trace_supply_exposure` and `shortest_bom_path` handlers give the same spec and SQL as D's.
 
 ## Paths
