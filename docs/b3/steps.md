@@ -1171,3 +1171,7 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The differing-row test does not pass trivially.
   - The transpile adds NULLS FIRST, which matches Databricks ordering. Spark's TO_JSON leaves null fields out where DuckDB writes null. That affects only the stand-in's row_json text, not D/N equality.
   - Driver ruling: seq's S1 and the reviewer's three nits fold into `p7-seed` before merge.
+- **Merged `p7-seed` `d598fe32` into b3 as `866c5dc6`:**
+  - The fix check found MUST 1: the differing-row test had stopped running `_p7_equal`. The fix restores it inside the transaction, and the reviewer's E1 mutant now fails all 5 cases.
+  - Touched tests: cross_layer and `test_reference_sql.py` give 177 passed and 1 xfailed, which is `arms-wire`'s P1 mark.
+  - mypy is clean on 412 files, and ruff check and format are clean. CI was green at `b38d9205`; the fix adds a 4-line test change. There is no `src/` change, so no Docker run.
