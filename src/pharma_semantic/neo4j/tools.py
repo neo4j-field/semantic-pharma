@@ -389,7 +389,9 @@ class NeoTools:
 
     def query_metric(self, args: Mapping[str, Any], ctx: Context) -> ToolResult:
         """Contract P3: one ratified metric over its shared spec, grouped by
-        the asked dimensions. The SQL is built in ``tool_metric``."""
+        the asked dimensions. The SQL is built in ``tool_metric``. It runs as
+        the run's principal; ``role`` must be a known role and is otherwise
+        unused (revision 3.3 [seq S1])."""
 
         def statement() -> Statement:
             if not isinstance(args, Mapping):
