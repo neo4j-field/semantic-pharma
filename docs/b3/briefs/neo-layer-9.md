@@ -19,12 +19,21 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 9. **Tests first, visibly:** Commit each test before its code. Each commit cites contract revision 3.8 and seq's item.
 10. **Report:** Give the node ids of the rule 1 and rule 3 tests. The driver sends them to seq.
 
+## Rulings on the first stop report
+
+11. **Paths:** `databricks/joins.py` and `databricks/common.py` join the paths. Move `sql_str`, `uc_table` and a shared error base into the shared module, and `common.py` re-exports them. Move the edge data, `JoinEdge`, `JOIN_PATH_EDGES` and the relationship-edge builder, to shared. D keeps its own properties and the manifest check in `join_edges`. N builds the edges with the shared function. The knowledge files do not change.
+12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `:key`, both bound as named parameters. The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
+13. **D's handler:** `uc_get_reference` gets its own branch in D's `tools.py`, which calls the shared normaliser. For an unknown set it gives N's error text and runs no SQL. It also stops writing inputs into the SQL text: `set_name` and `key` go to the function as named parameters, as contract 3.1 says for P5 and P6 [contract 3.1, seq 3.1 M1]. Update the injection test at `test_tools.py` to the new behavior.
+14. **Rule 1 test source:** The test takes D's branch from a fresh compile, through `compile_functions` and `function_statements`, from the same build `test_committed_compile` uses.
+
 ## Paths
 
 ```paths
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
 src/pharma_semantic/databricks/functions.py
+src/pharma_semantic/databricks/joins.py
+src/pharma_semantic/databricks/common.py
 src/pharma_semantic/databricks/tools.py
 tests/pharma_semantic_shared/test_reference_sql.py
 tests/pharma_semantic_databricks/
@@ -34,4 +43,4 @@ tests/pharma_semantic_neo4j/
 
 ## Stop line
 
-Stop and report if the diff passes 500 changed lines.
+Stop and report if the diff passes 700 changed lines. Moved lines count, so report how many of them are moves.
