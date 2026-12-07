@@ -18,9 +18,10 @@ D's reference tables hold every field N's `get_context` serves, so `dbx-layer-9`
 3. **Join path platforms:** Each join path carries its `platforms`, as N's concept join paths do.
 4. **Rows equal the knowledge:** Extend `test_reference_store.py`'s DuckDB check to every new table and column. Each new table and column has a comment that says only what it holds, as `dbx-layer-7` rule 8 requires.
 5. **No answers in the store:** `dbx-layer-6` rule 3 holds for every new row.
-6. **Recompile:** Recompile and give the snapshot id in the report.
-7. **Tests first, visibly:** Commit each test before its code. Each commit cites `dbx-layer-7`'s stop report or a contract line.
-8. **Not here:** P1's handler is `dbx-layer-9`. S5's snapshot, S4's `dropped_items` wiring and the 49 Genie-era gaps are `dbx-layer-10`.
+6. **Databricks strings [seq M1, carried over]:** Every new load goes through `sql_str`. Extend `dbx-layer-6` rule 8's string test to the new tables. It must include a certified query's SQL text with a quote and a newline.
+7. **Recompile:** Recompile and give the snapshot id in the report.
+8. **Tests first, visibly:** Commit each test before its code. Each commit cites `dbx-layer-7`'s stop report or a contract line.
+9. **Not here:** P1's handler is `dbx-layer-9`. S5's snapshot, S4's `dropped_items` wiring and the 49 Genie-era gaps are `dbx-layer-10`.
 
 ## Paths
 

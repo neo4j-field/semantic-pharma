@@ -98,6 +98,7 @@ With equal tools, equal knowledge and a shared matcher, A4 to A6 no longer measu
 | `uc_` tool-name prefix | No prefix |
 | Unity Catalog object | knowledge graph node |
 | metric view | metric |
+| Unity Catalog functions | certified queries |
 | Unity Catalog function | certified query |
 
 - **The check:** Lane E's test applies this map to every pair and checks that the descriptions are equal. A difference not in the map fails the test. Adding a row to the map needs seq's check.
@@ -203,6 +204,10 @@ seq agreed this revision at b3 `09827944`. It changes no tool name or input.
 - **P2 names usable:** Every `object` and `references` name a side's P2 gives is accepted by that side's P2, by its P4 where the knowledge has an approved join path for that table, and by its `run_sql` where `run_sql` reads that table. A test on each side checks it.
 - **P3 values:** A filter value that is `inf`, `-inf` or `NaN` is an error that runs nothing, on both sides. An empty filter column is an error that runs nothing. Both sides give the same error text for it.
 - **P3 description:** The P3 pair starts from D's text in the lane B round 2 review addendum, with three changes. It drops "from its metric view". It says each value is a string or a number, passed as a string parameter. It says the metric is the last column and a repeated dimension counts once. Lane E writes both sides in `tool_contract.py`.
+
+## Revision 3.7, the plural map row
+
+- **Plural row:** The description map gains "Unity Catalog functions" to "certified queries". The test applies it before the singular row, because a plain swap of the singular gives "certified querys". seq checked and approved this row on 2026-12-06.
 
 ## seq's answers and findings, revision 2
 
