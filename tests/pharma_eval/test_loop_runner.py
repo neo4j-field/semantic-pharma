@@ -88,7 +88,7 @@ def _arm_prompts(root: Path) -> list[tuple[str, str]]:
     arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     out, genie = [], lambda *_: ToolResult(None)
-    shared = [a for a in arms if a is not Arm.GENIE]  # G swaps two lines (M3)
+    shared: list[Arm] = [a for a in arms if a is not Arm.GENIE]  # G swaps (M3)
     for arm, reg in _registries(arms, shared, base, genie).items():
         tools = "".join(f"\n- {s.name}: {s.description}" for s in reg.specs.values())
         prompt = system_prompt(arms[arm].prompt, "2031-01-15")
