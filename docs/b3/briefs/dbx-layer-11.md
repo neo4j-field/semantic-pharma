@@ -21,9 +21,12 @@ D's P2 returns the shape that contract revisions 3, 3.1 and 3.6 fix, so lane E's
 12. **9b review follow-ups, test only:** The `dbx-layer-9b` review's SHOULD 1: the rule 1 test in `test_store_function.py` allows only the ArrayAgg, JSONFormat and Struct function types in the store function's body, and it forbids Where, Having, Qualify, Join and Limit nodes. It must refuse a caller function anywhere in the body, not only in WHERE: `current_user`, `user`, `session_user`, `is_member`, `is_account_group_member` and `current_recipient`, and any JOIN or HAVING that uses one. It must catch `HAVING user() IS NOT NULL` and a JOIN filter [seq, 9b acceptance]. NIT 1: the rule 3 grant test matches the grantee, ``TO `{role}` ``.
 11. **Tests first, visibly:** Commit each test before its code. Each commit cites its contract revision line.
 
+- **Cross-layer xfails:** Once lane E has merged, remove the strict xfails in `tests/pharma_semantic_shared/cross_layer/test_pairs.py` that name this branch, and only those. Each removed case must pass.
+
 ## Paths
 
 ```paths
+tests/pharma_semantic_shared/cross_layer/test_pairs.py
 src/pharma_semantic/databricks/artifacts.py
 src/pharma_semantic/databricks/cli.py
 src/pharma_semantic/databricks/common.py

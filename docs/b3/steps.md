@@ -1007,3 +1007,6 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - `row_json` gets one shared serializer, and both sides compare it as text (`neo-layer-9` rule 18, lane E rule 15).
   - Pre-registration 3 records the five arms' prompt and entry hashes and discloses the change from B2's (R6 checklist).
   - Lane E adds `B3_ARM_PINS` at the R3 freeze (R3 checklist).
+- **Lane E fix round, `op/b3-cross-layer` `243671af`:** Rule 12 keeps only W in `B2_ARM_PINS`, with B2's D and N hashes in a comment. Rule 15 compares `row_json` as text. CI run 47746687240 has Tests 0 to 4 green, and only the waived checks fail. The diff is 994 lines, under 1050. The 13 strict xfails each name their lane. The branch is with lane E's reviewer.
+  - **Merge order:** Lane E merges as soon as its reviewer agrees, before `dbx-layer-11` and `neo-layer-9`. Each of those then removes its own strict xfails in `tests/pharma_semantic_shared/cross_layer/test_pairs.py`, which joins their paths. An XPASS on their CI proves the fix.
+  - **Later:** `ci_wait.py` logs to the scratch folder, which builders may not touch. Lane E polled with its own 60 s script instead.

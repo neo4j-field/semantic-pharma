@@ -32,9 +32,12 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 18. **One row_json serializer [contract 3.9, seq M1]:** Move the function `reference_load.py` uses to write `row_json` into `pharma_semantic.shared`, and have `reference_load.py` call it. N's imported sets write `row_json` with it, so the text is byte-equal to D's. No compiled byte or snapshot may change. A test checks that both sides' `row_json` texts are equal for one imported set.
 
+- **Cross-layer xfails:** Once lane E has merged, remove the strict xfails in `tests/pharma_semantic_shared/cross_layer/test_pairs.py` that name this branch, and only those. Each removed case must pass.
+
 ## Paths
 
 ```paths
+tests/pharma_semantic_shared/cross_layer/test_pairs.py
 src/pharma_semantic/neo4j/
 src/pharma_semantic/shared/
 src/pharma_semantic/databricks/functions.py
