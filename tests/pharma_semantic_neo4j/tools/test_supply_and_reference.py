@@ -11,6 +11,7 @@ from pharma_semantic.neo4j.tools import (
 )
 from pharma_semantic.shared.reference_sql import row_json, unknown_set_error
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, Platform
+from pharma_settings.resources import DEFAULT_NAMES
 
 from ..conftest import FakeGraph
 from .conftest import (
@@ -29,7 +30,7 @@ def test_get_reference_by_set_kind() -> None:
     graph = FakeGraph({"reference_imported": [_row("LACRIVIA", data=SUBSTITUTE)]})
     out = NeoTools(graph).get_reference({"set_name": "approved_substitutes"})
     assert ok(out) == {
-        "function": "get_reference",
+        "function": f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference",
         "columns": COLUMNS,
         "rows": [
             {

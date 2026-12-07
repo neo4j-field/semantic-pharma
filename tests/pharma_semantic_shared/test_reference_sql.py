@@ -282,8 +282,8 @@ def test_both_sides_return_one_envelope(set_name: str) -> None:
     assert n_out.keys() == d_out.keys() == {"result", "meta"}
     assert n_out["meta"].keys() == d_out["meta"].keys()
     assert n_out["result"].keys() == d_out["result"].keys() == ENVELOPE
-    assert n_out["result"]["function"] == "get_reference"
-    assert d_out["result"]["function"].endswith(".tools.get_reference")
+    function = f"{DEFAULT_NAMES.semantic_catalog}.tools.get_reference"
+    assert n_out["result"]["function"] == d_out["result"]["function"] == function
     for out in (n_out, d_out):
         assert out["result"]["columns"] == COLUMNS
         assert out["result"]["rows"] == [
