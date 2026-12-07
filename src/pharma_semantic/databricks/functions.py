@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 
 from pharma_semantic.databricks.common import (
+    CONTEXT_STORE,
+    CONTEXT_STORE_FUNCTION,
     JOIN_PATHS_FUNCTION,
     REF_SCHEMA,
     TABLE_DOCS,
@@ -391,6 +393,30 @@ def join_paths_function(ctx: BuildContext) -> UcFunction:
     return out
 
 
+STORE_COLUMNS: tuple[tuple[str, str], ...] = (("name", "STRING"), ("body", "STRING"))
+
+
+def context_store_function() -> UcFunction:
+    """D's store, as ``uc_get_context`` reads it (contract P1, dbx-layer-9 review
+    MUST 3): one row per ``CONTEXT_STORE`` table, holding its rows as one JSON
+    array, so the row limit cannot cut a table short. It takes no argument and
+    filters nothing by caller. P1 shapes the rows by role, as N does.
+    """
+    selects = []
+    for table, columns in CONTEXT_STORE.items():
+        fields = ", ".join(f"{sql_str(c)}, {ident(c)}" for c in columns.split())
+        selects.append(
+            f"SELECT {sql_str(table.rpartition('.')[2])} AS name, "
+            f"to_json(collect_list(named_struct({fields}))) AS body FROM {table}"
+        )
+    comment = "One row per store table: its name and its rows as one JSON array."
+    body = "\nUNION ALL ".join(selects)
+    out = UcFunction("context_store", (), STORE_COLUMNS, comment, body)
+    if out.fq_name != CONTEXT_STORE_FUNCTION:
+        raise CompileError(f"store function {out.fq_name} is not the P1 store")
+    return out
+
+
 def certified_function(query: CertifiedQuery) -> UcFunction:
     """The UC function for one certified query, named after its file.
 
@@ -428,6 +454,7 @@ __all__ = [
     "UcFunction",
     "certified_function",
     "compile_functions",
+    "context_store_function",
     "docs_function",
     "function_statements",
     "join_paths_function",

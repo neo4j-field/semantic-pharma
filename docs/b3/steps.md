@@ -980,3 +980,16 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - N's P7 returns a warehouse set's metadata, while D returns rows. New branch `neo-layer-9` makes N return rows.
   - The P2, P3 and P4 descriptions are now in the contract. `arms-wire` gains rule 10, removing the "Served by" suffix, and rule 11, the `uc_describe_object` rename.
   - The 655-line diff is accepted, and lane E's stop line is now 900.
+- **seq's leak-check script:** The script is written and passes its 8 offline tests. It is in scratch, not git, with sha256 `b7c750b0…`. A dry run on b3 `4401a637` gives 17 hits, which seq rules on at R3 on the checked tip. Builders see only counts.
+  - F1, MUST: D's snapshot does not cover `sql/`. This is `dbx-layer-10` rule 1. The R3 check waits for it, and pre-registration 3 records the script's hash and its group D output.
+  - F2: N's export changes only at the R4 reset. R3 checks the offline load plan, and the M8 rerun checks the export.
+  - F3 and F4 are notes. K's hash moved as `b52f2a61` expects. G's prompt is checked once `arms-wire` lands.
+- **Merge of `dbx-layer-9b` at `f10c6b06`, as `4c631dc9`:** Lane B's review said AGREE, with 15 of 18 mutants caught. After the merge, the touched tests passed 358, the snapshot pin test passed 16, and full mypy was clean on 405 files. The review's SHOULD 1 and NIT 1 are test-only fixes, and they go to `dbx-layer-11` rule 12. NIT 2, about which function the commit cites as precedent for owner's rights, goes to Later. `dbx-layer-10` now merges b3 in and recompiles, per its rule 7.
+- **seq on revision 3.8: AGREE.** The review file is in scratch, sha256 `b510e68b…`. Its items are folded into the contract, the plan and the briefs:
+  - P7 M1, M2 and S1: N runs D's SELECT text, built by shared code, and one shared function normalises the inputs. These are in `neo-layer-9` rules 1 to 4.
+  - P7 M3: The principal's rights govern any P7 difference. This is in contract 3.8, the R5 checklist and the R6 checklist.
+  - P7 S2: R5 adds a third result, N's SELECT run directly as the principal.
+  - The P2 and P4 texts are revised as seq suggested.
+  - The rename's scorers accept the old name for B2 records [S3].
+  - seq accepted the `9b` merge. Its C1 caller-function list goes to `dbx-layer-11` rule 12.
+  `neo-layer-9`, `dbx-layer-11` and lane E's descriptions may build now.

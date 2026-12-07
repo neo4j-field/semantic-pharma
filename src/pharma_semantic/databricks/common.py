@@ -27,6 +27,35 @@ TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
 """Reads ``TABLE_DOCS`` with the owner's rights. ``uc_describe`` calls it."""
 JOIN_PATHS_FUNCTION = f"{TOOLS_SCHEMA}.join_paths"
 """The approved join paths, one row per step. ``uc_join_path`` reads it."""
+CONTEXT_STORE_FUNCTION = f"{TOOLS_SCHEMA}.context_store"
+"""D's store, one row per ``CONTEXT_STORE`` table. ``uc_get_context`` reads it."""
+CONTEXT_STORE: dict[str, str] = {
+    f"{REF_SCHEMA}.catalog_tables": "table platform description comment "
+    "status_listed columns",
+    f"{REF_SCHEMA}.table_status": "source_table status replaced_by reason",
+    f"{REF_SCHEMA}.policies": "id name effect text source_agreement alternative "
+    "purposes applies_to_roles permits_roles tables columns table_status",
+    f"{REF_SCHEMA}.certified_queries": "name description inputs text tables",
+    f"{REF_SCHEMA}.platforms": "name namespace_prefix schemas description "
+    "federated_namespace",
+    f"{REF_SCHEMA}.semantic_models": "name instructions metrics",
+    f"{REF_SCHEMA}.metric_links": "name measures ratified_by status computed_from "
+    "variant_of",
+    f"{REF_SCHEMA}.business_rules": "id name owner concepts text",
+    f"{REF_SCHEMA}.standards": "key name uri",
+    f"{REF_SCHEMA}.concepts": "id name area definition aligned_with maps_to "
+    "synonyms id_prefixes",
+    f"{REF_SCHEMA}.concept_relationships": "source type target",
+    f"{REF_SCHEMA}.data_products": "id name owner status description tables realizes",
+    f"{REF_SCHEMA}.reports": "name owner description reads metrics",
+    f"{REF_SCHEMA}.teams": "name description",
+    f"{REF_SCHEMA}.roles": "role team description",
+    f"{REF_SCHEMA}.join_paths": "name from_concept to_concept platforms description "
+    "steps transform max_depth",
+    f"{MEMORY_SCHEMA}.prior_decisions": "id question answer role when artifacts_used "
+    "sql",
+}
+"""The store tables P1 reads, each with the columns it reads (dbx-layer-7 rule 2)."""
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
