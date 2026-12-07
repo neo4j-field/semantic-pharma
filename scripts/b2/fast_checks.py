@@ -122,8 +122,8 @@ CHECKS = (
 # Package: (source budget, test budget). None means no budget.
 BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
-    # 2026-12-06 11858 +1442: the B3 redesign lanes A to D, b3-improved.md R2
-    "semantic": (13300, 3450),
+    # 2026-12-07 14262 +5%: post-R2 size, user ruling 2026-12-06, b3-improved.md R3
+    "semantic": (15000, 3450),
     # 2026-11-30 retired at O6 start, olliz's ruling at the eval-budget-7 GO
     "eval": (None, None),
     "data": (2200, 1500),
