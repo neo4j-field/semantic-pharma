@@ -1211,3 +1211,13 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - The NITs go on the Later list:
     - **N1:** Both pin tests depend on `PHARMA_DBX_*` variables. They would fail in a shell where the bench names are exported. Fix: `monkeypatch.delenv` in both tests.
     - **N2:** A blank line is missing between the B2 and B3 comments.
+- **R4 guard patches written, 2026-12-07:** Per the user's overnight ruling, the driver wrote the three patches in the b3 scratch folder. A fork of the driver built them, and the driver checked them by hand, because the safety check was down for that run.
+  - They apply in this order: `b3-approval-r4-dbx.patch` (sha256 `35367eb4…`), `b3-approval-r4-genie.patch` (`7b821428…`) and `b3-approval-r4-aura.patch` (`95698143…`).
+  - Each touches only `guard_rules.py`, `approval.md` and `test_b3_bootstrap.py`. The guard tests passed 293, then 301, then 301, and `test_b2_guard` passed 505. Each rule mutant failed its tests.
+  - They open `deploy_layers.py --databricks-only`, then `fresh_genie.py` with no arguments, then `reset_aura.py`, each to the lead only and only when `data`, `semantic`, `src` and `scripts/live` are as committed. `redeploy_genie.py` stays refused.
+  - `operator-followups.sh` gains `r4-dbx`, `r4-genie` and `r4-aura`. Each refuses until the step before it is committed, checks the pinned sha256 and prints that applying is not the go.
+- **Driver rulings on the fork's three questions:**
+  - **The snapshot file:** `reset_aura.py` writes `semantic/neo4j/snapshot/layer.cypher`. That folder is git-ignored, so it never makes `semantic` dirty. No change is needed.
+  - **Grants:** The Databricks redeploy runs the grants for D's reference tables and `tools` functions as its last step. An offline test checks the grant set covers every such object.
+  - **The key check:** `--databricks-only` skips it. `data/` is unchanged since `b2-start`, and the pool's keys were checked in B3-3 against the same data.
+- **R4 scripts briefed:** `deploy_layers.py --databricks-only` and the new `fresh_genie.py` are src, so builders make them. The briefs are `r4-dbx-only.md` and `r4-fresh-genie.md`. Both are offline only. `r4-dbx-only` merges first, because both list `grants.py`.
