@@ -8,22 +8,30 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 
 ## Acceptance rules
 
-1. **Rows:** For a warehouse set, `get_reference` returns the set's rows, read on the warehouse. The columns, their order, the key filter and the row limit are the same as D's compiled reference function for that set in `semantic/databricks/` [contract 3.8, "P7 warehouse sets"].
-2. **Binding:** The key runs as a named parameter, never in the SQL text [contract 3.1, "P5 and P6 binding"].
-3. **Principal:** It runs as the run's principal, as N's P3, P5 and P6 do. A test shows that a `role` input different from the run's role changes nothing.
-4. **Registry:** `get_reference` needs the warehouse for these sets. Move it, or its warehouse half, so the arm wiring gives it a warehouse backend as it does for P3, P5 and P6. An imported set still reads only the graph.
-5. **Same output envelope:** The result keys for a warehouse set are the same as for an imported set, so the P7 pair test compares rows alone.
-6. **Offline test:** Use the existing fake warehouse. A test checks the SQL N runs for each of the five warehouse sets reads the same columns, filter and limit as D's compiled function.
-7. **Tests first, visibly:** Commit each test before its code. Each commit cites contract revision 3.8.
+1. **Same SELECT [contract 3.8, seq M1]:** Move the code that builds a reference set's warehouse branch of D's `get_reference` function, from `src/pharma_semantic/databricks/functions.py`, into a new module under `src/pharma_semantic/shared/`. D's compile calls it there. N's `get_reference` calls the same code for a warehouse set and runs the result. N never rebuilds the JSON, the casts or the key filter in Python. A test checks, for each of the five warehouse sets, that N's SQL equals the matching branch of D's compiled `tools.get_reference` after the ResourceNames mapping.
+2. **Compiled output unchanged:** The move changes no compiled byte. `test_committed_compile` passes with no recompile, and the snapshot does not move.
+3. **Scope [seq M2]:** N's statement holds only the asked set's branch and never names the semantic catalog. Imported sets still read only the graph. A test checks both.
+4. **Inputs [seq S1]:** One shared function normalises `set_name` and `key`, and both D's `uc_get_reference` handler and N call it. An empty key counts as missing, so it applies no key filter. Both sides give the same unknown-set error text. Rows order by set name, key value and row JSON, and the row limit and the cut flag apply after the order. Tests cover an empty key, an unknown set and a cut result on both sides.
+5. **Binding:** The key runs as a named parameter, never in the SQL text [contract 3.1].
+6. **Principal:** It runs as the run's principal, as N's P3, P5 and P6 do. A test shows that a `role` input different from the run's role changes nothing.
+7. **Registry:** N's `get_reference` gets a warehouse backend for these sets, as P3, P5 and P6 have.
+8. **Same output envelope:** The result keys for a warehouse set are the same as for an imported set, so the P7 pair test compares rows alone.
+9. **Tests first, visibly:** Commit each test before its code. Each commit cites contract revision 3.8 and seq's item.
+10. **Report:** Give the node ids of the rule 1 and rule 3 tests. The driver sends them to seq.
 
 ## Paths
 
 ```paths
 src/pharma_semantic/neo4j/
+src/pharma_semantic/shared/
+src/pharma_semantic/databricks/functions.py
+src/pharma_semantic/databricks/tools.py
+tests/pharma_semantic_shared/test_reference_sql.py
+tests/pharma_semantic_databricks/
 semantic/neo4j/
 tests/pharma_semantic_neo4j/
 ```
 
 ## Stop line
 
-Stop and report if the diff passes 400 changed lines.
+Stop and report if the diff passes 500 changed lines.
