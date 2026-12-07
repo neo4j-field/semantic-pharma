@@ -20,6 +20,7 @@ The arms file defines W, K, D, N and G as the contract's "Arms after R3" table s
 
 10. **"Served by" suffix [contract 3.8]:** `tool_shape` in `arm_tools.py` stops adding " Served by a Unity Catalog function." to mirrored D tools. Lane E's description pair test then covers the shaped text, not only the schema text.
 11. **P2 name [contract 3.8]:** Rename `uc_describe` to `uc_describe_object` in `tool_contract.py`, D's `tools.py`, `eval/config/arms.yaml`, and the scoring references in `src/pharma_eval/scoring/context.py`, `route.py` and `auditor.py`, with `base_tools.py`'s docstring. Scoring of B2 records is out of scope: a scorer that reads old records accepts both names, with a test.
+12. **N's warehouse sets [neo-layer-9 decision 4]:** After `neo-layer-9` merges, N's `get_reference` for a warehouse set runs as the run's principal. Without a run context it returns an error. Wire N's `warehouse_registry` into the harness, so arm N's warehouse-set calls reach the warehouse. Add a test that builds the registries through the real `cli._registries`, as the 9b refusal test does. It must show that N's `get_reference` on a warehouse set reaches the runner without an error. This is seq's M1 on `neo-layer-9` and must be done before R5. Give the test's node id in your report, so it can go to seq.
 
 ## Paths
 

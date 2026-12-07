@@ -1025,3 +1025,13 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - S1 covers two P2 differences with no owner: the SUPPLIER column type, STRING against varchar, and N's null column comments. Both went to the lane B reviewer as part of the `dbx-layer-11` review.
   - neo-layer-9 keeps the five warehouse-set P7 xfails.
 - **`dbx-layer-11` pushed `db9de727`** with a plain push, which was allowed. It was checked by hand: 8 files, +455 −648, no forbidden paths, 3 commits plus 2 b3 merges. CI run `47748108446` was in progress when it went to the lane B reviewer. It changes N src (`tool_describe.py`), so the Docker tests run before it merges.
+- **`neo-layer-9` pushed `20b08e3b`:** It merges b3 `2e0d15cf`. 356 tests passed, mypy is clean on 408 files, and the compiled bytes are unchanged. The diff is 1437 lines against the 1450 stop line. Checked by hand: 15 files, no forbidden paths, commits `7c6f940a` (failing tests first) and `a0443f00`, plus the merge. CI run `47748282501` was in progress when it went to the lane C reviewer. seq has the node ids for rules 1, 3, 15 and 18.
+  - **Decision 4:** The harness does not yet wire N's `warehouse_registry`. That is now arms-wire rule 12.
+  - **Decision 6:** N writes `row_json` with `ensure_ascii=False`. R4's Aura load must reload the reference sets, so that no row written before this stays.
+- **`dbx-layer-11` CI:** Run `47748108446` passed.
+- **seq on `neo-layer-9` `20b08e3b`:** AGREE, with two MUSTs.
+  - **M1:** N's `warehouse_registry` must be wired before R5. It is arms-wire rule 12, tested through the real `cli._registries`.
+  - **M2:** The row_json test must cover all six imported sets. That is neo-layer-9 rule 19.
+  - Rule 12's text now names `CAST(:key AS STRING)`.
+  - Decision 6 needs no separate reload. R4's live reset reloads the whole graph, and the M8 rerun covers it.
+  - seq agrees that the five warehouse-set xfails stay. The seeding branch is not a gate for R3 or R5.

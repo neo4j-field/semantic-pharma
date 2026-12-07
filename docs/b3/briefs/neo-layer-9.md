@@ -22,7 +22,7 @@ N's `get_reference` returns a warehouse set's rows, equal to D's, so lane E's P7
 ## Rulings on the first stop report
 
 11. **Paths:** `databricks/joins.py` and `databricks/common.py` join the paths. Move `sql_str`, `uc_table` and a shared error base into the shared module, and `common.py` re-exports them. Move the edge data, `JoinEdge`, `JOIN_PATH_EDGES` and the relationship-edge builder, to shared. D keeps its own properties and the manifest check in `join_edges`. N builds the edges with the shared function. The knowledge files do not change.
-12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `:key`, both bound as named parameters. The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
+12. **Set-name and key expressions:** The shared builder takes the set-name and key expressions. D passes `get_reference.set_name` and `get_reference.key`, so no compiled byte changes. N passes `:set_name` and `CAST(:key AS STRING)`, both bound as named parameters. The cast makes a no-key call a typed STRING NULL, because the connector sends `None` untyped (rule 15, seq's review of `20b08e3b`). The rule 1 test allows exactly those two swaps plus the ResourceNames mapping, and anything else fails it. This revises seq's M1 nit, and seq has been told.
 13. **D's handler:** `uc_get_reference` gets its own branch in D's `tools.py`, which calls the shared normaliser. For an unknown set it gives N's error text and runs no SQL. It also stops writing inputs into the SQL text: `set_name` and `key` go to the function as named parameters, as contract 3.1 says for P5 and P6 [contract 3.1, seq 3.1 M1]. Update the injection test at `test_tools.py` to the new behavior.
 14. **Rule 1 test source:** The test takes D's branch from a fresh compile, through `compile_functions` and `function_statements`, from the same build `test_committed_compile` uses.
 
@@ -54,3 +54,7 @@ tests/pharma_semantic_neo4j/
 ## Stop line
 
 Stop and report if the diff passes 700 changed lines. Moved lines count, so report how many of them are moves.
+
+## Review fixes, seq on `20b08e3b`
+
+19. **row_json over every imported set [seq M2]:** `test_both_sides_write_the_same_row_json` is parametrized over all six `IMPORTED_SETS`, not only `approved_substitutes`. Each case must pass.
