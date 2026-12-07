@@ -7,7 +7,9 @@ tests/pharma_semantic_databricks/test_purpose_agreement.py.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -25,8 +27,16 @@ STOP_P2 = pytest.mark.xfail(strict=True, reason="dbx-layer-11 rebuilds D's P2")
 STOP_P7 = pytest.mark.xfail(
     strict=True, reason="neo-layer-9 returns warehouse rows on N"
 )
+# Rule 11: D's envelope gives the function's rows (set_name, key_value and
+# row_json text) under function, columns, row_count and truncated; N's gives
+# the decoded rows as a list.
+STOP_P7_ENVELOPE = pytest.mark.xfail(
+    strict=True, reason="neo-layer-9 rule 17 gives N D's P7 envelope"
+)
 WAREHOUSE_SETS: tuple[str, ...] = ("market_definition", "reject_codes", "channels")
 WAREHOUSE_SETS += ("territories", "ndc_crosswalk")
+PLATFORM_META = frozenset({"platform", "latency_s", "sql"})
+SQL_TEXT = re.compile(r"\bSELECT\b|\bJOIN\b|\bFROM\s+\w+\.\w+")
 
 ROOT = Path(__file__).resolve().parents[3]
 CERTIFIED = ROOT / "semantic/shared/certified"
@@ -219,21 +229,71 @@ def test_p5_p6_both_sides_hold_the_shared_sql(
     assert _one_line(n_side.certified_sql(name)) == shared
 
 
+def _row_order(value: object) -> object:
+    """``value`` with each list of rows in a fixed order. The row order itself
+    is neo-layer-9 rule 4's check."""
+    if isinstance(value, Mapping):
+        return {k: _row_order(v) for k, v in value.items()}
+    if isinstance(value, list) and value and all(isinstance(v, Mapping) for v in value):
+        rows = [_row_order(v) for v in value]
+        return sorted(rows, key=lambda r: json.dumps(r, sort_keys=True))
+    return value
+
+
+def _envelope(out: Mapping[str, Any]) -> object:
+    """A P7 envelope in N's terms, less the meta fields each platform fills its
+    own way: D names its platform and stamps the call it ran, and N's graph read
+    has neither. Each side times itself."""
+    meta = {k: v for k, v in out["meta"].items() if k not in PLATFORM_META}
+    return _row_order(_n_terms({**out, "meta": meta}))
+
+
+def _fields(value: object, path: str = "") -> set[str]:
+    """Every field path in ``value``: ``.a.b`` in a mapping, ``[]`` in a list."""
+    if isinstance(value, Mapping):
+        inner = {f for k, v in value.items() for f in _fields(v, f"{path}.{k}")}
+        return inner | {f"{path}.{k}" for k in value}
+    if isinstance(value, list):
+        return {f for v in value for f in _fields(v, f"{path}[]")}
+    return set()
+
+
+def _strings(value: object) -> list[str]:
+    """Every string in ``value``, keys included, and those inside a JSON text."""
+    if isinstance(value, str):
+        if value.startswith(("{", "[")):
+            with contextlib.suppress(json.JSONDecodeError):
+                return [value, *_strings(json.loads(value))]
+        return [value]
+    if isinstance(value, Mapping):
+        return [s for k, v in value.items() for s in (str(k), *_strings(v))]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
 @pytest.mark.parametrize(
     "set_name",
     [
-        pytest.param(s, marks=STOP_P7) if s in WAREHOUSE_SETS else s
+        pytest.param(s, marks=STOP_P7 if s in WAREHOUSE_SETS else STOP_P7_ENVELOPE)
         for s in REFERENCE_SETS
     ],
 )
-def test_p7_reference_rows_are_equal(
+def test_p7_reference_envelopes_are_equal(
     d_side: DSide, n_side: NSide, set_name: str
 ) -> None:
-    d_out = d_side.reference(set_name, None)
-    assert d_out.get("error") is None and d_out.get("rows"), set_name
-    assert d_out == n_side.reference(set_name, None)
-    missing = d_side.reference(set_name, "NO-SUCH-KEY")
-    assert missing == n_side.reference(set_name, "NO-SUCH-KEY")
+    """Cross-layer rule 11 [seq check 3]: the whole result envelope is equal
+    after the term map, N adds no field D lacks, and N shows no SQL text that
+    D does not (a prior decision's rows hold query text as data)."""
+    assert d_side.reference(set_name, None)["meta"]["rows_returned"], set_name
+    for key in (None, "NO-SUCH-KEY"):
+        d_out, n_out = d_side.reference(set_name, key), n_side.reference(set_name, key)
+        assert _fields(n_out) <= _fields(_n_terms(d_out)), (set_name, key)
+        assert n_out["meta"]["sql"] == [], (set_name, key)
+        sql_in_d = {s for s in _strings(d_out) if SQL_TEXT.search(s)}
+        sql_in_n = {s for s in _strings(n_out) if SQL_TEXT.search(s)}
+        assert sql_in_n <= sql_in_d, (set_name, key)
+        assert _envelope(d_out) == _envelope(n_out), (set_name, key)
 
 
 def test_the_warehouse_sets_are_the_knowledge_s(ctx: BuildContext) -> None:

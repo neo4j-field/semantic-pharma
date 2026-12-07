@@ -8,7 +8,6 @@ N through its load plan, read by ``PairGraph``.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -116,13 +115,29 @@ def _function_body(compiled: Path, name: str) -> str:
     return re.sub(rf"(?<![.\w]){name}\.(\w+)", r":\1", body)
 
 
-def _rows(out: Mapping[str, Any]) -> dict[str, Any]:
-    """A P7 result as its rows, in a fixed order, or its error."""
-    if out.get("error") is not None:
-        return {"error": out["error"]}
-    if isinstance(out["result"], Mapping):
-        return {"warehouse set": out["result"]}
-    return {"rows": sorted(out["result"], key=lambda r: json.dumps(r, sort_keys=True))}
+@dataclass(frozen=True)
+class BranchExecutor:
+    """The warehouse for D's ``uc_get_reference`` call: any statement runs the
+    imported-set branch of the compiled function on the store, cut at the row
+    limit as the warehouse cuts it."""
+
+    store: duckdb.DuckDBPyConnection
+    sql: str
+    parameters: Mapping[str, str | None]
+
+    def execute(
+        self,
+        sql: str,
+        principal: object,
+        max_rows: int,
+        timeout_s: int,
+        *,
+        parameters: Mapping[str, object] | None = None,
+    ) -> Rows:
+        cur = self.store.execute(self.sql, dict(self.parameters))
+        columns = [c[0] for c in cur.description]
+        rows = [list(r) for r in cur.fetchall()]
+        return Rows(columns, rows[:max_rows], len(rows) > max_rows)
 
 
 def d_name(name: str) -> str:
@@ -204,14 +219,15 @@ class DSide:
         return _function_body(self.compiled, name)
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        """The imported-set branch of D's compiled ``get_reference`` on its store,
-        with each row's JSON decoded."""
+        """The whole envelope of D's ``uc_get_reference`` handler, its call run
+        as the imported-set branch of the compiled function on the store."""
         body = _function_body(self.compiled, "get_reference")
         branch = body.split("SELECT * FROM (\n  ", 1)[1].split("\n  UNION ALL\n  ")[0]
         sql = branch.replace(":set_name", "$set_name").replace(":key", "$key")
-        cur = self.store.execute(sql, {"set_name": set_name, "key": key})
-        rows = [json.loads(row_json) for _, _, row_json in cur.fetchall()]
-        return _rows({"result": rows})
+        executor = BranchExecutor(self.store, sql, {"set_name": set_name, "key": key})
+        [tool] = [t for t in tools.MIRRORED if t.tool == "uc_get_reference"]
+        handler = tools.DatabricksTools(executor).mirrored(tool)
+        return handler({"set_name": set_name, "key": key}, Ctx()).to_dict()
 
 
 class PairGraph(PlanGraph):
@@ -374,6 +390,5 @@ class NSide:
         return text
 
     def reference(self, set_name: str, key: str | None) -> Mapping[str, Any]:
-        return _rows(
-            self.tools.get_reference({"set_name": set_name, "key": key}).to_dict()
-        )
+        """The whole envelope of N's ``get_reference``."""
+        return self.tools.get_reference({"set_name": set_name, "key": key}).to_dict()
