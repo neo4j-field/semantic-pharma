@@ -1273,3 +1273,12 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
   - **Note:** `semantic/neo4j/snapshot/` is git-ignored. certified-tiebreak reports hashes for tracked compiled files only, and seq's M8 rerun checks N's export at the R4 reset.
 - **r4-fresh-genie green, 2026-12-07:** CI run 47770319309 is green at efabb874 after a rerun of the failed Checks job, now that the brief paths are fixed. The local fast check is CLEAN. The branch waits for the lane D review.
   - **Driver's own read:** It added three review checks: whether `save_env` writes `launch.LIVE_ENV_FILE`, an empty space id after the create, and whether the hash of the sent body is enough.
+- **r4-fresh-genie review, 2026-12-07:** FINDINGS at efabb874, with 2 MUST, 2 SHOULD and 6 NIT.
+  - **Fixes on branch 1:**
+    - MUST 1: pin the env file to `launch.LIVE_ENV_FILE`. Without the pin, arm G could keep running on B2's space with no error.
+    - SHOULD 1: stop after the create if the space id is empty.
+    - NITs 1, 4 and 6.
+  - **Handled elsewhere:**
+    - MUST 2 (`require_data` missing) is covered by option (ii).
+    - SHOULD 2 goes to branch 2. A read-back "live space sha256" baseline is printed right after the create, and R5 and the batch close compare against it. The sent-body hash stays as the provenance check, and both go in pre-registration 3.
+  - **Skipped:** NITs 2, 3 and 5.
