@@ -1289,3 +1289,8 @@ Every step ran through `cal-step.sh` and read only. Outputs are in `b3-4.7/` in 
 - **seq on r4-genie-learning, 2026-12-07:** seq AGREEs, with two SHOULDs added to the brief.
   - **S1:** `serialized_space` is canonicalized as JSON too, and the drop list applies at both levels.
   - **S2:** A recovery is named. If no baseline prints, the G step stops and goes to the user. The fix is a follow-up with a read-only baseline step that has its own guard line and go. It is never a second create, and nothing is trashed.
+- **Merge op/b3-r5-inputs e2b7acea, 2026-12-07:** The fixes cover SHOULD 1 (a property test, with the `ORDER BY v DESC` mutant and a reversed P5 order mutant killed) and NITs 1 and 2. NIT 2 is partial: Backend stays because StoreRunner records no parameters.
+  - **Checks:** The driver read the code diff by hand, because the classifier was down during the build. 11 tests pass. mypy, ruff and format are clean. CI run 47771104564 is green.
+  - **Values file:** Its sha is unchanged, at 83d8e63c.
+  - **Size:** The diff is 517 lines against the 400 stop line. Most of it is tests, which the driver accepts.
+- **op/b3-p7-seed MUST 1:** It was already fixed in d598fe32 and merged in 866c5dc6. The builder reran mutant E1, and it is killed in all 5 cases.
