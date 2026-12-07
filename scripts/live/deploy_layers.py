@@ -273,7 +273,10 @@ def databricks_only() -> None:
     must have a name other than its default, so no step reaches the shared ones."""
     guard.require_data()
     named = os.environ.get(ENV_FILE_VAR)
-    if not named or Path(named).resolve() != launch.LIVE_ENV_FILE.resolve():
+    if (
+        not named
+        or Path(named).expanduser().resolve() != launch.LIVE_ENV_FILE.resolve()
+    ):
         sys.exit(f"deploy refused: {ENV_FILE_VAR} is not the live env file")
     ctx = Context.create(dry_run=False, assume_yes=False)
     names = ctx.resources
