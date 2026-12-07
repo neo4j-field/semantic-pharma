@@ -48,6 +48,7 @@ src/pharma_semantic/databricks/reference_load.py
 src/pharma_semantic/databricks/common.py
 src/pharma_semantic/databricks/tools.py
 tests/pharma_semantic_shared/test_reference_sql.py
+tests/pharma_semantic_shared/test_shared_helpers.py
 tests/pharma_semantic_databricks/
 semantic/neo4j/
 tests/pharma_semantic_neo4j/
@@ -103,4 +104,14 @@ The lane C review of `20b08e3b` found MUST 2, SHOULD 2 and NIT 4. The review fil
     - Show the test fails on `103dcdf9`.
     - If the change needs a file outside the paths block, stop and report.
 30. **Stop line [driver ruling]:** Changed lines count insertions plus deletions, as for lane E. The branch was at 1441 at `903f3121` and is at 1800 at `103dcdf9`, against the 1450 line. The fix round came from review and seq MUSTs, so it is waived up to 1900. Rule 29 must stay under that.
+
+## Round 2 review, `103dcdf9`, 2026-12-06
+
+The lane C reviewer gave FINDINGS, with MUST 0, SHOULD 1 and NIT 2. The review file's sha256 is `bc920fe3…`. All round 1 findings are closed, and 19 of 20 mutants were killed.
+
+31. **Only N's P7 stamp sets `shown` [SHOULD R2-1]:** Mutant W10 makes every N warehouse tool set `shown`, and no test fails.
+    - Add a test that a non-P7 N warehouse call, such as `query_metric`, stamps `shown=None`, and that its `model_view()` equals its `to_dict()`.
+    - Show that W10 fails it.
+32. **`test_shared_helpers.py` [NIT R2-1, driver ruling]:** The file is added to the paths block. It tests the shared `SqlStatement` helper, so it belongs there.
+33. **Error text on the failure path [NIT R2-2]:** A failed warehouse statement's error text reaches `model_view()` unchanged, and it can name a source table. It goes on the Later list as an R3 item, to be settled before any live run. The fix belongs to whichever branch owns the error envelope. This branch does not change it.
 
