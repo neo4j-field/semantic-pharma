@@ -151,6 +151,7 @@ The work splits into five builder lanes and the driver. Each lane is a builder o
 - [ ] `arms.yaml` defines W, K, D, N and G, and arm T is gone.
 - [ ] The item parity test, the mirror check and the cross-layer tests pass.
 - [ ] seq's leak check runs once on the compiled D layer, N's export, K's text and the Genie space content. Any leak is handled by Decision 10.
+- [ ] Lane E adds `B3_ARM_PINS` for W, K, D, N and G, in the same shape as the B2 pin test: each system prompt's sha256 and each `arms.yaml` entry's sha256. A prompt change after R3 then fails CI. An R4 or R5 fix updates the pins in the open, which triggers the M8 rerun [seq 3.9 S1].
 - [ ] The check runs only after `dbx-layer-10` merges, so D's snapshot covers `sql/` [seq F1]. At R3 it checks N's offline load plan. The M8 rerun after the R4 reset checks N's new export [seq F2].
 - [ ] Full gates pass on the tip: pytest, ruff, the format check and mypy.
 
@@ -180,6 +181,7 @@ Each live step has its own guard patch, which the user applies, and its own go [
 - [ ] It cites contract 3.8's P7 rights rule: on a P7 difference, the principal's rights govern, D is fixed to refuse, and N is never widened [seq M3].
 - [ ] It records the sha256 of seq's leak-check script and of its group D output [seq F1].
 - [ ] A script checks that every pool question's as-of date equals the data manifest's date and prints only the result, so K's prompt holds one date [lane A review S1].
+- [ ] Pre-registration 3 records each B3 arm's system prompt sha256 and `arms.yaml` entry sha256 from the R3 freeze, for W, K, D, N and G. It discloses that D's and N's prompts and entries differ from B2's, citing B2's hashes kept in the test comment. The M8 rerun compares against these hashes [contract 3.9, seq M2].
 - [ ] Any checked artifact that changed after R3 is checked again by the same script [M8]. Pre-registration 3 records each checked artifact's hash, and each equals its frozen snapshot.
 - [ ] The seed is committed, the driver runs the draw, and the ids and their hash are logged.
 - [ ] The plan files and the guard patch exist, and the user applies the patch.

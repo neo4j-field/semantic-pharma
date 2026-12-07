@@ -22,9 +22,17 @@ Every mirrored pair has one schema, and one test that runs both sides and checks
 9. **"Served by" suffix:** `arms-wire` removes it. Not on this branch.
 10. **ci_wait exit 5:** It is expected under the waived budget. Report the CI run's test shards instead.
 
+11. **P7 envelope [seq check 3]:** The P7 pair cases compare the whole result envelope after the term map, not only the rows.
+
+12. **B2 pins [contract 3.9]:** In `tests/pharma_semantic_databricks/test_tools.py`, drop D and N from `B2_ARM_PINS` and keep W's pin. Keep B2's D and N hashes as a comment naming contract 3.9. Change nothing else in that file.
+13. **Imported sets:** Keep the six imported P7 sets strict xfail, naming `neo-layer-9` rule 17, until it merges. Seeding the warehouse tables in DuckDB for the five warehouse sets is a follow-up branch after `neo-layer-9` merges, not this one.
+15. **row_json as text [seq 3.9 M1]:** The P7 pair case compares `row_json` as text, never decoded. Fold this into the rule 12 commit.
+14. **Size:** The diff stands at 992 lines, mostly tests. That is accepted at a stop line of 1050. Add nothing beyond rule 12.
+
 ## Paths
 
 ```paths
+tests/pharma_semantic_databricks/test_tools.py
 src/pharma_semantic/shared/tool_contract.py
 tests/pharma_semantic_shared/cross_layer/
 ```
