@@ -2,6 +2,7 @@
 
     uv run pharma-load databricks --manifest data/manifest.json
     uv run pharma-load snowflake --manifest data/manifest.json
+    uv run pharma-load snowflake-sql --manifest data/manifest.json --out-dir data
     uv run pharma-load fabric --manifest data/manifest.json
     uv run pharma-load verify --manifest data/manifest.json [--platform all]
 
@@ -44,6 +45,7 @@ from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
 from pharma_load.report import LoadError, LoadReport
 from pharma_load.snowflake_loader import SnowflakeLoader, SqlStageFiles, StageFiles
+from pharma_load.snowflake_script import write_scripts
 from pharma_load.verify import run_verify
 from pharma_semantic.shared.cli_common import load_settings
 from pharma_semantic.shared.tool_contract import Platform
@@ -142,6 +144,19 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[common],
         help="stage parquet in a Snowflake stage and load the commercial tables",
     )
+    script = commands.add_parser(
+        "snowflake-sql",
+        parents=[common],
+        help="write Snowsight scripts for a manual load; needs no connection",
+    )
+    script.add_argument(
+        "--stage",
+        default=None,
+        help="<db>.<schema>.<stage>, default PHARMA_SNOWFLAKE_STAGE",
+    )
+    script.add_argument(
+        "--out-dir", type=Path, default=Path("data"), help="folder for the scripts"
+    )
     commands.add_parser(
         "fabric", parents=[common], help="load SUPPLY_DEMO.dbo into the Lakehouse"
     )
@@ -226,6 +241,12 @@ def _run(
                 load_report = loader.load(manifest)
         case "snowflake":
             load_report = _load_snowflake(manifest, clients)
+        case "snowflake-sql":
+            stage = args.stage or SnowflakeSettings.from_env().stage
+            paths = write_scripts(manifest, stage, args.out_dir)
+            for path in paths:
+                print(f"wrote {path}")
+            return {"ok": True, "files": [str(p) for p in paths]}
         case "fabric":
             load_report = clients.fabric_loader().load(manifest)
         case _:
