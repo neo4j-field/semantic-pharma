@@ -366,13 +366,16 @@ def test_parser_defaults() -> None:
     assert args.manifest == Path("data/manifest.json")
     assert (args.platform, args.no_foreign, args.wait_seconds) == ("all", False, 600)
     with pytest.raises(SystemExit):
-        build_parser().parse_args(["snowflake"])
+        build_parser().parse_args(["bogus"])
 
 
 def test_settings_from_env() -> None:
     env = {
         "DATABRICKS_WAREHOUSE_ID": "abc123",
         "PHARMA_STAGING_VOLUME_PATH": "/Volumes/pharma_demo/staging/load/",
+        "SNOWFLAKE_CONNECTION_NAME": "pharma",
+        "SNOWFLAKE_WAREHOUSE": "PHARMA_WH",
+        "PHARMA_SNOWFLAKE_STAGE": "PHARMA_DEMO.STAGING.LOAD",
         "FABRIC_WORKSPACE_NAME": "semantic-pharma",
         "FABRIC_WORKSPACE_ID": "ws",
         "FABRIC_LAKEHOUSE_ID": "lh",

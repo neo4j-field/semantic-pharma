@@ -1,6 +1,7 @@
 """``pharma-load``: load the generator's data into both platforms and verify it.
 
     uv run pharma-load databricks --manifest data/manifest.json
+    uv run pharma-load snowflake --manifest data/manifest.json
     uv run pharma-load fabric --manifest data/manifest.json
     uv run pharma-load verify --manifest data/manifest.json [--platform all]
 
@@ -28,6 +29,7 @@ from pharma_load.config import (
     DatabricksStagingSettings,
     FabricSqlSettings,
     OneLakeApiSettings,
+    SnowflakeSettings,
 )
 from pharma_load.databricks_loader import DatabricksLoader, SdkVolumeFiles, VolumeFiles
 from pharma_load.engines import (
@@ -35,11 +37,13 @@ from pharma_load.engines import (
     SqlEngine,
     connect_databricks,
     connect_fabric,
+    connect_snowflake,
 )
 from pharma_load.fabric_loader import FabricLoader, OneLakeApiLoader
 from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
-from pharma_load.report import LoadError
+from pharma_load.report import LoadError, LoadReport
+from pharma_load.snowflake_loader import SnowflakeLoader, SqlStageFiles, StageFiles
 from pharma_load.verify import run_verify
 from pharma_semantic.shared.cli_common import load_settings
 from pharma_semantic.shared.tool_contract import Platform
@@ -65,6 +69,9 @@ class Clients:
     volume_files: Callable[[], VolumeFiles]
     staging_volume: Callable[[], str]
     fabric_loader: Callable[[], FabricLoader]
+    snowflake_engine: Callable[[], AbstractContextManager[SqlEngine]] | None = None
+    snowflake_stage_files: Callable[[SqlEngine], StageFiles] | None = None
+    snowflake_stage: Callable[[], str] | None = None
 
 
 def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
@@ -91,6 +98,11 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
         return connect_fabric(settings, database)
 
     return Clients(
+        snowflake_engine=lambda: connect_snowflake(SnowflakeSettings.from_env(env)),
+        snowflake_stage_files=lambda engine: SqlStageFiles(
+            engine, SnowflakeSettings.from_env(env).stage
+        ),
+        snowflake_stage=lambda: SnowflakeSettings.from_env(env).stage,
         databricks_engine=lambda: connect_databricks(
             DatabricksSqlSettings.from_env(env)
         ),
@@ -124,6 +136,11 @@ def build_parser() -> argparse.ArgumentParser:
         "databricks",
         parents=[common],
         help="stage parquet in the UC volume and load pharma_demo",
+    )
+    commands.add_parser(
+        "snowflake",
+        parents=[common],
+        help="stage parquet in a Snowflake stage and load the commercial tables",
     )
     commands.add_parser(
         "fabric", parents=[common], help="load SUPPLY_DEMO.dbo into the Lakehouse"
@@ -186,6 +203,17 @@ def _verify(
     return report.to_dict()
 
 
+def _load_snowflake(manifest: Manifest, clients: Clients) -> LoadReport:
+    engine_factory = clients.snowflake_engine
+    files_factory = clients.snowflake_stage_files
+    stage_factory = clients.snowflake_stage
+    if engine_factory is None or files_factory is None or stage_factory is None:
+        raise ConfigError("no Snowflake clients are configured")
+    with engine_factory() as engine:
+        loader = SnowflakeLoader(files_factory(engine), engine, stage_factory())
+        return loader.load(manifest)
+
+
 def _run(
     args: argparse.Namespace, manifest: Manifest, clients: Clients
 ) -> dict[str, Any]:
@@ -196,6 +224,8 @@ def _run(
                     clients.volume_files(), engine, clients.staging_volume()
                 )
                 load_report = loader.load(manifest)
+        case "snowflake":
+            load_report = _load_snowflake(manifest, clients)
         case "fabric":
             load_report = clients.fabric_loader().load(manifest)
         case _:
