@@ -1,6 +1,6 @@
 """SQL engines behind one small interface.
 
-Databricks and Fabric are reached through DB-API connections. DuckDB is the
+Databricks, Snowflake and Fabric are reached through DB-API connections. DuckDB is the
 local stand-in for both in tests, and it computes the manifest-side
 fingerprints over the parquet files.
 """
@@ -14,8 +14,18 @@ from urllib.parse import urlparse
 
 import duckdb
 
-from pharma_load.config import DatabricksSqlSettings, FabricSqlSettings
-from pharma_load.dialects import DatabricksDialect, Dialect, DuckDbDialect, TsqlDialect
+from pharma_load.config import (
+    DatabricksSqlSettings,
+    FabricSqlSettings,
+    SnowflakeSettings,
+)
+from pharma_load.dialects import (
+    DatabricksDialect,
+    Dialect,
+    DuckDbDialect,
+    SnowflakeDialect,
+    TsqlDialect,
+)
 
 Row = tuple[Any, ...]
 
@@ -137,3 +147,22 @@ def connect_fabric(settings: FabricSqlSettings, database: str) -> Iterator[DbApi
     )
     with closing(connection):
         yield DbApiEngine(connection, TsqlDialect(), mssql_python.Error)
+
+
+@contextmanager
+def connect_snowflake(settings: SnowflakeSettings) -> Iterator[DbApiEngine]:
+    """Connect with a named entry from the connector's ``connections.toml``.
+
+    The connector resolves the account and credentials itself. The session time
+    zone is UTC so timestamps compare the same on every engine.
+    """
+    import snowflake.connector
+
+    overrides: dict[str, Any] = {"session_parameters": {"TIMEZONE": "UTC"}}
+    if settings.warehouse:
+        overrides["warehouse"] = settings.warehouse
+    connection = snowflake.connector.connect(
+        connection_name=settings.connection_name, **overrides
+    )
+    with closing(connection):
+        yield DbApiEngine(connection, SnowflakeDialect(), snowflake.connector.Error)

@@ -9,6 +9,7 @@ The Databricks SDK resolves ``DATABRICKS_HOST`` and its own auth variables,
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -62,6 +63,42 @@ class DatabricksStagingSettings:
         return cls(staging_volume=volume.rstrip("/"))
 
 
+_STAGE_PART = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+@dataclass(frozen=True)
+class SnowflakeSettings:
+    """A named entry in the Snowflake connector's ``connections.toml``.
+
+    The connector reads the account, user and credentials from that entry, so
+    no secret passes through this project's environment.
+    """
+
+    connection_name: str
+    stage: str
+    warehouse: str | None = None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> SnowflakeSettings:
+        values = _require(env, "SNOWFLAKE_CONNECTION_NAME", "PHARMA_SNOWFLAKE_STAGE")
+        stage = values["PHARMA_SNOWFLAKE_STAGE"]
+        parts = stage.split(".")
+        if len(parts) != 3 or not all(_STAGE_PART.fullmatch(p) for p in parts):
+            raise ConfigError(
+                "PHARMA_SNOWFLAKE_STAGE must look like <database>.<schema>.<stage>"
+            )
+        names = ResourceNames.from_env(env)
+        if parts[0].lower() != names.data_catalog.lower():
+            raise ConfigError(
+                "PHARMA_SNOWFLAKE_STAGE must name the configured data database"
+            )
+        return cls(
+            connection_name=values["SNOWFLAKE_CONNECTION_NAME"],
+            stage=stage,
+            warehouse=env.get("SNOWFLAKE_WAREHOUSE", "").strip() or None,
+        )
+
+
 @dataclass(frozen=True)
 class OneLakeApiSettings:
     workspace_id: str
@@ -93,6 +130,9 @@ class FabricSqlSettings:
 ENV_VARS: tuple[str, ...] = (
     "DATABRICKS_WAREHOUSE_ID",
     "PHARMA_STAGING_VOLUME_PATH",
+    "SNOWFLAKE_CONNECTION_NAME",
+    "SNOWFLAKE_WAREHOUSE",
+    "PHARMA_SNOWFLAKE_STAGE",
     "FABRIC_WORKSPACE_NAME",
     "FABRIC_WORKSPACE_ID",
     "FABRIC_LAKEHOUSE_ID",

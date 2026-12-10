@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from pathlib import Path
 
 from pharma_load.manifest import TableSpec
 from pharma_load.sqltypes import SqlType
@@ -124,6 +125,118 @@ class DatabricksDialect(Dialect):
         return (
             f"INSERT INTO {ref}\nSELECT\n  {select}\n"
             f"FROM read_files({self.literal(staged_path)}, format => 'parquet')"
+        )
+
+
+_SNOWFLAKE_TYPES: dict[str, str] = {
+    "STRING": "VARCHAR",
+    "INT": "NUMBER(10,0)",
+    "BIGINT": "NUMBER(19,0)",
+    "DOUBLE": "FLOAT",
+    "DATE": "DATE",
+    "TIMESTAMP": "TIMESTAMP_LTZ",
+    "BOOLEAN": "BOOLEAN",
+}
+_SNOWFLAKE_INTEGERS: dict[tuple[int, int], str] = {(10, 0): "INT", (19, 0): "BIGINT"}
+_SNOWFLAKE_NAMES: dict[str, str] = {
+    "TEXT": "STRING",
+    "VARCHAR": "STRING",
+    "FLOAT": "DOUBLE",
+    "TIMESTAMP_LTZ": "TIMESTAMP",
+}
+
+
+def snowflake_type(sql_type: SqlType) -> str:
+    """The Snowflake type that holds a manifest column."""
+    if sql_type.name == "DECIMAL":
+        return f"NUMBER({sql_type.precision},{sql_type.scale})"
+    return _SNOWFLAKE_TYPES[sql_type.name]
+
+
+class SnowflakeDialect(Dialect):
+    """Snowflake SQL on a virtual warehouse.
+
+    Every object name is stored upper case and quoted, so agents can write
+    unquoted names. Parquet is staged in an internal stage and copied in with
+    one cast per column, which keeps the manifest's types exact.
+    """
+
+    name = "snowflake"
+
+    def literal(self, value: str) -> str:
+        # Snowflake treats a backslash in a string literal as an escape.
+        return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
+
+    def table_ref(self, catalog: str, schema: str, table: str) -> str:
+        return super().table_ref(catalog.upper(), schema.upper(), table.upper())
+
+    def columns_sql(self, catalog: str, schema: str, table: str) -> str:
+        return (
+            "SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE, "
+            f"COMMENT FROM {self.quote(catalog.upper())}.INFORMATION_SCHEMA.COLUMNS "
+            f"WHERE TABLE_SCHEMA = {self.literal(schema.upper())} "
+            f"AND TABLE_NAME = {self.literal(table.upper())} "
+            "ORDER BY ORDINAL_POSITION"
+        )
+
+    def list_tables_sql(self, catalog: str, schema: str) -> str:
+        return (
+            f"SELECT TABLE_NAME FROM {self.quote(catalog.upper())}"
+            ".INFORMATION_SCHEMA.TABLES "
+            f"WHERE TABLE_SCHEMA = {self.literal(schema.upper())}"
+        )
+
+    def canonical_type(self, raw: str, precision: int | None, scale: int | None) -> str:
+        base = raw.strip().upper()
+        if base == "NUMBER" and precision is not None:
+            known = _SNOWFLAKE_INTEGERS.get((precision, scale or 0))
+            return known or f"DECIMAL({precision},{scale or 0})"
+        return _SNOWFLAKE_NAMES.get(base, base)
+
+    def create_database_sql(self, catalog: str) -> str:
+        return f"CREATE DATABASE IF NOT EXISTS {self.quote(catalog.upper())}"
+
+    def create_schema_sql(self, catalog: str, schema: str) -> str:
+        return (
+            f"CREATE SCHEMA IF NOT EXISTS {self.quote(catalog.upper())}."
+            f"{self.quote(schema.upper())}"
+        )
+
+    def create_stage_sql(self, stage: str) -> str:
+        parts = ".".join(self.quote(part.upper()) for part in stage.split("."))
+        return f"CREATE STAGE IF NOT EXISTS {parts} FILE_FORMAT = (TYPE = PARQUET)"
+
+    def put_sql(self, local_file: Path, staged_path: str) -> str:
+        folder = staged_path.rsplit("/", 1)[0]
+        return (
+            f"PUT {self.literal('file://' + local_file.as_posix())} {folder} "
+            "AUTO_COMPRESS = FALSE OVERWRITE = TRUE"
+        )
+
+    def create_table_sql(self, table: TableSpec) -> list[str]:
+        lines = []
+        for column in table.columns:
+            line = f"  {self.quote(column.name.upper())} {snowflake_type(column.type)}"
+            if column.comment:
+                line += f" COMMENT {self.literal(column.comment)}"
+            lines.append(line)
+        ref = self.table_ref(table.catalog, table.schema, table.name)
+        sql = f"CREATE OR REPLACE TABLE {ref} (\n" + ",\n".join(lines) + "\n)"
+        if table.comment:
+            sql += f"\nCOMMENT = {self.literal(table.comment)}"
+        return [sql]
+
+    def insert_from_parquet_sql(self, table: TableSpec, staged_path: str) -> str:
+        ref = self.table_ref(table.catalog, table.schema, table.name)
+        targets = ", ".join(self.quote(c.name.upper()) for c in table.columns)
+        select = ", ".join(
+            f"$1:{self.quote(c.name)}::{snowflake_type(c.type)}" for c in table.columns
+        )
+        return (
+            f"COPY INTO {ref} ({targets}) FROM (\n"
+            f"  SELECT {select}\n  FROM {staged_path}\n)\n"
+            "FILE_FORMAT = (TYPE = PARQUET) FORCE = TRUE "
+            "ON_ERROR = ABORT_STATEMENT"
         )
 
 
